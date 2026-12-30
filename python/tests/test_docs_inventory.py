@@ -18,7 +18,7 @@ import typer
 from typer.testing import CliRunner
 
 import perfecthash
-from perfecthash.docs import inventory, site
+from perfecthash.docs import c_headers, inventory, site
 from perfecthash.docs.research_tooltips import RESEARCH_TOOLTIPS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -115,6 +115,12 @@ def test_cutler_declarations_and_abi(catalog: dict[str, Any]) -> None:
     assert create["arguments"]["Table"].startswith("Supplies")
     assert create["routine_source"].endswith("PerfectHashTableCreate.c")
     assert create["return_value"]
+    assert api["PERFECT_HASH_CONTEXT_TABLE_CREATE"]["routine_source"].endswith(
+        "PerfectHashContextTableCreate.c"
+    )
+    assert c_headers._routines(ROOT)["rtlgeneraterandombytes"][
+        "routine_source"
+    ].endswith("RtlRandom.c")
     for struct in headers["PerfectHash.h"]["structs"]:
         if struct["name"].endswith("_VTBL"):
             for slot in struct["fields"]:

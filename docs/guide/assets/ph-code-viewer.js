@@ -2295,13 +2295,14 @@
             mf.symbols;
           if (initSym && symMap && symMap[initSym]) {
             const s = symMap[initSym];
+            const samePath = !initCode || s.path === initCode;
             openTarget(
               {
                 blobId: s.blob,
                 path: s.path,
                 rev: s.rev || initRev,
-                startLine: l1 || s.line,
-                endLine: l2 || s.end,
+                startLine: (samePath && l1) || s.line,
+                endLine: (samePath && l2) || s.end,
                 symbol: initSym,
               },
               { pushHistory: true }

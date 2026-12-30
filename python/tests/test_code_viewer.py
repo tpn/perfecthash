@@ -363,3 +363,118 @@ def test_non_git_archive_tree_indexing(
     )
     assert expected_attr in out_html
     assert f'<a href="{md_url}">README</a>' in out_html
+
+
+@_REQUIRES_FULL_CHECKOUT
+def test_prefers_real_implementations_over_stubs_and_prototypes(
+    tmp_path: Path,
+) -> None:
+    index = RepoCodeIndex(resolve_repo_root())
+    default_affinity = (
+        "include/PerfectHash/",
+        "src/",
+        "python/perfecthash/",
+        "rust/",
+    )
+
+    # 1. Separate *Stub.c / fallback stubs must lose to actual implementations.
+    table_create_c = "src/PerfectHash/PerfectHashContextTableCreate.c"
+    bulk_create_c = "src/PerfectHash/PerfectHashContextBulkCreate.c"
+    expected_impls = {
+        "PerfectHashContextTableCreate": table_create_c,
+        "PerfectHashContextTableCreateArgvW": table_create_c,
+        "PerfectHashContextTableCreateArgvA": table_create_c,
+        "PerfectHashContextExtractTableCreateArgsFromArgvW": table_create_c,
+        "PerfectHashContextBulkCreate": bulk_create_c,
+        "FileWorkCallbackChm01": "src/PerfectHash/Chm01FileWork.c",
+        "FileWorkItemCallbackChm01": "src/PerfectHash/Chm01FileWork.c",
+        "PerfectHashTableCompileJit": "src/PerfectHash/ChmOnline01.c",
+        "PerfectHashTableCompileHashJit": "src/PerfectHash/ChmOnline01.c",
+        "CreatePerfectHashTableImplChm02": "src/PerfectHash/Chm02.c",
+        "LoadPerfectHashTableImplChm02": "src/PerfectHash/Chm02Shared.c",
+        "ThreadpoolTryAddWork": "src/PerfectHash/bsthreadpool.cpp",
+        "PerfectHashPrintError": "src/PerfectHash/PerfectHashErrorHandling.c",
+        "RtlPrintSysError": "src/PerfectHash/RtlErrorHandling.c",
+        "EnableLockMemoryPrivilege": "src/PerfectHash/RtlPrivilege.c",
+    }
+    for sym_name, expected_path in expected_impls.items():
+        sym = index.resolve_symbol(sym_name, default_affinity)
+        assert sym is not None, sym_name
+        assert sym.path == expected_path, f"{sym_name} resolved to {sym.path}"
+        assert sym.is_definition is True
+        assert sym.is_stub is False
+
+    # 2. Same-file `#ifdef PH_ONLINE_ONLY` / `#else` stubs must lose to the real
+    #    body and must never merge across unrelated functions in between.
+    keys_load = index.resolve_symbol("PerfectHashKeysLoad", default_affinity)
+    assert keys_load is not None
+    assert keys_load.path == "src/PerfectHash/PerfectHashKeysLoad.c"
+    assert keys_load.line >= 250 and keys_load.is_stub is False
+
+    table_load = index.resolve_symbol("PerfectHashTableLoad", default_affinity)
+    assert table_load is not None
+    assert table_load.path == "src/PerfectHash/PerfectHashTableLoad.c"
+    assert table_load.line >= 100 and table_load.is_stub is False
+
+    stop_hook = index.resolve_symbol(
+        "PhTelemetryStopWinLiveHookCapture",
+        ("include/PerfectHash/PhTelemetry.h", "src/PhTelemetry/"),
+    )
+    assert stop_hook is not None
+    assert stop_hook.path == "src/PhTelemetry/WinInject.c"
+    assert (stop_hook.end_line - stop_hook.line) < 40
+
+    # 3. Full internal struct definitions (`_Struct_size_bytes_` and leading-`_`
+    #    tags) must win over 3-line COM `Vtbl` or Rust `_private` opaque wrappers.
+    expected_structs = {
+        "PERFECT_HASH_CONTEXT": ("src/PerfectHash/PerfectHashContext.h", 50),
+        "PERFECT_HASH_KEYS": ("src/PerfectHash/PerfectHashKeys.h", 30),
+        "GRAPH": ("src/PerfectHash/Graph.h", 100),
+        "TABLE_INFO_ON_DISK": ("src/PerfectHash/PerfectHashPrivate.h", 50),
+        "PH_ONLINE_JIT_TABLE": ("src/PerfectHash/PerfectHashOnlineJitPrivate.h", 10),
+        "PH_DICT": ("src/PhDict/PhDictInternal.h", 10),
+    }
+    for struct_name, (expected_path, min_span) in expected_structs.items():
+        st = index.resolve_symbol(struct_name, default_affinity)
+        assert st is not None, struct_name
+        assert st.path == expected_path, f"{struct_name} resolved to {st.path}"
+        assert (st.end_line - st.line) >= min_span
+
+    # 4. Preceding header mention must not hijack functions away from C/CUDA
+    #    implementations, SAL tokens must not auto-link to empty fallback macros,
+    #    and manifest symbol jumps must resolve to real implementations.
+    doc = (
+        "<html><head></head><body><main>"
+        "<p>Declared in <code>include/PerfectHash/PerfectHashOnlineJit.h</code>: "
+        "<code>PhOnlineJitCompileTableEx</code>, "
+        "<code>PhOnlineJitCreateTableFromDeviceKeys32Ex</code>, and "
+        "<code>_Out_opt_</code>.</p>"
+        "<p>Trace <code>PerfectHashContextTableCreate</code>, "
+        "<code>PerfectHashKeysLoad</code>, and "
+        "<code>src/PerfectHash/PerfectHashCompat.c</code>.</p>"
+        "</main></body></html>"
+    )
+    annotated, _ = annotate_page_html(
+        doc,
+        Path("user-guide/online-jit/index.html"),
+        index,
+        asset_prefix="../../",
+    )
+    assert "<code>_Out_opt_</code></a>" not in annotated
+    assert 'data-ph-code-path="src/PerfectHash/PerfectHashOnlineJit.c"' in annotated
+    assert 'data-ph-code-path="src/PerfectHashCuda/PilotMphfCuda.cu"' in annotated
+    assert (
+        'data-ph-code-path="src/PerfectHash/PerfectHashContextTableCreate.c"'
+        in annotated
+    )
+    assert "PerfectHashContextCreateStub.c" not in annotated
+
+    manifest = json.loads(index.write_bundles(tmp_path).read_text(encoding="utf-8"))
+    syms = manifest["symbols"]
+    assert (
+        syms["PerfectHashContextTableCreate"]["path"]
+        == "src/PerfectHash/PerfectHashContextTableCreate.c"
+    )
+    assert syms["PerfectHashKeysLoad"]["line"] >= 250
+    assert syms["EnableLockMemoryPrivilege"]["path"] == "src/PerfectHash/RtlPrivilege.c"
+    assert syms["RtlPrintSysError"]["path"] == "src/PerfectHash/RtlErrorHandling.c"
