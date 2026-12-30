@@ -251,3 +251,8 @@ printf '## 1.0.1\n%060000d\n' 0 > RELEASE-NOTES.md
 ci/generate-release-notes.sh --tag v1.0.1 --output "$notes"
 [[ "$(wc -c < "$notes")" -lt 60000 ]]
 grep -Fq '/compare/v1.0.0...v1.0.1' "$notes"
+# Historical tags without a section in the working tree read their tagged RELEASE-NOTES.md.
+printf '## Unreleased\nModern 1.0 notes\n' > RELEASE-NOTES.md
+ci/generate-release-notes.sh --tag v0.74.0 --output "$notes"
+grep -Fxq 'Fallback' "$notes"
+if grep -Fq 'Modern 1.0 notes' "$notes"; then ph_die 'leaked working-tree Unreleased into historical tag'; fi

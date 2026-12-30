@@ -86,8 +86,8 @@ When changing `.github/workflows/conda-package.yml`:
 - do not treat Anaconda.org upload as conda-forge publication
 - keep upload target configurable via `ANACONDA_UPLOAD_USER`
 
-When changing `.envrc` or auth flow:
-- prefer `direnv` plus `gpg`-decrypted token files over hardcoded plaintext tokens
+When configuring local upload credentials (`ANACONDA_API_TOKEN`, `ANACONDA_UPLOAD_USER`, default `perfecthash`):
+- prefer local `direnv` (gitignored `.envrc`) plus `gpg`-decrypted token files over hardcoded plaintext tokens
 - avoid printing secrets in command output
 - if a token is exposed in output, tell the user to rotate it
 

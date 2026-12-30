@@ -114,7 +114,8 @@ non_merges="$(git -C "$PH_ROOT_DIR" rev-list --no-merges --count "$range")"
 repo_url="https://github.com/${GITHUB_REPOSITORY:-tpn/perfecthash}"
 
 extract_section() {
-  awk -v tag="${release_tag:-Unreleased}" '
+  local allow_fallback="${1:-1}"
+  awk -v tag="${release_tag:-Unreleased}" -v allow_fallback="$allow_fallback" '
     { sub(/\r$/, "") }
     /^##[[:space:]]/ {
       section = $2
@@ -122,9 +123,11 @@ extract_section() {
       next
     }
     section == tag && (curated != "" || NF) { curated = curated $0 ORS }
-    section == "Unreleased" && (fallback != "" || NF) { fallback = fallback $0 ORS }
+    allow_fallback == "1" && section == "Unreleased" && (fallback != "" || NF) {
+      fallback = fallback $0 ORS
+    }
     END { printf "%s", curated != "" ? curated : fallback }
-  ' "$1"
+  '
 }
 
 summary="$(
@@ -142,8 +145,16 @@ summary="$(
 
 header="# PerfectHash ${release_tag:-Unreleased}"
 curated=""
-if [[ -f "$PH_ROOT_DIR/RELEASE-NOTES.md" ]]; then
-  curated="$(extract_section "$PH_ROOT_DIR/RELEASE-NOTES.md")"
+if [[ "$target" == refs/tags/* ]]; then
+  if [[ -f "$PH_ROOT_DIR/RELEASE-NOTES.md" ]]; then
+    curated="$(extract_section 0 < "$PH_ROOT_DIR/RELEASE-NOTES.md")"
+  fi
+  if [[ -z "$curated" ]] &&
+     git -C "$PH_ROOT_DIR" cat-file -e "$target:RELEASE-NOTES.md" 2>/dev/null; then
+    curated="$(git -C "$PH_ROOT_DIR" show "$target:RELEASE-NOTES.md" | extract_section 1)"
+  fi
+elif [[ -f "$PH_ROOT_DIR/RELEASE-NOTES.md" ]]; then
+  curated="$(extract_section 1 < "$PH_ROOT_DIR/RELEASE-NOTES.md")"
 fi
 body="$header"
 if [[ -n "$curated" ]]; then
