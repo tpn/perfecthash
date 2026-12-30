@@ -1119,6 +1119,36 @@ def advise(
     raise typer.Exit()
 
 
+def _wasm_pack_paths(
+    input_path: Path, output_path: Path, emit_mjs: bool
+) -> tuple[Path, Path | None]:
+    # Derive both names from the requested path before following symlinks.
+    source = Path(os.path.realpath(input_path))
+    bundle = Path(os.path.realpath(output_path))
+    loader = (
+        Path(os.path.realpath(output_path.with_suffix(".mjs"))) if emit_mjs else None
+    )
+    inputs = [source]
+    if source.is_dir():
+        inputs.extend(source.glob("*_CppHeaderOnly.hpp"))
+    for target in (bundle, loader):
+        if target is None:
+            continue
+        if target in inputs or (
+            target.exists() and any(target.samefile(p) for p in inputs)
+        ):
+            raise ValueError(f"Output would overwrite an input: {target}")
+        if target.is_dir():
+            raise ValueError(f"Expected an output file: {target}")
+    if loader is not None and (
+        loader == bundle
+        or output_path.suffix.lower() == ".mjs"
+        or (loader.exists() and bundle.exists() and loader.samefile(bundle))
+    ):
+        raise ValueError("--emit-mjs requires distinct bundle and loader paths")
+    return bundle, loader
+
+
 @wasm_app.command("pack")
 def wasm_pack(
     input_path: Annotated[
@@ -1227,6 +1257,7 @@ def wasm_pack(
         raise typer.BadParameter("--layout conflicts with FastRange selection")
 
     try:
+        bundle_path, mjs_path = _wasm_pack_paths(input_path, output_path, emit_mjs)
         bundle = pack_wasm_bundle(
             input_path,
             algorithm=algorithm,
@@ -1237,15 +1268,14 @@ def wasm_pack(
             max_solve_attempts=max_solve_attempts,
             rng_seed=rng_seed,
         )
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_bytes(bundle)
-        if emit_mjs:
-            mjs_path = output_path.with_suffix(".mjs")
+        meta = inspect_wasm_bundle(bundle)
+        bundle_path.parent.mkdir(parents=True, exist_ok=True)
+        bundle_path.write_bytes(bundle)
+        if mjs_path is not None:
             mjs_path.write_text(
                 emit_esm_loader_snippet(output_path.name),
                 encoding="utf-8",
             )
-        meta = inspect_wasm_bundle(bundle)
     except (FileNotFoundError, OSError, RuntimeError, ValueError) as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=2) from exc

@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import struct
 from pathlib import Path
 
@@ -64,33 +65,78 @@ def main():
     parser.add_argument("--candidate-dir", required=True)
     args = parser.parse_args()
 
-    candidate_dir = Path(args.candidate_dir)
-    summary_path = candidate_dir / "summary.json"
+    partition(Path(args.candidate_dir))
+
+
+def partition(candidate_dir: Path):
+    candidate_root = os.path.realpath(candidate_dir)
+    # Older extractors included the relative output directory in each path.
+    prefix = candidate_dir
+    if candidate_dir.is_absolute():
+        try:
+            prefix = Path(os.path.relpath(candidate_dir))
+        except ValueError:  # Different Windows drives have no relative path.
+            pass
+
+    def resolve_summary_path(path_text: str) -> Path:
+        path = Path(path_text)
+        if (
+            not path.is_absolute()
+            and not path.parent.is_relative_to(prefix)
+            and os.path.realpath(path.parent) != candidate_root
+        ):
+            path = candidate_dir / path
+        target = os.path.realpath(path)
+        if os.path.commonpath([candidate_root, target]) != candidate_root:
+            raise ValueError(f"Path outside candidate directory: {path_text}")
+        return Path(target)
+
+    summary_path = resolve_summary_path("summary.json")
     if not summary_path.exists():
         raise SystemExit(f"Missing summary.json in {candidate_dir}")
 
     with summary_path.open() as f:
         summary = json.load(f)
 
-    def resolve_summary_path(path_text: str) -> Path:
-        path = Path(path_text)
-        if path.is_absolute():
-            return path
-        return candidate_dir / path
-
-    build_keys = set(read_u64_file(resolve_summary_path(summary["build_keys"]["path"])))
-    probe_count = summary["probe_stream"]["count"]
+    # Validate all inputs before reading any keys or writing partitions.
+    build_path = resolve_summary_path(summary["build_keys"]["path"])
     probe_path = resolve_summary_path(summary["probe_stream"]["path"])
+    subsets = {
+        name: resolve_summary_path(summary[name]["path"])
+        for name in ("top1pct_distinct_keys", "top10pct_distinct_keys")
+    }
+    inputs = [p.stat() for p in (summary_path, build_path, probe_path, *subsets.values())]
+    outputs = {}
+    for tag in ("top1pct", "top10pct", "buildhit_top1pct", "buildhit_top10pct"):
+        paths = (
+            candidate_dir / f"build_hot_{tag}-64.keys",
+            candidate_dir / f"probe_hot_{tag}-64.bin",
+            candidate_dir / f"probe_cold_{tag}-64.bin",
+            candidate_dir / f"{tag}_partition_summary.json",
+        )
+        # All output names are direct children. Never overwrite a link or
+        # let an input selected by summary.json double as an output.
+        for path in paths:
+            if path.is_symlink():
+                raise ValueError(f"Unsafe partition output: {path}")
+            if not path.exists():
+                continue
+            info = path.stat()
+            if not path.is_file() or info.st_nlink > 1 or any(
+                os.path.samestat(info, source) for source in inputs
+            ):
+                raise ValueError(f"Unsafe partition output: {path}")
+        outputs[tag] = paths
 
-    for subset_name in ["top1pct_distinct_keys", "top10pct_distinct_keys"]:
-        subset_info = summary[subset_name]
-        probe_hot_distinct = read_u64_file(resolve_summary_path(subset_info["path"]))
+    build_keys = set(read_u64_file(build_path))
+    probe_count = summary["probe_stream"]["count"]
+
+    for subset_name, subset_path in subsets.items():
+        probe_hot_distinct = read_u64_file(subset_path)
         build_hot_distinct = sorted(set(probe_hot_distinct).intersection(build_keys))
 
         tag = "top10pct" if subset_name.startswith("top10") else "top1pct"
-        build_hot_path = candidate_dir / f"build_hot_{tag}-64.keys"
-        hot_probe_path = candidate_dir / f"probe_hot_{tag}-64.bin"
-        cold_probe_path = candidate_dir / f"probe_cold_{tag}-64.bin"
+        build_hot_path, hot_probe_path, cold_probe_path, out_path = outputs[tag]
 
         build_hot_count = write_u64_file(build_hot_path, build_hot_distinct)
         hot_probe_count, cold_probe_count = partition_probe_stream(
@@ -120,7 +166,6 @@ def main():
               if summary["build_rows"] else 0.0,
         }
 
-        out_path = candidate_dir / f"{tag}_partition_summary.json"
         with out_path.open("w") as f:
             json.dump(derived, f, indent=2, sort_keys=True)
 
@@ -137,9 +182,7 @@ def main():
         keep = max(1, math.ceil(build_count * fraction))
         hot_keys = sorted(key for key, _ in ranked_build_hits[:keep] if _ > 0)
 
-        build_hot_path = candidate_dir / f"build_hot_{tag}-64.keys"
-        hot_probe_path = candidate_dir / f"probe_hot_{tag}-64.bin"
-        cold_probe_path = candidate_dir / f"probe_cold_{tag}-64.bin"
+        build_hot_path, hot_probe_path, cold_probe_path, out_path = outputs[tag]
 
         build_hot_count = write_u64_file(build_hot_path, hot_keys)
         hot_probe_count, cold_probe_count = partition_probe_stream(
@@ -171,7 +214,6 @@ def main():
             "max_hot_frequency": max((counts[k] for k in hot_keys), default=0),
         }
 
-        out_path = candidate_dir / f"{tag}_partition_summary.json"
         with out_path.open("w") as f:
             json.dump(derived, f, indent=2, sort_keys=True)
 

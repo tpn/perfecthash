@@ -19,7 +19,7 @@ mkdir "$1"
 cd "$1"
 git clone --depth 1 --branch llvmorg-19.1.7 \
     https://github.com/llvm/llvm-project.git source
-test "$(git -C source rev-parse HEAD)" = cd708029e0b2869e80abe31ddb175f7c35361f90
+[[ $(git -C source rev-parse HEAD) == cd708029e0b2869e80abe31ddb175f7c35361f90 ]]
 
 export CC=clang CXX=clang++
 for variant in build plain; do

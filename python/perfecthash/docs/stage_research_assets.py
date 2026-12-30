@@ -45,6 +45,7 @@ PDFJS_OVERLAY_DIR = GUIDE_DIR / "assets" / "pdf-viewer-overlay"
 PERFECTHASH_REPOSITORY = "tpn/perfecthash"
 ASSET_RELEASES = ("docs-research-assets",)
 RESEARCH_ARCHIVE_MANIFEST = "research-assets.json"
+_RESTORE_MARKER = ".perfecthash-restored.json"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -857,6 +858,14 @@ def stage_all_research_assets(output_abs: Path) -> dict[str, list[Path]]:
     }
 
 
+def _archive_roots(source: Path, destination: Path) -> tuple[Path, Path]:
+    src = source.resolve()
+    dst = destination.resolve()
+    if src.is_relative_to(dst) or dst.is_relative_to(src):
+        raise ValueError(f"Archive and site directories overlap: {src}, {dst}")
+    return src, dst
+
+
 def split_gh_pages_archive(rendered_site: Path, gh_pages_docs: Path) -> Path:
     """Copy text docs to `gh_pages_docs` and record binaries in `research-assets.json`.
 
@@ -864,9 +873,16 @@ def split_gh_pages_archive(rendered_site: Path, gh_pages_docs: Path) -> Path:
     accumulates ~90 MiB of PDF/PDF.js binary blobs in Git clone history, while
     `rendered_site` remains complete for `actions/upload-pages-artifact`.
     """
-    rendered_abs = rendered_site.resolve()
-    docs_abs = gh_pages_docs.resolve()
+    rendered_abs, docs_abs = _archive_roots(rendered_site, gh_pages_docs)
     docs_abs.mkdir(parents=True, exist_ok=True)
+    # Neither copy2 nor the manifest writer should follow an existing link.
+    for entry in docs_abs.rglob("*"):
+        if (
+            entry.is_symlink()
+            or not entry.resolve().is_relative_to(docs_abs)
+            or (entry.is_file() and entry.stat().st_nlink > 1)
+        ):
+            raise ValueError(f"Unsafe archive destination: {entry}")
 
     blog_external = set(load_blog_media_manifest().get("files", {}).keys())
     external_files: dict[str, str] = {}
@@ -874,6 +890,8 @@ def split_gh_pages_archive(rendered_site: Path, gh_pages_docs: Path) -> Path:
         if path.is_dir():
             continue
         rel = path.relative_to(rendered_abs).as_posix()
+        if rel == _RESTORE_MARKER:
+            continue
         is_external_binary = (
             rel.startswith("pdf-viewer/")
             or (rel.startswith("research/papers/") and rel.endswith(".pdf"))
@@ -899,6 +917,24 @@ def split_gh_pages_archive(rendered_site: Path, gh_pages_docs: Path) -> Path:
     return manifest_out
 
 
+def _restored_inventory(root: Path) -> str:
+    """Identify exactly the tree written by a successful restore."""
+    entries: dict[str, str | None] = {}
+    for path in root.rglob("*"):
+        if path.is_symlink() or not path.resolve().is_relative_to(root):
+            raise ValueError(f"Unsafe restored site path: {path}")
+        rel = path.relative_to(root).as_posix()
+        if rel == _RESTORE_MARKER:
+            continue
+        if path.is_dir():
+            entries[rel] = None
+        elif path.is_file():
+            entries[rel] = digest_file(path)
+        else:
+            raise ValueError(f"Unexpected restored site entry: {path}")
+    return json.dumps({"schema": 1, "entries": entries}, sort_keys=True)
+
+
 def restore_gh_pages_archive(gh_pages_docs: Path, output_site: Path) -> Path:
     """Reassemble a complete Pages site from `gh_pages_docs` + `research-assets.json`.
 
@@ -906,23 +942,48 @@ def restore_gh_pages_archive(gh_pages_docs: Path, output_site: Path) -> Path:
     each declared external binary (`pdf-viewer/**` and `research/papers/*.pdf`), and
     verifies every file's SHA-256 against `research-assets.json`.
     """
-    docs_abs = gh_pages_docs.resolve()
-    out_abs = output_site.resolve()
+    docs_abs, out_abs = _archive_roots(gh_pages_docs, output_site)
+    if out_abs.exists() and any(out_abs.iterdir()):
+        marker = out_abs / _RESTORE_MARKER
+        if (
+            marker.is_symlink()
+            or not marker.is_file()
+            or marker.read_text(encoding="utf-8") != _restored_inventory(out_abs)
+        ):
+            raise ValueError(
+                f"Refusing to replace unrelated or modified site: {out_abs}"
+            )
+
+    # Keep the previous site until all incoming assets have been verified.
+    out_abs.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out_abs.parent) as tmp:
+        site = Path(tmp) / "site"
+        site.mkdir()
+        _restore_archive_files(docs_abs, site)
+        with (site / _RESTORE_MARKER).open("x", encoding="utf-8") as stream:
+            stream.write(_restored_inventory(site))
+        if out_abs.exists():
+            shutil.rmtree(out_abs)
+        site.rename(out_abs)
+    return out_abs
+
+
+def _restore_archive_files(docs_abs: Path, out_abs: Path) -> None:
     manifest_in = docs_abs / RESEARCH_ARCHIVE_MANIFEST
-    if not manifest_in.is_file():
+    if manifest_in.is_symlink() or not manifest_in.is_file():
         raise FileNotFoundError(f"Missing external asset manifest: {manifest_in}")
     archive_meta = json.loads(manifest_in.read_text(encoding="utf-8"))
     if not isinstance(archive_meta, dict) or archive_meta.get("schema") != 1:
         raise ValueError(
             f"Unsupported {RESEARCH_ARCHIVE_MANIFEST} schema in {manifest_in}"
         )
-    expected_files: dict[str, str] = archive_meta.get("files", {})
-
-    if out_abs.exists():
-        shutil.rmtree(out_abs)
-    out_abs.mkdir(parents=True, exist_ok=True)
+    expected_files = archive_meta.get("files")
+    if not isinstance(expected_files, dict):
+        raise ValueError(f"Expected a files mapping in {manifest_in}")
 
     for path in sorted(docs_abs.rglob("*")):
+        if path.is_symlink():
+            raise ValueError(f"Unexpected link in archive: {path}")
         if path.is_dir():
             continue
         rel = path.relative_to(docs_abs).as_posix()
@@ -934,11 +995,14 @@ def restore_gh_pages_archive(gh_pages_docs: Path, output_site: Path) -> Path:
 
     unresolved: list[str] = []
     for rel, expected_digest in sorted(expected_files.items()):
-        if ".." in Path(rel).parts:
+        relative = Path(rel)
+        if relative.anchor or ".." in relative.parts or not relative.parts:
             raise ValueError(
                 f"Unsafe relative path in {RESEARCH_ARCHIVE_MANIFEST}: {rel}"
             )
-        restored = (out_abs / rel).resolve()
+        if not isinstance(expected_digest, str):
+            raise ValueError(f"Expected SHA-256 digest for {rel}")
+        restored = (out_abs / relative).resolve()
         if not restored.is_relative_to(out_abs):
             raise ValueError(
                 f"Escaped destination path in {RESEARCH_ARCHIVE_MANIFEST}: {rel}"
@@ -965,7 +1029,6 @@ def restore_gh_pages_archive(gh_pages_docs: Path, output_site: Path) -> Path:
                 f"Digest mismatch restoring {rel}: "
                 f"expected {expected_digest}, got {actual_digest}"
             )
-    return out_abs
 
 
 def upload_release_blobs(tag: str = ASSET_RELEASES[-1]) -> int:

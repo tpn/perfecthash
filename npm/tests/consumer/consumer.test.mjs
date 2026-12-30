@@ -82,6 +82,8 @@ test("index-only tables and keyless bundles cannot claim membership", async () =
     t.dispose();
   }
   await assert.rejects(loadBundle(bytes, { exact: true }), /embedded keys/);
+  new DataView(bytes.buffer, bytes.byteOffset).setUint32(32, 0x40000001, true);
+  await assert.rejects(loadBundle(bytes), /Invalid WASM key count/);
 });
 
 test("64-bit CHM verifies discarded bits and CompactPilot verifies permuted rows", async () => {

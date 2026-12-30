@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use perfecthash::{
-    Backend, CompileFlags, Context, Error, HashFunction::*, TableMode::*, VectorWidth, MISS,
+    Backend, CompileFlags, Context, Error, HashFunction::*, Table32, Table64, TableMode,
+    TableMode::*, VectorWidth, MISS,
 };
 
 fn d32_available() -> bool {
@@ -22,6 +23,29 @@ fn permutation(slots: &[u32]) {
     assert!(sorted.into_iter().eq(0..slots.len() as u32));
 }
 
+fn wide_keys(keys: &[u32], mode: TableMode) -> Vec<u64> {
+    keys.iter()
+        .map(|&k| {
+            let k = u64::from(k);
+            if mode == CompactPilot {
+                k.wrapping_mul(0x9e3779b97f4a7c15)
+            } else {
+                k << 32
+            }
+        })
+        .collect()
+}
+
+fn check_backends(narrow: &Table32, wide: &Table64) {
+    for backend in [narrow.backend(), wide.backend()] {
+        assert_eq!(backend, Backend::RawDog);
+    }
+    if d32_available() {
+        assert_eq!(wide.vector_width(), VectorWidth::X16);
+        assert_eq!(narrow.vector_width(), VectorWidth::X16);
+    }
+}
+
 #[test]
 fn all_hashes_both_modes_and_key_widths() -> Result<(), Error> {
     let mut ctx = Context::new()?;
@@ -32,17 +56,7 @@ fn all_hashes_both_modes_and_key_widths() -> Result<(), Error> {
         } else {
             CompileFlags::default()
         };
-        let wide: Vec<_> = keys
-            .iter()
-            .map(|&k| {
-                let k = u64::from(k);
-                if mode == CompactPilot {
-                    k.wrapping_mul(0x9e3779b97f4a7c15)
-                } else {
-                    k << 32
-                }
-            })
-            .collect();
+        let wide = wide_keys(&keys, mode);
         for hash in [
             MultiplyShiftR,
             MultiplyShiftRX,
@@ -65,13 +79,7 @@ fn all_hashes_both_modes_and_key_widths() -> Result<(), Error> {
                 .max_concurrency(2)
                 .compile_flags(flags)
                 .compile(&wide)?;
-            for backend in [narrow.backend(), table.backend()] {
-                assert_eq!(backend, Backend::RawDog);
-            }
-            if d32_available() {
-                assert_eq!(table.vector_width(), VectorWidth::X16);
-                assert_eq!(narrow.vector_width(), VectorWidth::X16);
-            }
+            check_backends(&narrow, &table);
             let slots: Vec<_> = keys.iter().map(|&k| narrow.index(k)).collect();
             let wide_slots: Vec<_> = wide
                 .iter()

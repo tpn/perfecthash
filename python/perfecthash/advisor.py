@@ -1618,6 +1618,16 @@ def _build_snippets(
             f"# CPU chm01 equivalent:\n{python_cli}"
         )
 
+    if algorithm == "Chm01" and not fast_range and not bipartite:
+        python_cli += (
+            "\n# Rust JIT alternative uses Bipartite Pow2. "
+            "Use the CLI above for Classic Pow2.\n"
+            "# use perfecthash::{Context, HashFunction};\n"
+            "# let table = Context::new()?.builder()\n"
+            f"#     .hash_function(HashFunction::{hash_function})\n"
+            f"#     .fast_range(false).exact({str(checked).lower()}).compile(&keys)?;"
+        )
+
     cuda_cmake = (
         " \\\n  -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native"
         if use_cuda

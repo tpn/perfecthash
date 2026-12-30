@@ -47,6 +47,9 @@ PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64 = 1 << 14
 PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD = 1 << 15
 PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES = 1 << 16
 
+# CHM metrics expose TABLE_INFO_ON_DISK_FLAGS, not the creation flags.
+_TABLE_INFO_USING_BIPARTITE = 1 << 1
+
 PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION = 1 << 0
 PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3 = 1 << 1
 PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3 = 1 << 2
@@ -582,6 +585,20 @@ def _call_optional(library: ctypes.CDLL, name: str, *args: object) -> int:
     return int(function(*args))
 
 
+def _table_metrics(
+    library: ctypes.CDLL, table: _TablePointer
+) -> _PhOnlineJitTableMetrics | None:
+    get_metrics = getattr(library, "PhOnlineJitGetTableMetrics", None)
+    if get_metrics is None:
+        return None
+    metrics = _PhOnlineJitTableMetrics()
+    metrics.SizeOfStruct = ctypes.sizeof(metrics)
+    _check_hresult(
+        "PhOnlineJitGetTableMetrics", get_metrics(table, ctypes.byref(metrics))
+    )
+    return metrics
+
+
 def _cleanup_jit_handles(
     library: ctypes.CDLL,
     context: _ContextPointer,
@@ -657,14 +674,8 @@ class OnlineJitTable(IndexBatch):
     @property
     def table_size_bytes(self) -> int:
         self._ensure_open()
-        if hasattr(self._library, "PhOnlineJitGetTableMetrics"):
-            metrics = _PhOnlineJitTableMetrics()
-            metrics.SizeOfStruct = ctypes.sizeof(_PhOnlineJitTableMetrics)
-            result = self._library.PhOnlineJitGetTableMetrics(
-                self._table,
-                ctypes.byref(metrics),
-            )
-            _check_hresult("PhOnlineJitGetTableMetrics", result)
+        metrics = _table_metrics(self._library, self._table)
+        if metrics is not None:
             return int(metrics.TableDataSizeInBytes)
         info = _PhOnlineJitTableInfo()
         result = self._library.PhOnlineJitGetTableInfo(
@@ -960,8 +971,9 @@ def build_jit_table(
     """Build a CHM or compact pilot table.
 
     CHM defaults to XorShiftMultiplyRX and FastRange. Use fast_range=False
-    for Classic Pow2 or bipartite=True for Bipartite Pow2. CompactPilot
-    and the LLVM JIT automatically omit FastRange. Legacy constructors
+    to request Classic Pow2 or bipartite=True for Bipartite Pow2. Wide
+    key projections may require separate banks even with fast_range=False.
+    CompactPilot and the LLVM JIT automatically omit FastRange. Legacy constructors
     without extended flags also omit FastRange unless explicitly requested,
     in which case construction raises NotImplementedError.
     Either bank ratio (elements per key) or a preset selects FastRange.
@@ -1183,6 +1195,13 @@ def build_jit_table(
                     _check_hresult("PhOnlineJitCompileTableEx", compile_result)
                 effective_backend = ctypes.c_int32(PH_ONLINE_JIT_BACKEND_AUTO)
                 effective_vector_width = ctypes.c_uint32(0)
+
+        # A 64-bit projection can require separate banks even when the
+        # caller requests Classic Pow2. Older libraries lack layout metrics.
+        if key_size_bytes == 8 and not (compact_pilot or use_fast_range or bipartite):
+            metrics = _table_metrics(library, table)
+            if metrics is not None:
+                bipartite = bool(metrics.Flags & _TABLE_INFO_USING_BIPARTITE)
 
         online = OnlineJitTable(
             library=library,

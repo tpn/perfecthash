@@ -65,6 +65,7 @@ def _verify_bundle_in_wasm(bundle_path: Path, keys_bin_path: Path, count: int) -
       new WebAssembly.Module(fs.readFileSync(corePath))
     );
     const E = inst.exports, mem = E.memory;
+    if (E.PhWasmGetAbiVersion() !== 1) process.exit(4);
     const b = fs.readFileSync(bundlePath);
     const k = fs.readFileSync(keysPath);
     const bPtr = E.PhWasmAlloc(b.length, 16);
@@ -89,6 +90,38 @@ def _verify_bundle_in_wasm(bundle_path: Path, keys_bin_path: Path, count: int) -
         ],
         check=True,
     )
+
+
+@pytest.mark.parametrize(
+    ("algorithm", "count"), [(1, 2), (1, 0x40000001), (2, 65), (2, (1 << 26) + 1)]
+)
+def test_reject_impossible_keyless_bundle(
+    tmp_path: Path, algorithm: int, count: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "tiny.phwasm1"
+    output = tmp_path / "copy.phwasm1"
+    if algorithm == 1:
+        # Two one-element FastRange banks can hold only a single edge.
+        bundle = bytearray(144)
+        fields = [0x31574850, 1, 1, 5, 3, 4, 4, 4, count, 2, 1, 1, 0, 0xFFFFFFFF]
+        struct.pack_into("<14I", bundle, 0, *fields)
+    else:
+        # Exceed one bucket's capacity, or only the global solver limit.
+        buckets = 1 if count == 65 else (count + 63) // 64
+        bundle = bytearray(136 + (buckets + 7) // 8 * 8)
+        fields = [0x31574850, 1, 2, 0, 0, 4, 4, 0, count, buckets]
+        struct.pack_into("<10I", bundle, 0, *fields)
+        struct.pack_into("<3I", bundle, 96, 1, buckets, count)
+    struct.pack_into("<I", bundle, 128, len(bundle) - 136)
+    path.write_bytes(bundle)
+    with pytest.raises(ValueError, match="table geometry"):
+        inspect_wasm_bundle(bundle)
+    with pytest.raises(ValueError, match="table geometry"):
+        pack_wasm_bundle(path)
+    for args in (["inspect", str(path)], ["pack", str(path), "-o", str(output)]):
+        assert cli_main(["wasm", *args]) == 2
+        assert "table geometry" in capsys.readouterr().err
+    assert not output.exists()
 
 
 def test_pure_python_chm01_packer_wire_parity(tmp_path: Path) -> None:

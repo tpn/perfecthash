@@ -159,6 +159,90 @@ impl<const PACKED: bool> Dictionary<PACKED> {
             }
         }
     }
+
+    fn verify_build<const INDEX: bool, B: BucketFn>(
+        &self,
+        data: &Workload,
+        ph: &PtrHash<u64, B>,
+    ) -> Result<()> {
+        // Check the entire build, including keys absent from the probe stream.
+        if INDEX {
+            let n = data.keys.len();
+            let seen: Vec<_> = (0..n).map(|_| AtomicBool::new(false)).collect();
+            if !data.keys.par_iter().all(|key| {
+                let slot = ph.index(key);
+                slot < n && !seen[slot].swap(true, Relaxed)
+            }) {
+                return Err("index is not a permutation".into());
+            }
+        } else if !data.keys.par_iter().enumerate().all(|(row, key)| {
+            let slot = ph.index_no_remap(key);
+            self.lookup(slot, *key) == row as u32
+        }) {
+            return Err("checked build did not preserve input rows".into());
+        }
+        Ok(())
+    }
+
+    fn measure<const INDEX: bool, B: BucketFn>(
+        &self,
+        data: &Workload,
+        ph: &PtrHash<u64, B>,
+        chunk: usize,
+        output: &mut [u32],
+        warm: bool,
+    ) -> Result<u128> {
+        output
+            .par_iter_mut()
+            .zip(&data.expected)
+            .for_each(|(out, row)| *out = !row);
+        let mut samples = Vec::with_capacity(data.repeats);
+        for trial in 0..=data.repeats {
+            let begin = Instant::now();
+            output
+                .par_chunks_mut(chunk)
+                .zip(data.probes.par_chunks(chunk))
+                .for_each(|(out, probes)| {
+                    if warm {
+                        self.probe::<INDEX, true, _>(ph, probes, out);
+                    } else {
+                        self.probe::<INDEX, false, _>(ph, probes, out);
+                    }
+                });
+            std::hint::black_box(&*output);
+            let elapsed = begin.elapsed().as_nanos();
+            if trial != 0 {
+                samples.push(elapsed);
+            }
+        }
+        if !output
+            .par_iter()
+            .zip(&data.expected)
+            .all(|(&actual, &row)| {
+                if INDEX {
+                    actual as usize == ph.index(&data.keys[row as usize])
+                } else {
+                    actual == row
+                }
+            })
+        {
+            return Err("probe result mismatch".into());
+        }
+
+        samples.sort_unstable();
+        let mid = samples.len() / 2;
+        Ok((samples[mid] + samples[(samples.len() - 1) / 2]) / 2)
+    }
+}
+
+fn method_name<const INDEX: bool, const PACKED: bool>(warm: bool) -> String {
+    if INDEX {
+        PRODUCER.to_string()
+    } else {
+        let layout = if PACKED { "packed" } else { "split" };
+        let stage = if warm { 2 } else { 1 };
+        format!("{PRODUCER}-{layout}-{stage}")
+    }
 }
 
 fn layout<const INDEX: bool, const PACKED: bool, B: BucketFn>(
@@ -183,21 +267,7 @@ fn layout<const INDEX: bool, const PACKED: bool, B: BucketFn>(
     let padding = 4 * dict.entries.len();
     let index_bytes = ((pilots + remap) * n as f64 / 8.0).round() as usize + padding;
 
-    // Check the entire build, including keys absent from the probe stream.
-    if INDEX {
-        let seen: Vec<_> = (0..n).map(|_| AtomicBool::new(false)).collect();
-        if !data.keys.par_iter().all(|key| {
-            let slot = ph.index(key);
-            slot < n && !seen[slot].swap(true, Relaxed)
-        }) {
-            return Err("index is not a permutation".into());
-        }
-    } else if !data.keys.par_iter().enumerate().all(|(row, key)| {
-        let slot = ph.index_no_remap(key);
-        dict.lookup(slot, *key) == row as u32
-    }) {
-        return Err("checked build did not preserve input rows".into());
-    }
+    dict.verify_build::<INDEX, _>(data, ph)?;
 
     // Keep small probe sets from collapsing into one large Rayon task.
     let threads = rayon::current_num_threads();
@@ -207,58 +277,13 @@ fn layout<const INDEX: bool, const PACKED: bool, B: BucketFn>(
         if INDEX && warm {
             break;
         }
-        output
-            .par_iter_mut()
-            .zip(&data.expected)
-            .for_each(|(out, row)| *out = !row);
-        let mut samples = Vec::with_capacity(data.repeats);
-        for trial in 0..=data.repeats {
-            let begin = Instant::now();
-            output
-                .par_chunks_mut(chunk)
-                .zip(data.probes.par_chunks(chunk))
-                .for_each(|(out, probes)| {
-                    if warm {
-                        dict.probe::<INDEX, true, _>(ph, probes, out);
-                    } else {
-                        dict.probe::<INDEX, false, _>(ph, probes, out);
-                    }
-                });
-            std::hint::black_box(&output);
-            let elapsed = begin.elapsed().as_nanos();
-            if trial != 0 {
-                samples.push(elapsed);
-            }
-        }
-        if !output
-            .par_iter()
-            .zip(&data.expected)
-            .all(|(&actual, &row)| {
-                if INDEX {
-                    actual as usize == ph.index(&data.keys[row as usize])
-                } else {
-                    actual == row
-                }
-            })
-        {
-            return Err("probe result mismatch".into());
-        }
-
-        samples.sort_unstable();
-        let mid = samples.len() / 2;
-        let pass_ns = (samples[mid] + samples[(samples.len() - 1) / 2]) / 2;
+        let pass_ns = dict.measure::<INDEX, _>(data, ph, chunk, &mut output, warm)?;
         let mode = if INDEX { "index" } else { "checked" };
         let misses = data.misses;
         let fingerprint = data.fingerprint;
         let verification = 8 * slots;
         let payload = 4 * slots;
-        let method = if INDEX {
-            PRODUCER.to_string()
-        } else {
-            let layout = if PACKED { "packed" } else { "split" };
-            let stage = if warm { 2 } else { 1 };
-            format!("{PRODUCER}-{layout}-{stage}")
-        };
+        let method = method_name::<INDEX, PACKED>(warm);
         println!(
             "{method},{mode},{n},{q},{misses},{threads},{index_bytes},\
              {verification},{payload},{setup_ns},{pass_ns},{build_ns},{fingerprint}"
