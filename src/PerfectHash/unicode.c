@@ -154,7 +154,7 @@ RtlUnicodeStringToInt64(
     ULONGLONG Parsed;
     NTSTATUS Status;
 
-    if (!Number) {
+    if (!String || !Number || (!String->Buffer && String->Length)) {
         return STATUS_ACCESS_VIOLATION;
     }
 

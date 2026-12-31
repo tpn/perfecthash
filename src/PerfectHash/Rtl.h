@@ -1357,7 +1357,8 @@ typedef struct _RTL_CPU_FEATURES {
     //
 
     STRING Brand;
-    CHAR BrandBuffer[48];
+    CHAR BrandBuffer[48 + 1];
+    BYTE Padding2[3];
 
     //
     // CPU Information.
@@ -1370,7 +1371,6 @@ typedef struct _RTL_CPU_FEATURES {
     ULONG ProcessorL2CacheCount;
     ULONG ProcessorL3CacheCount;
     ULONG ProcessorPackageCount;
-    ULONG Padding2;
 
     CPU_CACHES Caches;
 
@@ -3061,11 +3061,6 @@ typedef RTL_VTBL *PRTL_VTBL;
     )                                                      \
                                                            \
     ENTRY(                                                 \
-        RTL_UNICODE_STRING_TO_INT64,                       \
-        RtlUnicodeStringToInt64                            \
-    )                                                      \
-                                                           \
-    ENTRY(                                                 \
         RTL_EQUAL_UNICODE_STRING,                          \
         RtlEqualUnicodeString                              \
     )                                                      \
@@ -3151,8 +3146,17 @@ typedef RTL_VTBL *PRTL_VTBL;
 #define EXPAND_AS_RTL_FUNCTION_STRUCT(Upper, Name) \
     P##Upper Name;
 
+//
+// Keep the user-mode exports contiguous for LoadSymbolsFromMultipleModules.
+// Both platforms supply their own counted 64-bit conversion.
+//
+
+#define RTL_FUNCTION_FIELDS                                 \
+    RTL_FUNCTION_TABLE_ENTRY(EXPAND_AS_RTL_FUNCTION_STRUCT) \
+    PRTL_UNICODE_STRING_TO_INT64 RtlUnicodeStringToInt64
+
 typedef struct _RTL_FUNCTIONS {
-    RTL_FUNCTION_TABLE_ENTRY(EXPAND_AS_RTL_FUNCTION_STRUCT)
+    RTL_FUNCTION_FIELDS;
 } RTL_FUNCTIONS;
 
 DEFINE_UNUSED_STATE(RTL);
@@ -3200,14 +3204,13 @@ typedef struct _RTL {
     SIZE_T LargePageMinimum;
 
     union {
-        HMODULE Modules[4];
+        HMODULE Modules[3];
         struct {
             union {
                 PVOID FirstModule;
                 HMODULE NtdllModule;
             };
 
-            HMODULE NtoskrnlModule;
             HMODULE Advapi32Module;
 
             union {
@@ -3228,7 +3231,7 @@ typedef struct _RTL {
     union {
 
         struct {
-            RTL_FUNCTION_TABLE_ENTRY(EXPAND_AS_RTL_FUNCTION_STRUCT)
+            RTL_FUNCTION_FIELDS;
         };
 
         RTL_FUNCTIONS RtlFunctions;
@@ -3271,9 +3274,11 @@ typedef RTL *PRTL;
 
 #define _RTL_MODULE_NAMES_HEAD  \
     (PCZPCWSTR)L"ntdll.dll",    \
-    (PCZPCWSTR)L"ntoskrnl.exe", \
     (PCZPCWSTR)L"advapi32.dll", \
     (PCZPCWSTR)L"crypt32.dll"
+
+C_ASSERT(FIELD_OFFSET(RTL, LastModule) - FIELD_OFFSET(RTL, FirstModule) +
+         sizeof(HMODULE) == RTL_FIELD_SIZE(RTL, Modules));
 
 FORCEINLINE
 BYTE
@@ -3281,32 +3286,8 @@ GetNumberOfRtlModules(
     _In_ PRTL Rtl
     )
 {
-    BYTE NumberOfModules;
-
-    //
-    // Calculate the number of module handles based on the first and last
-    // module fields of the RTL structure.  The additional sizeof(HMODULE)
-    // accounts for the fact that we're going from 0-based address offsets
-    // to 1-based counts.
-    //
-
-    NumberOfModules = (BYTE)(
-
-        (ULONG_PTR)(
-
-            sizeof(HMODULE) +
-
-            RtlOffsetFromPointer(
-                &Rtl->LastModule,
-                &Rtl->FirstModule
-            )
-
-        ) / (ULONG_PTR)sizeof(HMODULE)
-    );
-
-    ASSERT(NumberOfModules == ARRAYSIZE(Rtl->Modules));
-
-    return NumberOfModules;
+    UNREFERENCED_PARAMETER(Rtl);
+    return (BYTE)ARRAYSIZE(Rtl->Modules);
 }
 
 typedef
