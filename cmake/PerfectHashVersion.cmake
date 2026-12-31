@@ -77,7 +77,7 @@ function(perfecthash_resolve_version)
         # Do not inherit a parent project's tags in a vendored source tree.
         find_package(Git QUIET)
         if(GIT_FOUND)
-            # Hooks can redirect even git -C via paths or command-line config.
+            # Git hooks can redirect even git -C to the calling repository.
             # Ask Git which variables belong to the calling repository.
             execute_process(
                 COMMAND "${GIT_EXECUTABLE}" rev-parse --local-env-vars
@@ -89,9 +89,12 @@ function(perfecthash_resolve_version)
         endif()
         if(GIT_FOUND AND _ph_env_result EQUAL 0)
             string(REPLACE "\n" ";" _ph_local_vars "${_ph_local_vars}")
+            # Keep command-scope settings such as safe.directory and bind
+            # the work tree to the directory selected by -C.
+            list(REMOVE_ITEM _ph_local_vars GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT)
             list(TRANSFORM _ph_local_vars PREPEND "--unset=")
             set(_ph_git "${CMAKE_COMMAND}" -E env ${_ph_local_vars}
-                "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}")
+                "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}" --work-tree=.)
             execute_process(
                 COMMAND ${_ph_git} rev-parse --short=12 HEAD
                 RESULT_VARIABLE _ph_git_sha_result

@@ -50,7 +50,8 @@ if(Git_FOUND)
     # Hooks can redirect even git -C to the caller's repository.
     foreach(var IN ITEMS GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
                          GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-                         GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS)
+                         GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+                         GIT_IMPLICIT_WORK_TREE GIT_TEST_ASSUME_DIFFERENT_OWNER)
         unset(ENV{${var}})
     endforeach()
     function(run_git)
@@ -95,9 +96,14 @@ if(Git_FOUND)
     set(ENV{GIT_INDEX_FILE} "${parent}/.git/index")
     set(ENV{GIT_COMMON_DIR} "${parent}/.git")
     set(ENV{GIT_OBJECT_DIRECTORY} "${parent}/.git/objects")
-    set(ENV{GIT_CONFIG_COUNT} 1)
+    set(ENV{GIT_IMPLICIT_WORK_TREE} 0)
+    # CI can pass an explicit trust setting alongside the parent's work tree.
+    set(ENV{GIT_TEST_ASSUME_DIFFERENT_OWNER} 1)
+    set(ENV{GIT_CONFIG_COUNT} 2)
     set(ENV{GIT_CONFIG_KEY_0} core.worktree)
     set(ENV{GIT_CONFIG_VALUE_0} "${parent}")
+    set(ENV{GIT_CONFIG_KEY_1} safe.directory)
+    set(ENV{GIT_CONFIG_VALUE_1} "${repo}")
     perfecthash_resolve_version(SOURCE_DIR "${repo}"
         OUT_GIT_TAG tag OUT_GIT_SHA head OUT_GIT_DIRTY dirty)
     if(NOT tag STREQUAL "v1.0.0" OR NOT head STREQUAL sha OR dirty)
@@ -107,7 +113,7 @@ if(Git_FOUND)
     file(APPEND "${repo}/sdk.txt" " modified")
     check_version("" 1.0.0 1.0.0 1.0.0+dirty OFF git-exact-tag)
     if(NOT "$ENV{GIT_DIR}" STREQUAL "${parent}/.git" OR
-       NOT "$ENV{GIT_CONFIG_COUNT}" STREQUAL "1")
+       NOT "$ENV{GIT_CONFIG_COUNT}" STREQUAL "2")
         message(FATAL_ERROR "Version discovery changed the caller's Git environment")
     endif()
 endif()
