@@ -5,9 +5,9 @@
 import csv
 import io
 import itertools
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 from crossover import comparisons
 
@@ -26,7 +26,7 @@ def check_cuda(bench):
     rows = list(csv.DictReader(io.StringIO(data)))
     if [r["workload"] for r in rows] != ["shader64", "shader128"]:
         raise ValueError(rows)
-    for row, width in zip(rows, (8, 16)):
+    for row, width in ((rows[0], 8), (rows[1], 16)):
         if (int(row["keys"]) != 10001 or int(row["queries"]) != 20003
                 or row["method"] != "cuda-pilot" or row["exact"] != "1"
                 or row["misses"] != rows[0]["misses"]

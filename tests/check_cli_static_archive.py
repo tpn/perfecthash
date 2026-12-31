@@ -8,7 +8,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-
 create, make, compiler, archiver = sys.argv[1:]
 with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     source = Path(tmp) / "K.txt"

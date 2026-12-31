@@ -9,7 +9,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-
 # Set the ARM flags after compiler detection so this also runs on x86 hosts.
 PROJECT = """\
 cmake_minimum_required(VERSION 3.20)
@@ -37,7 +36,8 @@ if(TEST_INTERFACE)
         add_library(cpu_options INTERFACE)
     elseif(TEST_INTERFACE MATCHES "^(fallback|both|generic)$")
         add_library(cpu_options STATIC IMPORTED)
-        target_compile_options(cpu_options INTERFACE "$<$<CONFIG:Release>:-DPH_FALLBACK>")
+        target_compile_options(cpu_options INTERFACE\
+ "$<$<CONFIG:Release>:-DPH_FALLBACK>")
         set_target_properties(cpu_options PROPERTIES
             IMPORTED_CONFIGURATIONS RELEASE
             IMPORTED_LOCATION_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/libcpu.a")
@@ -112,7 +112,9 @@ def check_sve2(build, cmake, root, cc, cxx, generator, *cmake_args):
         if not set(shlex.split(c)) <= set(options):
             raise AssertionError(f"Missing C flags {c!r} in probe {flags}")
         if ("-march=native" in options) != (not c and not cpp):
-            raise AssertionError(f"C target {c!r}, C++ target {cpp!r} produced probe {flags}")
+            raise AssertionError(
+                f"C target {c!r}, C++ target {cpp!r} produced probe {flags}"
+            )
 
 
 def main():
@@ -128,9 +130,22 @@ def main():
         (src / "probe.cpp").touch()
 
         def check(
-            native, *, c="", cpp="", release="", option="", enabled="ON",
-            release_only=False, option_flags="-march=armv8.2-a", debug_flags=None,
-            build_type="Release", cpp_only=False, configs="", arg1="", cpp_release="", boundary="",
+            native,
+            *,
+            c="",
+            cpp="",
+            release="",
+            option="",
+            enabled="ON",
+            release_only=False,
+            option_flags="-march=armv8.2-a",
+            debug_flags=None,
+            build_type="Release",
+            cpp_only=False,
+            configs="",
+            arg1="",
+            cpp_release="",
+            boundary="",
             interface=False,
         ):
             subprocess.run(
@@ -159,12 +174,16 @@ def main():
                 inputs = shlex.split(f"{arg1} {c}" if suffix == ".c" else cpp)
                 expected = [f for f in inputs if f and not f.startswith(("-D", "-I"))]
                 if is_release:
-                    expected.extend(shlex.split(release if suffix == ".c" else cpp_release))
+                    expected.extend(
+                        shlex.split(release if suffix == ".c" else cpp_release)
+                    )
                 applies = (is_release or not release_only or debug_flags) and (
                     not cpp_only or suffix == ".cpp"
                 )
                 # Interface options follow the target's own compile options.
-                default = native or ((release or cpp_release or release_only) and not is_release)
+                default = native or (
+                    (release or cpp_release or release_only) and not is_release
+                )
                 if default and interface:
                     expected.append("-march=native")
                 # Imported location fallback differs across CMake versions.
@@ -172,13 +191,29 @@ def main():
                 if interface == "fallback":
                     applies = "-DPH_FALLBACK" in flags
                 if option and applies:
-                    selected = option_flags if is_release or debug_flags is None else debug_flags
+                    selected = (
+                        option_flags
+                        if is_release or debug_flags is None
+                        else debug_flags
+                    )
                     expected.extend(shlex.split(selected))
                 if default and not interface:
                     expected.append("-march=native")
                 actual = [
-                    f for f in flags
-                    if f.startswith(("-mcpu=", "-march=", "-mtune=", "-Wa,", "-Xassembler", "-Xlinker", "-rpath", "/clang:-m"))
+                    f
+                    for f in flags
+                    if f.startswith(
+                        (
+                            "-mcpu=",
+                            "-march=",
+                            "-mtune=",
+                            "-Wa,",
+                            "-Xassembler",
+                            "-Xlinker",
+                            "-rpath",
+                            "/clang:-m",
+                        )
+                    )
                 ]
                 if actual != expected:
                     raise AssertionError(f"Expected {expected}, got {row['command']}")
@@ -186,7 +221,9 @@ def main():
             if generator == "Ninja Multi-Config":
                 required_configs = (True, False)
             required = {
-                (suffix, config) for suffix in (".c", ".cpp") for config in required_configs
+                (suffix, config)
+                for suffix in (".c", ".cpp")
+                for config in required_configs
             }
             if not required <= seen:
                 raise AssertionError(f"Missing compile commands: {required - seen}")
@@ -212,18 +249,32 @@ def main():
         check(False, option="-march=armv8.2-a", boundary="backslash")
         check(False, option="$<LOWER_CASE:-MARCH=ARMV8.2-A>")
         check(False, option="-$<LOWER_CASE:MARCH>=armv8.2-a")
-        check(False, option="$<IF:$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>,-Xcompiler=-,->march=armv8.2-a")
+        check(
+            False,
+            option="$<IF:$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>,-Xcompiler=-,->march=armv8.2-a",
+        )
         check(True, option="-O$<IF:$<C_COMPILER_ID:GNU>,3,2>", option_flags="")
         check(True, option="-I$<BUILD_INTERFACE:/include>", option_flags="")
-        check(False, option="-$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:Xcompiler=->march=armv8.2-a")
-        check(False, option="-m$<IF:$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>,cpu=x,arch=armv8.2-a>")
-        check(True, option="$<$<BOOL:$<TARGET_PROPERTY:POSITION_INDEPENDENT_CODE>>:-Wall>",
-              option_flags="")
+        check(
+            False,
+            option="-$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:Xcompiler=->march=armv8.2-a",
+        )
+        check(
+            False,
+            option="-m$<IF:$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>,cpu=x,arch=armv8.2-a>",
+        )
+        check(
+            True,
+            option="$<$<BOOL:$<TARGET_PROPERTY:POSITION_INDEPENDENT_CODE>>:-Wall>",
+            option_flags="",
+        )
         check(False, option="-march=armv8.2-a", interface=True)
         check(False, option="-march=armv8.2-a", interface="property")
         check(False, option="-march=armv8.2-a", interface="guarded")
         check(False, option="-march=armv8.2-a", interface="group")
-        configs = ("Release",) if generator == "Ninja Multi-Config" else ("Debug", "Release")
+        configs = (
+            ("Release",) if generator == "Ninja Multi-Config" else ("Debug", "Release")
+        )
         for config in configs:
             for mode in ("conditional", "negated"):
                 check(False, option="-march=armv8.2-a", interface=mode,
@@ -234,11 +285,19 @@ def main():
                       build_type=config)
             check(False, option=guarded_arch, interface="mapped", build_type=config)
             check(False, option=guarded_arch, interface="fallback", build_type=config)
-            check(True, option="$<$<CONFIG:Release>:-O3>;-Wa,-march=armv8-a",
-                  interface="mapped", option_flags="-Wa,-march=armv8-a", build_type=config)
+            check(
+                True,
+                option="$<$<CONFIG:Release>:-O3>;-Wa,-march=armv8-a",
+                interface="mapped",
+                option_flags="-Wa,-march=armv8-a",
+                build_type=config,
+            )
         check(False, option="SHELL:-O2 -march=armv8.2-a")
         check(False, option="SHELL:-O2 -march=armv8.2-a", boundary="brackets")
-        check(False, option="$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=>-march=armv8.2-a")
+        check(
+            False,
+            option="$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=>-march=armv8.2-a",
+        )
         check(False, option="-O3$<SEMICOLON>-march=armv8.2-a")
         check(
             False,
@@ -247,14 +306,27 @@ def main():
         )
         check(True, option="$<$<C_COMPILER_ID:GNU>:-Wall>;-Wa,-march=armv8-a",
               option_flags="-Wa,-march=armv8-a")
-        check(False, option="$<BUILD_INTERFACE:-Xassembler;--noexecstack>;-Xassembler;-march=armv8.2-a",
-              option_flags="-Xassembler -march=armv8.2-a")
+        check(
+            False,
+            option="$<BUILD_INTERFACE:-Xassembler;--noexecstack>;-Xassembler;-march=armv8.2-a",
+            option_flags="-Xassembler -march=armv8.2-a",
+        )
         check(True, option="$<$<C_COMPILER_ID:GNU>:-Wall>;-Xassembler;-march=armv8-a",
               option_flags="-Xassembler -march=armv8-a")
-        check(True, option="$<$<C_COMPILER_ID:GNU>:-Wall>;SHELL:-Xassembler -march=armv8-a",
-              option_flags="-Xassembler -march=armv8-a")
-        check(False, option="$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-g;-Wa,>-march=armv8.2-a")
-        check(True, option="-Itest-march-flags;$<$<C_COMPILER_ID:GNU>:-Wall>", option_flags="")
+        check(
+            True,
+            option="$<$<C_COMPILER_ID:GNU>:-Wall>;SHELL:-Xassembler -march=armv8-a",
+            option_flags="-Xassembler -march=armv8-a",
+        )
+        check(
+            False,
+            option="$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-g;-Wa,>-march=armv8.2-a",
+        )
+        check(
+            True,
+            option="-Itest-march-flags;$<$<C_COMPILER_ID:GNU>:-Wall>",
+            option_flags="",
+        )
         check(False, option=r"-DPH_TAG=a\;-Xassembler;-march=armv8.2-a")
         check(
             False,
@@ -271,7 +343,11 @@ def main():
             option="$<$<COMPILE_LANGUAGE:C>:-O3>$<$<COMPILE_LANGUAGE:CXX>:-march=armv8.2-a>",
             cpp_only=True,
         )
-        check(True, option="$<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-march=x>", option_flags="")
+        check(
+            True,
+            option="$<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-march=x>",
+            option_flags="",
+        )
         check(True, option="$<$<COMPILE_LANGUAGE:ASM>:-march=armv8-a>", option_flags="")
         for guarded in (
             "$<$<CONFIG:Release>:-march=armv8.2-a>",
@@ -283,8 +359,16 @@ def main():
             check(False, option=guarded, release_only=True)
             if generator != "Ninja Multi-Config":
                 check(True, option=guarded, release_only=True, build_type="Debug")
-        check(False, option="$<IF:$<CONFIG:Debug>,-O0;-g,-march=armv8.2-a>", release_only=True)
-        check(False, option="SHELL:$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler >-march=armv8.2-a")
+        check(
+            False,
+            option="$<IF:$<CONFIG:Debug>,-O0;-g,-march=armv8.2-a>",
+            release_only=True,
+        )
+        check(
+            False,
+            option="SHELL:$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler >"
+            "-march=armv8.2-a",
+        )
         check(
             False,
             option=("$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-Wa,"
@@ -338,7 +422,11 @@ def main():
             option_flags="-Xassembler -march=armv8-a+crc",
             debug_flags="-Xassembler -march=armv8-a",
         )
-        check(True, option="$<$<BOOL:1>:-Wa,>-march=armv8-a", option_flags="-Wa,-march=armv8-a")
+        check(
+            True,
+            option="$<$<BOOL:1>:-Wa,>-march=armv8-a",
+            option_flags="-Wa,-march=armv8-a",
+        )
         check(True, c="-Xassembler -march=armv8-a+crc")
         check(True, c="-Wa,-march=armv8-a+crc")
         check(True, c=r"-Wa,-march=armv8-a+crc -Iinc\\ -Iother")

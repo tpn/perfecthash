@@ -10,7 +10,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-
 # A guard cannot fit with 32 one-hot values. With 31, it would land
 # on the high-bit fixed point for odd multipliers. Both need two legs.
 for width in (31, 32):

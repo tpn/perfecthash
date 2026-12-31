@@ -4,12 +4,10 @@
 """Cook matched first, sector and endpoint controls for a thin shell."""
 
 import argparse
-from contextlib import ExitStack
 import csv
 import io
 import math
 import os
-from pathlib import Path
 import re
 import shutil
 import struct
@@ -17,9 +15,10 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import ExitStack
+from pathlib import Path
 
 import numpy as np
-
 
 # Two curved sheets. Integer arithmetic keeps the shell reproducible.
 WIDTHS = {256: 224, 1024: 708, 4096: 2236}
@@ -66,7 +65,7 @@ def read_metrics(report):
     values = next(csv.reader(io.StringIO(text, newline="")), [])
     if len(values) < stop:
         raise ValueError(f"truncated solver metrics in {report}")
-    return dict(zip(fields[:stop], values[:stop]))
+    return {fields[i]: values[i] for i in range(stop)}
 
 
 SDK_LIBRARIES = ("libPerfectHash.so", "libPerfectHashCuda.so")
@@ -236,10 +235,14 @@ def solve(exe, path, out, mode, env, vertices):
     subprocess.run(args, check=True, timeout=180, env=env)
     report, = out.glob("PerfectHash*.csv")
     row = read_metrics(report)
-    expected = dict(TableCreateResult="S_OK", UsedAssigned16="N",
-                    Algorithm=algorithm, HashFunction="MultiplyXorShiftMultiplyRX",
-                    BenchmarkAttempts="0",
-                    BenchmarkWarmups="0")
+    expected = {
+        "TableCreateResult": "S_OK",
+        "UsedAssigned16": "N",
+        "Algorithm": algorithm,
+        "HashFunction": "MultiplyXorShiftMultiplyRX",
+        "BenchmarkAttempts": "0",
+        "BenchmarkWarmups": "0",
+    }
     if vertices:
         expected.update(NumberOfVertices=str(vertices))
     if objective:
@@ -404,7 +407,8 @@ def write_scene(root, exe, dim, keys, env, create):
         elapsed = 0
         with (root / f"{mode}.bin").open("wb") as image:
             image.write(struct.pack("<IIQ", dim, len(keys), 0))
-            for shard, (lo, hi) in enumerate(zip(bounds, bounds[1:])):
+            for shard, lo in enumerate(bounds[:-1]):
+                hi = bounds[shard + 1]
                 if lo == hi:
                     image.write(bytes(28))
                     continue

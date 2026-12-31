@@ -5,11 +5,11 @@
 
 import csv
 import os
-from pathlib import Path
 import platform
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 if len(sys.argv) != 2:
     raise SystemExit("usage: ptrhash_prfm.py path-to-sparse-bench")
@@ -22,18 +22,26 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run([sys.executable, example / "ptrhash/stage_prfm.py", stage],
                    check=True)
     # The Arm code is conditionally compiled out on x86.
-    if "prfm pldl1keep" not in (stage / "ptr_hash/src/util.rs").read_text(encoding="utf-8"):
+    if "prfm pldl1keep" not in (stage / "ptr_hash/src/util.rs").read_text(
+        encoding="utf-8"
+    ):
         raise RuntimeError("missing staged pilot prefetch")
     target = stage / "target"
     subprocess.run(["cargo", "build", "--release", "--locked", "--target-dir", target,
                     "--manifest-path", stage / "Cargo.toml"], check=True)
-    consumer = target / "release" / ("ptr-baseline.exe" if os.name == "nt" else "ptr-baseline")
+    consumer = (
+        target / "release" / ("ptr-baseline.exe" if os.name == "nt" else "ptr-baseline")
+    )
     env = dict(os.environ, OMP_NUM_THREADS="1", PERFECT_HASH_PILOT_CUDA="0")
     args = ["65536", "8193", "50"]
     # Keep the narrow C++ argv and Rust file prefix identical on Windows.
-    subprocess.run([bench, "export", *args, "input"], cwd=directory, env=env, check=True)
+    subprocess.run(
+        [bench, "export", *args, "input"], cwd=directory, env=env, check=True
+    )
     pilot = subprocess.check_output([bench, "pipeline", *args], env=env, text=True)
-    ptr = subprocess.check_output([consumer, "input", "1", "7"], cwd=directory, text=True)
+    ptr = subprocess.check_output(
+        [consumer, "input", "1", "7"], cwd=directory, text=True
+    )
     output = subprocess.check_output(
         [sys.executable, example / "compare.py", producer, "checked", "--matched"],
         input=pilot + ptr, text=True)

@@ -82,7 +82,10 @@ def audit(module, stream):
         add = (kind.startswith("LUT"), kind.startswith("MUXF"),
                kind == "CARRY4", kind.startswith("RAM"))
         parents = [depth(b) for b in fanin] or [(0, 0, 0, 0)]
-        return tuple(max(values) + inc for values, inc in zip(zip(*parents), add))
+        return tuple(
+            max(parent[i] for parent in parents) + inc
+            for i, inc in enumerate(add)
+        )
 
     writer = csv.writer(stream, lineterminator="\n")
     writer.writerow(("endpoint", "pin", "bit", "LUT", "MUXF", "CARRY4", "LUTRAM"))
@@ -91,7 +94,9 @@ def audit(module, stream):
     print(dict(sorted(counts.items())))
     for info, n in sorted(primitives.items()):
         print(n, *info)
-    print("Max LUT/MUXF/CARRY4/LUTRAM", *map(max, zip(*(depth(b) for _, _, b in sinks))))
+    depths = [depth(b) for _, _, b in sinks]
+    maxima = [max(row[i] for row in depths) for i in range(4)] if depths else []
+    print("Max LUT/MUXF/CARRY4/LUTRAM", *maxima)
 
 
 if __name__ == "__main__":

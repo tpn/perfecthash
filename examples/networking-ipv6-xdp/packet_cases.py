@@ -24,21 +24,20 @@ def ipv4(source, dest, protocol=UDP, payload=None):
     total = sum(unpack("!10H", header))
     total = (total & 0xFFFF) + (total >> 16)
     checksum = ~(total + (total >> 16)) & 0xFFFF
-    return MACS + b"\x08\x00" + header[:10] + pack("!H", checksum) + header[12:] + payload
+    header = header[:10] + pack("!H", checksum) + header[12:]
+    return MACS + b"\x08\x00" + header + payload
 
 
 def ipv6(source):
     header = pack("!IHBB", 6 << 28, 8, 59, 64)
-    return MACS + b"\x86\xdd" + header + source + ip_address("2001:db8::f").packed + bytes(8)
+    dest = ip_address("2001:db8::f").packed
+    return MACS + b"\x86\xdd" + header + source + dest + bytes(8)
 
 
 def flow(key, tail=None):
     protocol = key[-1]
     if tail is None:
-        if protocol == UDP:
-            tail = pack("!HH", 8, 0)
-        else:
-            tail = bytes(8) + b"\x50" + bytes(7)
+        tail = pack("!HH", 8, 0) if protocol == UDP else bytes(8) + b"\x50" + bytes(7)
     return ipv4(key[:4], key[4:8], protocol, key[8:12] + tail)
 
 
@@ -89,11 +88,12 @@ def build_cases(emit, out):
     write("dest", dest, [(first, DROP), (ipv4(dest[0], chm[0]), PASS),
                          (tagged(second, Q, AD), DROP)])
 
+    actions = (DROP, TX, PASS, DROP)
     hosts = [ip_address(f"2001:db8:abcd:1234:5678:9abc:def0:{i}").packed
-             for i in range(1, 5)]
+             for i in range(1, len(actions) + 1)]
     v6 = ipv6(hosts[0])
-    write("ipv6", [key + bytes([action]) for key, action in
-                   zip(hosts, (DROP, TX, PASS, DROP))], [
+    rules = [hosts[i] + bytes([action]) for i, action in enumerate(actions)]
+    write("ipv6", rules, [
         (v6, DROP), (tagged(ipv6(hosts[1]), AD, Q), TX), (ipv6(hosts[2]), PASS),
         (tagged(ipv6(hosts[3]), Q), DROP), (ipv6(alias(hosts[0])), PASS),
         (ipv6(hosts[0][::-1]), PASS), (first, PASS), (v6[:53], PASS),

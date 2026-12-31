@@ -43,7 +43,7 @@ if pipeline and len(command) == 5 and not int(code):
         fields = line.split(",")
         if len(fields) != len(columns):
             raise SystemExit(f"invalid pipeline column count: {line}")
-        rows.append(dict(zip(columns, fields)))
+        rows.append({name: fields[i] for i, name in enumerate(columns)})
     if sorted(row["method"] for row in rows) != sorted(methods):
         raise SystemExit("missing, duplicate or unexpected pipeline method")
     keys, probes, percent = map(int, command[-3:])

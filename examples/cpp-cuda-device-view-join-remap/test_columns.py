@@ -4,11 +4,11 @@
 
 import csv
 import io
-from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 
 def check_columns(executable, directory):
@@ -23,7 +23,11 @@ def check_columns(executable, directory):
     files = [directory / name for name in ("keys", "probes", "rows")]
 
     def run(keys, queries, oracle, error=None, *, direct=False, op="both"):
-        for path, fmt, values in zip(files, "QQI", (keys, queries, oracle)):
+        for path, fmt, values in (
+            (files[0], "Q", keys),
+            (files[1], "Q", queries),
+            (files[2], "I", oracle),
+        ):
             path.write_bytes(struct.pack(f"<{len(values)}{fmt}", *values))
         result = subprocess.run(
             [executable, "--repeats", "1", "--op", op, "--files", *map(str, files)],

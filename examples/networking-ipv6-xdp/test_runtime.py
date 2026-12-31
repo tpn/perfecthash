@@ -7,7 +7,6 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-
 # Give the real targets separate runtime directories without adding test
 # switches to the project. Ask the generator where it will put the files.
 SETUP = r"""
@@ -36,8 +35,9 @@ cmake_language(DEFER CALL separate_checkers)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("package", type=Path,
-                        help="directory containing the installed PerfectHashConfig.cmake")
+    parser.add_argument(
+        "package", type=Path,
+        help="directory containing the installed PerfectHashConfig.cmake")
     parser.add_argument("-G", dest="generator", help="CMake generator")
     parser.add_argument("-A", dest="platform", help="generator platform, e.g. ARM64")
     parser.add_argument("-T", dest="toolset", help="generator toolset")
@@ -81,7 +81,8 @@ def main():
         dll = artifact("sdk")
         route, wide = artifact("route-check"), artifact("wide-check")
         if route.parent != build / "route only" or wide.parent != build / "wide only":
-            raise RuntimeError("expected separate runtime directories in the test build")
+            raise RuntimeError(
+                "expected separate runtime directories in the test build")
         expected = dll.read_bytes()
         for target, own, other in (("route-check", route, wide),
                                    ("wide-check", wide, route)):
@@ -94,7 +95,8 @@ def main():
                 if timestamp is not None and timestamp != current:
                     raise RuntimeError(f"relinked {target} during DLL repair")
                 timestamp = current
-                if (other.parent / dll.name).exists() or staged.read_bytes() != expected:
+                if ((other.parent / dll.name).exists()
+                        or staged.read_bytes() != expected):
                     raise RuntimeError(f"incorrect runtime staging for {target}")
                 staged.resolve(strict=True).relative_to(build)
                 if staged.samefile(dll):

@@ -21,7 +21,9 @@ def run(exe, source, out, *flags, error=0, binary=True):
     result = subprocess.run(args, timeout=30)
     expected = error if sys.platform == "win32" else error & 0xff
     if result.returncode != expected:
-        raise AssertionError(f"{args} returned {result.returncode:#x}, expected {expected:#x}")
+        raise AssertionError(
+            f"{args} returned {result.returncode:#x}, expected {expected:#x}"
+        )
 
 
 def check_files(out, count, report=True):
@@ -66,7 +68,9 @@ with tempfile.TemporaryDirectory() as tmp:
 
     run(bulk, keys, root / "bulk")
     check_files(root / "bulk", 2)
-    run(create, first, root / "quiet", "--SkipTestAfterCreate", "--DisableCsvOutputFile")
+    run(
+        create, first, root / "quiet", "--SkipTestAfterCreate", "--DisableCsvOutputFile"
+    )
     check_files(root / "quiet", 1, report=False)
 
     if "--jit" in options:
@@ -111,7 +115,10 @@ with tempfile.TemporaryDirectory() as tmp:
     check_files(sized, 2)
     archive, = (sized / "old").glob(f"{name}_*")
     saved = archive / table.name
-    if not table.is_file() or (saved.read_bytes(), Path(f"{saved}:Info").read_bytes()) != prior:
+    if (
+        not table.is_file()
+        or (saved.read_bytes(), Path(f"{saved}:Info").read_bytes()) != prior
+    ):
         raise AssertionError("Expected the prior table and metadata in the archive")
 
     # Exhaustion must preserve a published binary and its metadata.
@@ -201,8 +208,11 @@ with tempfile.TemporaryDirectory() as tmp:
     run(create, first, fixed, *size_flags, "--FixedAttempts=1", "--Seeds=1,1,0x1010")
     with next(fixed.glob("*.csv")).open(newline="") as stream:
         success, failure = csv.DictReader(stream)
-    if (success["NumberOfVertices"] != failure["NumberOfVertices"] or
-            failure["TableCreateResult"] != "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"):
+    if (
+        success["NumberOfVertices"] != failure["NumberOfVertices"]
+        or failure["TableCreateResult"]
+        != "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"
+    ):
         raise AssertionError("Expected an unsuccessful solve at the fixed size")
     if (published.read_bytes(), metadata.read_bytes()) != previous:
         raise AssertionError("Failed solve replaced fixed output")
@@ -218,7 +228,10 @@ with tempfile.TemporaryDirectory() as tmp:
             (["--NoFileIo"], 0xE004025C),
             (["--Compile"], 0xE0040227),
             (["--CreateOnly"], 0xE004025C),
-            (["--SkipTestAfterCreate", "--Compile", "--Jit", "--CreateOnly"], 0xE004025C),
+            (
+                ["--SkipTestAfterCreate", "--Compile", "--Jit", "--CreateOnly"],
+                0xE004025C,
+            ),
         ):
             out = root / (name + flags[0])
             run(exe, source, out, *flags, error=error)

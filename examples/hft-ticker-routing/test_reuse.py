@@ -28,7 +28,9 @@ class ReuseTest(unittest.TestCase):
             reuse.main(data)
         rows = list(csv.DictReader(io.StringIO(out.getvalue())))
         self.assertEqual(len(rows), 1)
-        self.assertEqual((rows[0]["mode"], rows[0]["candidate"]), ("packet8", "Prefetch8"))
+        self.assertEqual(
+            (rows[0]["mode"], rows[0]["candidate"]), ("packet8", "Prefetch8")
+        )
         self.assertEqual(rows[0]["k_queries"], "14")
 
     def test_matched_pairs(self):
@@ -43,7 +45,9 @@ class ReuseTest(unittest.TestCase):
         with redirect_stdout(out):
             reuse.main(data)
         out.seek(0)
-        pairs = [(r["baseline"], r["k_passes"], r["k_queries"]) for r in csv.DictReader(out)]
+        pairs = [
+            (r["baseline"], r["k_passes"], r["k_queries"]) for r in csv.DictReader(out)
+        ]
         self.assertEqual(pairs, [("binary", "2", "17"), ("robin", "never", "never")])
 
 

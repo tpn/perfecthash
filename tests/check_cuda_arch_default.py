@@ -300,7 +300,8 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     function(check_solver_arch)
         get_target_property(arch PerfectHashCuda CUDA_ARCHITECTURES)
         get_target_property(src PerfectHashCuda SOURCE_DIR)
-        get_directory_property(version DIRECTORY "${src}" DEFINITION CMAKE_CUDA_COMPILER_VERSION)
+        get_directory_property(version DIRECTORY "${src}"\
+ DEFINITION CMAKE_CUDA_COMPILER_VERSION)
         if(version VERSION_LESS 13)
             set(expected 70)
         else()
@@ -324,8 +325,11 @@ endif()
             solver_env = clean_env.copy()
             solver_args = args.copy()
             if (
-                len(sys.argv) > 8 and sys.argv[8] and cuda_compiler
-                and (Path(sys.argv[8]) / "nvcc").resolve() == Path(cuda_compiler).resolve()
+                len(sys.argv) > 8
+                and sys.argv[8]
+                and cuda_compiler
+                and (Path(sys.argv[8]) / "nvcc").resolve()
+                == Path(cuda_compiler).resolve()
             ):
                 solver_args.remove(f"-DCMAKE_CUDA_COMPILER={cuda_compiler}")
                 solver_env.pop("CUDACXX", None)
@@ -385,7 +389,9 @@ add_subdirectory("${repo}/examples/cpp-console-online-cuda-nvrtc" benchmark)
                 stderr=subprocess.STDOUT,
             )
             if not res.returncode or "Chm02 solver requires" not in res.stdout:
-                raise AssertionError(f"Expected missing solver diagnostic\n{res.stdout}")
+                raise AssertionError(
+                    f"Expected missing solver diagnostic\n{res.stdout}"
+                )
 
     return 0
 

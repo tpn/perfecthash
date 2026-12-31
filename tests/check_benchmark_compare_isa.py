@@ -7,7 +7,6 @@ import re
 import subprocess
 import sys
 
-
 command = [*sys.argv[1:], "--keys=64",
            "--iterations=1", "--loops=1", "--no-std-map-baselines"]
 
@@ -37,7 +36,8 @@ def width_available(hash_arg, backend, width, isa):
         flags.append(f"--jit-vector-index32x{width}")
     probe = run(hash_arg, *flags)
     if probe.returncode:
-        if "CompileTable failed: 0xe0040230" not in probe.stdout:  # PH_E_NOT_IMPLEMENTED
+        # PH_E_NOT_IMPLEMENTED
+        if "CompileTable failed: 0xe0040230" not in probe.stdout:
             raise AssertionError(probe.stdout)
         return False
     compiled = re.search(r"JIT compiled widths:([^\n]*)", probe.stdout)
@@ -70,5 +70,10 @@ for name in (
         output, capped_rows, capped_skips = compare(hash_arg, "--jit-max-isa=avx")
         avx_entries = {(backend, width) for backend in ("llvm", "rawdog")
                        for width in ("x1", "x4")}
-        if capped_rows != (rows & avx_entries) or capped_skips != (skipped & avx_entries):
-            raise AssertionError(f"Unexpected results or skips under the AVX cap\n{output}")
+        if (
+            capped_rows != (rows & avx_entries)
+            or capped_skips != (skipped & avx_entries)
+        ):
+            raise AssertionError(
+                f"Unexpected results or skips under the AVX cap\n{output}"
+            )

@@ -3,7 +3,7 @@
 """Construct canonical BPE rules and a frequency-ranked cache of whole pieces."""
 from collections import Counter
 from functools import partial
-from itertools import accumulate
+from itertools import accumulate, pairwise
 
 import numpy as np
 import regex
@@ -18,7 +18,7 @@ def merges(vocab):
         parts = [token[i:i + 1] for i in range(len(token))]
         while len(parts) > 2:
             rank, i = min((vocab.get(a + b, 1 << 32), i)
-                          for i, (a, b) in enumerate(zip(parts, parts[1:])))
+                          for i, (a, b) in enumerate(pairwise(parts)))
             if rank >= vocab[token]:
                 raise ValueError("unreachable vocabulary entry")
             parts[i:i + 2] = [parts[i] + parts[i + 1]]

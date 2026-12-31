@@ -23,19 +23,33 @@ base = "base,checked,1024,50,25,2,100,0,0,1,10,1,42\n"
 for tail, message in [("5,1,43", "mismatched workload"),
                       ("0,1,42", "invalid count or duration")]:
     result = subprocess.run(
-        [sys.executable, str(pathlib.Path(__file__).resolve().parents[1] / "compare.py"),
-         "base", "checked"],
+        [
+            sys.executable,
+            str(pathlib.Path(__file__).resolve().parents[1] / "compare.py"),
+            "base",
+            "checked",
+        ],
         input=header + base + "test,checked,1024,50,25,2,100,0,0,1," + tail + "\n",
-        text=True, capture_output=True)
+        text=True,
+        capture_output=True,
+    )
     if result.returncode != 2 or result.stdout or message not in result.stderr:
         raise RuntimeError(result)
 
 
 def matched(rows, producer, message=None):
     result = subprocess.run(
-        [sys.executable, str(pathlib.Path(__file__).resolve().parents[1] / "compare.py"),
-         producer, "checked", "--matched"],
-        input=header + "".join(rows), text=True, capture_output=True)
+        [
+            sys.executable,
+            str(pathlib.Path(__file__).resolve().parents[1] / "compare.py"),
+            producer,
+            "checked",
+            "--matched",
+        ],
+        input=header + "".join(rows),
+        text=True,
+        capture_output=True,
+    )
     if message:
         if result.returncode != 2 or result.stdout or message not in result.stderr:
             raise RuntimeError(result)
@@ -64,13 +78,13 @@ for name in ("ptrhash", "ptrhash-prfm"):
     matched(rows[::-1], name)
     matched(rows[:-1], name, "missing matched method")
     matched(rows + rows[:1], name, "duplicate method")
-    matched(rows[:-1] + [rows[-1].replace(",4260,", ",100,")], name,
+    matched([*rows[:-1], rows[-1].replace(",4260,", ",100,")], name,
             "inconsistent layout bytes")
     matched(rows, "ptrhash-stock", "--matched requires")
     matched([row.replace(",25,2,", ",25,0,") for row in rows],
             name, "require CPU workers")
     for timing in (",2,20,1,42", ",1,20,0,42"):
-        matched(rows[:-1] + [rows[-1].replace(",1,20,1,42", timing)], name,
+        matched([*rows[:-1], rows[-1].replace(",1,20,1,42", timing)], name,
                 "inconsistent setup or build times")
 
 
@@ -83,9 +97,16 @@ for mode in ("checked", "index"):
         other = baseline.replace("base", producer + "-packed-2") if suffix else ""
         other = other.replace(",10,1,42", ",20,1,42")
         result = subprocess.run(
-            [sys.executable, str(pathlib.Path(__file__).resolve().parents[1] / "compare.py"),
-             "ptrhash", mode],
-            input=header + baseline + control + other, text=True, capture_output=True)
+            [
+                sys.executable,
+                str(pathlib.Path(__file__).resolve().parents[1] / "compare.py"),
+                "ptrhash",
+                mode,
+            ],
+            input=header + baseline + control + other,
+            text=True,
+            capture_output=True,
+        )
         result.check_returncode()
         if not result.stdout.splitlines()[1].endswith(",never,"):
             raise RuntimeError(result)
@@ -93,8 +114,19 @@ for mode in ("checked", "index"):
     controls = [baseline.replace("base", name + suffix)
                 for name in ("ptrhash-stock", "ptrhash-prfm")]
     result = subprocess.run(
-        [sys.executable, str(pathlib.Path(__file__).resolve().parents[1] / "compare.py"),
-         "ptrhash", mode],
-        input=header + "".join(controls), text=True, capture_output=True)
-    if result.returncode != 2 or result.stdout or "expected one baseline" not in result.stderr:
+        [
+            sys.executable,
+            str(pathlib.Path(__file__).resolve().parents[1] / "compare.py"),
+            "ptrhash",
+            mode,
+        ],
+        input=header + "".join(controls),
+        text=True,
+        capture_output=True,
+    )
+    if (
+        result.returncode != 2
+        or result.stdout
+        or "expected one baseline" not in result.stderr
+    ):
         raise RuntimeError(result)

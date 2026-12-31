@@ -12,6 +12,7 @@ import stat
 import sys
 from bisect import bisect_right
 from collections import Counter, defaultdict
+from operator import ne
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -121,7 +122,7 @@ def has_neighbor(head, group, ids):
     # printable bytes per position to look up in the original dictionary.
     if len(group) <= 94 * len(head):
         for key in group:
-            diff = (a != b for a, b in zip(key, head))
+            diff = map(ne, key, head)
             if any(diff) and not any(diff):
                 return True
     else:
@@ -571,7 +572,9 @@ def main():
             # A probe proves feasibility. It can be an outlier, so do
             # the full search before allowing repeated draws.
             fallback.append(
-                verified if probe is None else prefix_miss(terminals, ids, suffix, probe)
+                verified
+                if probe is None
+                else prefix_miss(terminals, ids, suffix, probe)
             )
             verified = None
         else:

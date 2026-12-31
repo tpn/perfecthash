@@ -17,7 +17,14 @@ with tempfile.TemporaryDirectory(dir=".") as directory:
     prefix = Path(Path(directory).name) / "input"
     command = [consumer, str(prefix), "2", "1"]
     # One probe for two workers, then a short tail with and without misses.
-    for probes, percent in ((1, 0), (63, 100), (64, 50), (66, 50), (8193, 0), (32771, 50)):
+    for probes, percent in (
+        (1, 0),
+        (63, 100),
+        (64, 50),
+        (66, 50),
+        (8193, 0),
+        (32771, 50),
+    ):
         args = [str(keys), str(probes), str(percent)]
         subprocess.run([*exporter, "export", *args, str(prefix)],
                        check=True)

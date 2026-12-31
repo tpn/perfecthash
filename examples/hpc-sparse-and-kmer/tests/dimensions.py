@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import csv
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 # Keep the runner's working directory and pass a relative ASCII file name.
 with tempfile.TemporaryDirectory(dir=".") as directory:

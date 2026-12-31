@@ -27,7 +27,8 @@ def program(args, root, elf):
     code = bytearray(raw.read_bytes())
     check_graph(code)
     listing = subprocess.check_output([args.objdump, "-r", elf], text=True)
-    relocations = listing.split("RELOCATION RECORDS FOR [xdp]:\n", 1)[1].split("\n\n")[0]
+    section = listing.split("RELOCATION RECORDS FOR [xdp]:\n", 1)[1]
+    relocations = section.split("\n\n")[0]
     tags = {"Active": 1, "Counters": 2}
     for line in relocations.strip().splitlines()[1:]:
         address, kind, name = line.split()
@@ -46,7 +47,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("kernel", "object", "emit", "replay", "work"):
         parser.add_argument("--" + arg, type=Path, required=True)
-    parser.add_argument("--expect-release", help="exact guest release (default Linux 6.17.x)")
+    parser.add_argument("--expect-release",
+                        help="exact guest release (default Linux 6.17.x)")
     parser.add_argument("--veth", type=Path, help="uncompressed veth.ko if modular")
     parser.add_argument("--objcopy", default="llvm-objcopy")
     parser.add_argument("--objdump", default="llvm-objdump")
@@ -82,9 +84,9 @@ def verify(args):
                             root / packets, "--packets"], check=True)
             files.extend((image, packets))
         image = args.work / "initramfs.cpio.gz"
-        archive = subprocess.check_output(["cpio", "-o", "-H", "newc", "--owner=0:0"],
-                                          input="".join(f + "\n" for f in files).encode(),
-                                          cwd=root)
+        archive = subprocess.check_output(
+            ["cpio", "-o", "-H", "newc", "--owner=0:0"],
+            input="".join(f + "\n" for f in files).encode(), cwd=root)
         image.write_bytes(gzip.compress(archive))
 
     log = args.work / "serial.log"
@@ -114,7 +116,8 @@ def verify(args):
     snapshots = {row["snapshot"]: row for row in records if "snapshot" in row}
     tables = [row["table"] for row in records if "test_run" in row]
     attached = [row for row in records if row.get("veth0") == "XDP_FLAGS_DRV_MODE"]
-    if ("\nXDP guest PASS\n" not in serial or not re.search(r"processed \d+ insns", serial)
+    if ("\nXDP guest PASS\n" not in serial
+            or not re.search(r"processed \d+ insns", serial)
             or tables != ["chm", "pilot", "dest", "ipv6", "flow"]
             or len(attached) != 2 or len(snapshots) != 5
             or snapshots["chm"]["seeds"] == snapshots["pilot"]["seeds"]

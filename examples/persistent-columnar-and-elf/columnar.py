@@ -3,13 +3,13 @@
 """Write a dictionary of distinct dimension keys and bind its sidecar."""
 
 import argparse
-from contextlib import contextmanager
 import hashlib
 import os
-from pathlib import Path
 import stat
 import subprocess
 import tempfile
+from contextlib import contextmanager
+from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.ipc as ipc
@@ -134,9 +134,9 @@ def publish(tool, keys, path):
                 codes = pa.array(range(len(snapshot)), type=pa.int32())
                 column = pa.DictionaryArray.from_arrays(codes, snapshot)
                 table = pa.table({"key": column}, metadata=metadata)
-                with staged.open("wb") as output:
-                    with ipc.new_file(output, table.schema) as writer:
-                        writer.write_table(table)
+                with staged.open("wb") as output, \
+                        ipc.new_file(output, table.schema) as writer:
+                    writer.write_table(table)
             else:
                 table = pa.table({"key": snapshot}, metadata=metadata)
                 with staged.open("wb") as output:

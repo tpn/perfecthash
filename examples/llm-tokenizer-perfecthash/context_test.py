@@ -2,12 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Switch contexts on one GPU without destroying the original allocations."""
 import ctypes as ct
-from concurrent.futures import ThreadPoolExecutor
 import sys
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
-
 from ph_bpe import Model, WordPiece
 
 

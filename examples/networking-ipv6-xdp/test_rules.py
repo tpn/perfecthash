@@ -79,13 +79,15 @@ def test_restrictive_mask():
         try:
             reference.mkdir()
             file.write_bytes(b"reference")
-            subprocess.run([sys.executable, "-B", Path(__file__).with_name("make_flows.py"),
-                            output, "--count", "1"], check=True)
+            generator = Path(__file__).with_name("make_flows.py")
+            subprocess.run([sys.executable, "-B", generator, output, "--count", "1"],
+                           check=True)
             if output.stat().st_mode != reference.stat().st_mode:
                 raise ValueError("generator changed the directory mode")
             for name in ("ipv4.bin", "flows.bin", "host128.bin", "flow128.bin"):
                 actual, expected = (output / name).stat(), file.stat()
-                if actual.st_mode != expected.st_mode or actual.st_gid != expected.st_gid:
+                if (actual.st_mode != expected.st_mode
+                        or actual.st_gid != expected.st_gid):
                     raise ValueError("generator changed the fixture mode or group")
         finally:
             os.umask(original)

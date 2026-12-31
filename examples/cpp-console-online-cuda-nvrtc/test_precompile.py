@@ -6,12 +6,12 @@
 
 import csv
 import os
-from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
 import zlib
+from pathlib import Path
 
 
 def run(*args, error=None, offline=False):
@@ -21,7 +21,9 @@ def run(*args, error=None, offline=False):
     result = subprocess.run(args, text=True, capture_output=True, env=env)
     if error is not None:
         messages = (error,) if isinstance(error, str) else error
-        if result.returncode == 0 or not any(text in result.stderr for text in messages):
+        if result.returncode == 0 or not any(
+            text in result.stderr for text in messages
+        ):
             raise RuntimeError(f"Expected {error!r} for {args}, got {result}")
     elif result.returncode:
         raise RuntimeError(f"{args} failed: {result.stderr}")
@@ -40,7 +42,13 @@ def check(bench, assembler, folder):
         Path(target).write_bytes(data)
 
     executable = [bench, "--iterations", "1", "--warmup", "0", "--build-threads", "1"]
-    emit = [*executable, "--compile-mode", "rawdog-ptx-reusable", "--source-out", source]
+    emit = [
+        *executable,
+        "--compile-mode",
+        "rawdog-ptx-reusable",
+        "--source-out",
+        source,
+    ]
     load = [*executable, "--compile-mode", "rawdog-cubin", "--cubin", package]
 
     # Keep the extraction plan fixed and change the CHM seeds. For CompactPilot
@@ -49,8 +57,18 @@ def check(bench, assembler, folder):
     mixed = folder / "mixed.bin"
     hits.write_bytes(b"0000aaaa0000bbbb0000cccc")
     mixed.write_bytes(b"0000bbbb0000dddd0000aaaa0000bbbb")
-    offline_args = [*executable, "--compile-mode", "rawdog-ptx-reusable", "--emit-only-sm",
-                    "80", "--compact-pilot", "--keys-file", hits, "--probe-keys-file", mixed]
+    offline_args = [
+        *executable,
+        "--compile-mode",
+        "rawdog-ptx-reusable",
+        "--emit-only-sm",
+        "80",
+        "--compact-pilot",
+        "--keys-file",
+        hits,
+        "--probe-keys-file",
+        mixed,
+    ]
     for keys in (hits, mixed):
         before = keys.read_bytes()
         for kind in ("direct", "symlink", "hardlink"):
@@ -63,7 +81,13 @@ def check(bench, assembler, folder):
             except OSError as error:
                 print(f"{kind} check unavailable ({error})")
                 continue
-            run(*offline_args, "--source-out", output, offline=True, error="--source-out must")
+            run(
+                *offline_args,
+                "--source-out",
+                output,
+                offline=True,
+                error="--source-out must",
+            )
             if keys.read_bytes() != before:
                 raise RuntimeError(f"Offline emission changed {keys} through {kind}")
             if output != keys:
@@ -83,7 +107,9 @@ def check(bench, assembler, folder):
             run(*offline_args[:-1], probe, "--source-out", output, offline=True,
                 error="--source-out must")
             if pending.exists():
-                raise RuntimeError("Offline emission followed an alias to the probe file")
+                raise RuntimeError(
+                    "Offline emission followed an alias to the probe file"
+                )
     if sys.platform.startswith("linux") and Path("/dev/stdout").is_symlink():
         text = run(*offline_args, "--source-out", "/dev/stdout", offline=True)
         if ".target sm_80" not in text:
@@ -115,7 +141,10 @@ def check(bench, assembler, folder):
             first, second = common, [*common, "--max-keys", "2"]
         else:
             common = ["--synthetic-keys", "4096", "--probe-count", "8193"]
-            first, second = [*common, "--rng-seed", "42"], [*common, "--rng-seed", "215"]
+            first, second = (
+                [*common, "--rng-seed", "42"],
+                [*common, "--rng-seed", "215"],
+            )
         row, = csv.DictReader(run(*emit, *first, "--csv-header").splitlines())
         sm = row["arch"].split("_")[1]
         original = source.read_bytes()
@@ -128,7 +157,9 @@ def check(bench, assembler, folder):
         if pilot:
             offline[offline.index("--probe-keys-file") + 1] = folder / "absent.bin"
         else:
-            offline[offline.index("--probe-count") + 1] = str((2 * sys.maxsize + 1) // 8)
+            offline[offline.index("--probe-count") + 1] = str(
+                (2 * sys.maxsize + 1) // 8
+            )
         run(*emit, *offline, "--emit-only-sm", sm, offline=True)
         if original != source.read_bytes():
             raise RuntimeError("Compatible tables produced different PTX")
@@ -143,7 +174,9 @@ def check(bench, assembler, folder):
             else:
                 run(*command, error="Choose different paths for source and output")
                 if source.read_bytes() != original:
-                    raise RuntimeError("Precompilation overwrote its source through a hard link")
+                    raise RuntimeError(
+                        "Precompilation overwrote its source through a hard link"
+                    )
                 package.unlink()
         assembled = subprocess.run(command, text=True, capture_output=True)
         if assembled.returncode:
@@ -173,7 +206,9 @@ def check(bench, assembler, folder):
             if package.stat().st_mode & 0o777 != 0o600:
                 raise RuntimeError("Precompilation changed the package permissions")
         for flags in (first, second):
-            row, = csv.DictReader(run(*load, *flags, "--threads", "64", "--csv-header").splitlines())
+            (row,) = csv.DictReader(
+                run(*load, *flags, "--threads", "64", "--csv-header").splitlines()
+            )
             if (row["mode"] != "rawdog-cubin" or float(row["compile_ms"]) or
                     float(row["link_ms"]) or not int(row["index_span"])):
                 raise RuntimeError(f"Unexpected benchmark result: {row}")
@@ -182,7 +217,12 @@ def check(bench, assembler, folder):
     valid = package.read_bytes()
     def repack(ptx, image):
         payload = ptx + image
-        return struct.pack("<8sIII", b"PHCUBIN1", len(ptx), len(image), zlib.crc32(payload)) + payload
+        return (
+            struct.pack(
+                "<8sIII", b"PHCUBIN1", len(ptx), len(image), zlib.crc32(payload)
+            )
+            + payload
+        )
 
     # Preserve the exact PTX and a valid checksum but substitute a real
     # cubin for another SM. A compatible binary can load, in which case
@@ -198,7 +238,9 @@ def check(bench, assembler, folder):
 
     # Exercise the PTX equality and ELF magic checks independently of CRC.
     other = "80" if sm != "80" else "86"
-    wrong_sm = original.replace(f".target sm_{sm}".encode(), f".target sm_{other}".encode())
+    wrong_sm = original.replace(
+        f".target sm_{sm}".encode(), f".target sm_{other}".encode()
+    )
     for data, message in [
         (b"", "Expected a cubin package"),
         (valid[:-1], "Invalid cubin package length"),

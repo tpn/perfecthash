@@ -4,11 +4,11 @@
 
 import csv
 import os
-from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 
 def test(writer, bench, stored, runtime, scratch=None):
@@ -44,8 +44,10 @@ def test(writer, bench, stored, runtime, scratch=None):
                     pass  # The device may be restricted in a container.
                 else:
                     with os.fdopen(fd, "wb") as full:
-                        failure = subprocess.run(args, stdout=full, stderr=subprocess.PIPE)
-                    if failure.returncode != 1 or b"write benchmark CSV" not in failure.stderr:
+                        failure = subprocess.run(
+                            args, stdout=full, stderr=subprocess.PIPE)
+                    if (failure.returncode != 1
+                            or b"write benchmark CSV" not in failure.stderr):
                         raise RuntimeError("Expected CSV output failure")
             oracle.write_bytes(bytes(16 * repeats))
             result = subprocess.run(args, capture_output=True)

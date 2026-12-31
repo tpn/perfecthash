@@ -19,7 +19,8 @@ def check_csv(report, workloads, required):
         if pair in pairs or stream not in workloads:
             raise ValueError(f"unexpected row {pair}")
         pairs.add(pair)
-        if int(row["queries"]) != 129 or int(row["misses"]) != (129 if stream == "miss" else 0):
+        misses = 129 if stream == "miss" else 0
+        if int(row["queries"]) != 129 or int(row["misses"]) != misses:
             raise ValueError(f"wrong query counts for {pair}")
         checksum = int(row["checksum"])
         if checksums.setdefault(stream, checksum) != checksum:
@@ -41,7 +42,8 @@ def check_routes(result, workloads, ipv4=False):
             methods.add("PhPrefixSorted")
         else:
             methods.update({"PhPrefix", "PhPrefixScalar"})
-    actual = {row["method"] for row in csv.DictReader(result.stdout.decode().splitlines())}
+    rows = csv.DictReader(result.stdout.decode().splitlines())
+    actual = {row["method"] for row in rows}
     if actual != methods:
         raise ValueError(f"expected {methods}, found {actual}")
     check_csv(result.stdout, workloads, methods)

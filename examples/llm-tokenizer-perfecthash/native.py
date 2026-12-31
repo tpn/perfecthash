@@ -37,8 +37,10 @@ def splitter(enc):
     import tiktoken
     from ph_bpe import presplit
 
-    if tiktoken.__version__ != "0.14.0" or enc.name not in ("cl100k_base", "o200k_base"):
-        raise ValueError("native splitting requires cl100k_base or o200k_base on tiktoken 0.14.0")
+    if (tiktoken.__version__ != "0.14.0"
+            or enc.name not in ("cl100k_base", "o200k_base")):
+        raise ValueError(
+            "native splitting requires cl100k_base or o200k_base on tiktoken 0.14.0")
     if enc._pat_str != tiktoken.get_encoding(enc.name)._pat_str:
         raise ValueError("unexpected encoding pattern")
     return partial(presplit, classes=unicode_classes(), o200k=enc.name == "o200k_base")

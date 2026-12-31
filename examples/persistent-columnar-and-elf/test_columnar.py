@@ -4,20 +4,30 @@
 
 import gc
 import hashlib
-from io import BytesIO
 import os
-from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 import weakref
+from io import BytesIO
+from pathlib import Path
 from unittest.mock import patch
 
 from columnar import (
-    DIGEST, ORDER, ipc, key_bytes, ordered_digest, pa, pq, probe, publish,
-    resolve, sidecar, stage_file,
+    DIGEST,
+    ORDER,
+    ipc,
+    key_bytes,
+    ordered_digest,
+    pa,
+    pq,
+    probe,
+    publish,
+    resolve,
+    sidecar,
+    stage_file,
 )
 
 
@@ -155,9 +165,9 @@ class RoundTrip(unittest.TestCase):
                     raise OSError("second link failed")
                 link(source, dest)
 
-            with patch("columnar.os.link", side_effect=fail_last):
-                with self.assertRaisesRegex(OSError, "second link failed"):
-                    publish(tool, keys, path)
+            with patch("columnar.os.link", side_effect=fail_last), \
+                    self.assertRaisesRegex(OSError, "second link failed"):
+                publish(tool, keys, path)
             self.assertFalse(path.exists())
             self.assertFalse(sidecar(path).exists())
             publish(tool, keys, path)
@@ -169,14 +179,14 @@ class RoundTrip(unittest.TestCase):
             keys = pa.array([4, 7, 1], pa.uint64())
             link = os.link
             for target in (sidecar(path), path):
-                def interrupt_after(source, dest):
+                def interrupt_after(source, dest, target=target):
                     link(source, dest)
                     if dest == target:
                         raise KeyboardInterrupt
 
-                with patch("columnar.os.link", side_effect=interrupt_after):
-                    with self.assertRaises(KeyboardInterrupt):
-                        publish(tool, keys, path)
+                with patch("columnar.os.link", side_effect=interrupt_after), \
+                        self.assertRaises(KeyboardInterrupt):
+                    publish(tool, keys, path)
                 if target == path:
                     self.assertEqual(resolve(path), sidecar(path))
                 else:
@@ -192,7 +202,7 @@ class RoundTrip(unittest.TestCase):
                 keys = pa.Array.from_buffers(pa.uint64(), 3,
                                              [None, pa.py_buffer(data)])
 
-                def change_input(*args, **kwargs):
+                def change_input(*args, data=data, **kwargs):
                     struct.pack_into("<Q", data, 0, 9)
                     return run(*args, **kwargs)
 
@@ -212,7 +222,7 @@ class RoundTrip(unittest.TestCase):
                 other = path.with_name("other" + suffix)
                 publish(tool, keys, other)
 
-                def replace_index(*args, **kwargs):
+                def replace_index(*args, other=other, path=path, **kwargs):
                     sidecar(other).replace(sidecar(path))
                     return run(*args, **kwargs)
 
@@ -276,9 +286,9 @@ class RoundTrip(unittest.TestCase):
             path = Path(temp) / "invalid.arrow"
             table = pa.table({"key": pa.array([1, None], pa.uint64())},
                              metadata={DIGEST: b"0" * 64, ORDER: b"0" * 64})
-            with path.open("wb") as stream:
-                with ipc.new_file(stream, table.schema) as writer:
-                    writer.write_table(table)
+            with path.open("wb") as stream, \
+                    ipc.new_file(stream, table.schema) as writer:
+                writer.write_table(table)
             try:
                 resolve(path)
             except ValueError as error:
@@ -291,10 +301,10 @@ class RoundTrip(unittest.TestCase):
     def test_preserved_metadata_after_sort(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
+            # Cross the default ParquetFile.iter_batches() batch size.
+            split = 65536
             for suffix in (".parquet", ".arrow"):
                 path = root / ("sorted" + suffix)
-                # Cross the default ParquetFile.iter_batches() batch size.
-                split = 65536
                 keys = pa.array(range(split + 2), pa.uint64())
                 publish(tool, keys, path)
                 if suffix == ".parquet":
@@ -303,9 +313,9 @@ class RoundTrip(unittest.TestCase):
                     with path.open("rb") as stream, ipc.open_file(stream) as reader:
                         original = reader.read_all()
 
-                def write_split(table):
+                def write_split(table, path=path):
                     with path.open("wb") as output:
-                        if suffix == ".parquet":
+                        if path.suffix == ".parquet":
                             pq.write_table(table, output, row_group_size=split)
                         else:
                             with ipc.new_file(output, table.schema) as writer:

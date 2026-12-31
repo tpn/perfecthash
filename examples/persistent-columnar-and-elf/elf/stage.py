@@ -3,9 +3,9 @@
 """Add a read-only, non-allocated .ph.hash section to fresh benchmark copies."""
 import argparse
 import csv
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from time import perf_counter_ns
 
 

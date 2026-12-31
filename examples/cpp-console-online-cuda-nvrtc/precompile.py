@@ -5,12 +5,12 @@
 """Assemble reusable benchmark PTX and package the source with its native cubin."""
 
 import argparse
-from pathlib import Path
 import re
 import struct
 import subprocess
 import tempfile
 import zlib
+from pathlib import Path
 
 
 def precompile(source, output, ptxas):
@@ -30,14 +30,18 @@ def precompile(source, output, ptxas):
         path = Path(directory) / "lookup.ptx"
         path.write_bytes(ptx)
         native = path.with_suffix(".cubin")
-        subprocess.run([ptxas, "-arch=" + target[1].decode("ascii"), path, "-o", native],
-                       check=True)
+        subprocess.run(
+            [ptxas, "-arch=" + target[1].decode("ascii"), path, "-o", native],
+            check=True,
+        )
         with native.open("rb") as stream:
             cubin = stream.read(16 * 1024 * 1024 + 1)
     if not cubin.startswith(b"\x7fELF") or not 64 <= len(cubin) <= 16 * 1024 * 1024:
         raise ValueError("Invalid ptxas output")
     payload = ptx + cubin
-    header = struct.pack("<8sIII", b"PHCUBIN1", len(ptx), len(cubin), zlib.crc32(payload))
+    header = struct.pack(
+        "<8sIII", b"PHCUBIN1", len(ptx), len(cubin), zlib.crc32(payload)
+    )
     # Replace the output only once the complete package is on disk.
     with tempfile.TemporaryDirectory(dir=output.parent) as directory:
         staged = Path(directory) / "lookup.phcubin"
