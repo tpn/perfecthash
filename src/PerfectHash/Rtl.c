@@ -41,6 +41,110 @@ CloseFile(
 {
     return CloseHandle(Object);
 }
+
+//
+// The kernel's 64-bit conversion has no user-mode export.  Parse the
+// counted input directly, without a CRT dependency or a trailing NUL.
+// On overflow, clamp the result and point at the first overflowing digit.
+//
+
+static
+NTSTATUS
+RtlUnicodeStringToInt64(
+    _In_ PCUNICODE_STRING String,
+    _In_ ULONG Base,
+    _Out_ PLONG64 Number,
+    _Out_opt_ PWSTR *EndPointer
+    )
+{
+    PWSTR Text;
+    SIZE_T Count;
+    SIZE_T Index;
+    SIZE_T FirstDigit;
+    BOOLEAN Negative;
+    WCHAR Character;
+    ULONG Digit;
+    ULONGLONG Value;
+    ULONGLONG Limit;
+    ULONGLONG Cutoff;
+    ULONG Remainder;
+    NTSTATUS Status = 0;
+
+    if (!String || !Number || (!String->Buffer && String->Length)) {
+        return (NTSTATUS)STATUS_ACCESS_VIOLATION;
+    }
+
+    if (Base != 0 && Base != 2 && Base != 8 && Base != 10 && Base != 16) {
+        return (NTSTATUS)STATUS_INVALID_PARAMETER;
+    }
+
+    Text = String->Buffer;
+    Count = String->Length / sizeof(*Text);
+    Index = 0;
+    while (Index < Count &&
+           (Text[Index] == L' ' ||
+            (Text[Index] >= L'\t' && Text[Index] <= L'\r'))) {
+        Index++;
+    }
+
+    Negative = Index < Count && Text[Index] == L'-';
+    if (Negative || (Index < Count && Text[Index] == L'+')) {
+        Index++;
+    }
+
+    if (Index + 1 < Count && Text[Index] == L'0') {
+        Character = Text[Index + 1];
+        if ((!Base || Base == 16) &&
+            (Character == L'x' || Character == L'X')) {
+            Base = 16;
+            Index += 2;
+        } else if (!Base && (Character == L'b' || Character == L'B')) {
+            Base = 2;
+            Index += 2;
+        } else if (!Base && (Character == L'o' || Character == L'O')) {
+            Base = 8;
+            Index += 2;
+        }
+    }
+
+    if (!Base) {
+        Base = 10;
+    }
+
+    Limit = (ULONGLONG)MAXLONGLONG + Negative;
+    Cutoff = Limit / Base;
+    Remainder = (ULONG)(Limit % Base);
+    FirstDigit = Index;
+    Value = 0;
+    for (; Index < Count; Index++) {
+        Character = Text[Index];
+        if (Character >= L'0' && Character <= L'9') {
+            Digit = Character - L'0';
+        } else if (Character >= L'a' && Character <= L'f') {
+            Digit = Character - L'a' + 10;
+        } else if (Character >= L'A' && Character <= L'F') {
+            Digit = Character - L'A' + 10;
+        } else {
+            break;
+        }
+
+        if (Digit >= Base) {
+            break;
+        }
+        if (Value > Cutoff || (Value == Cutoff && Digit > Remainder)) {
+            Value = Limit;
+            Status = (NTSTATUS)STATUS_INTEGER_OVERFLOW;
+            break;
+        }
+        Value = Value * Base + Digit;
+    }
+
+    *Number = (LONG64)(Negative ? 0ULL - Value : Value);
+    if (EndPointer) {
+        *EndPointer = Index == FirstDigit ? Text : Text + Index;
+    }
+    return Status;
+}
 #endif
 
 //
@@ -65,17 +169,16 @@ const PCZPCWSTR RtlModuleNames[] = {
 };
 #define ModuleNames RtlModuleNames
 
+C_ASSERT(ARRAYSIZE(ModuleNames) * sizeof(HMODULE) ==
+         RTL_FIELD_SIZE(RTL, Modules));
+C_ASSERT(ARRAYSIZE(Names) * sizeof(ULONG_PTR) ==
+         FIELD_OFFSET(RTL_FUNCTIONS, RtlUnicodeStringToInt64));
 
 #ifdef PH_WINDOWS
 
 //
-// As we don't link to the CRT, we don't get a __C_specific_handler entry,
-// which the linker will complain about as soon as we use __try/__except.
-// What we do is define a __C_specific_handler_impl pointer to the original
-// function (that lives in ntoskrnl), then implement our own function by the
-// same name that calls the underlying impl pointer.  In order to do this
-// we have to disable some compiler/linker warnings regarding mismatched
-// stuff.
+// Forward __try/__except handling to ntdll's __C_specific_handler
+// without linking the CRT.
 //
 
 P__C_SPECIFIC_HANDLER __C_specific_handler_impl = NULL;
@@ -226,16 +329,10 @@ RtlInitialize(
     ASSERT(Rtl->NumberOfModules == NumberOfModules);
 
     //
-    // Calculate the number of symbols in the function pointer array.
+    // Resolve only the user-mode exports.
     //
 
-    NumberOfSymbols = sizeof(RTL_FUNCTIONS) / sizeof(ULONG_PTR);
-    ASSERT(NumberOfSymbols == ARRAYSIZE(Names));
-
-    //
-    // Load the symbols.
-    //
-
+    NumberOfSymbols = ARRAYSIZE(Names);
     Success = LoadSymbolsFromMultipleModules(Names,
                                              NumberOfSymbols,
                                              (PULONG_PTR)&Rtl->RtlFunctions,
@@ -245,12 +342,10 @@ RtlInitialize(
                                              &FailedBitmap,
                                              &NumberOfResolvedSymbols);
 
-    if (!Success) {
+    if (!Success || NumberOfResolvedSymbols != NumberOfSymbols) {
         Result = PH_E_RTL_LOAD_SYMBOLS_FROM_MULTIPLE_MODULES_FAILED;
         goto Error;
     }
-
-    ASSERT(NumberOfSymbols == NumberOfResolvedSymbols);
 
     SetCSpecificHandler(Rtl->__C_specific_handler);
 
@@ -300,7 +395,6 @@ RtlInitialize(
     Rtl->RtlNumberOfSetBits = RtlNumberOfSetBits;
     Rtl->RtlEqualUnicodeString = RtlEqualUnicodeString;
     Rtl->RtlFindLongestRunClear = RtlFindLongestRunClear;
-    Rtl->RtlUnicodeStringToInt64 = RtlUnicodeStringToInt64;
     Rtl->RtlUnicodeStringToInteger = RtlUnicodeStringToInteger;
     Rtl->RtlAppendUnicodeStringToString = RtlAppendUnicodeStringToString;
 
@@ -313,6 +407,8 @@ RtlInitialize(
 #endif
 
 #endif
+
+    Rtl->RtlUnicodeStringToInt64 = RtlUnicodeStringToInt64;
 
     //
     // We're done, indicate success and finish up.
@@ -2283,6 +2379,7 @@ Return Value:
         CPUID(BaseExtendedId + 4);
         CopyMemory(Brand->Buffer + 32, CpuInfo.AsCharArray, 16);
 
+        Brand->Buffer[48] = '\0';
         Brand->Length = (USHORT)strlen(Brand->Buffer);
         _Analysis_assume_(Brand->Length <= 48);
         ASSERT(Brand->Length < Brand->MaximumLength);

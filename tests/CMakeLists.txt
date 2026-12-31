@@ -189,6 +189,16 @@ endif()
 add_test(NAME perfecthash.native.safety COMMAND perfecthash_native_safety_tests)
 set_tests_properties(perfecthash.native.safety PROPERTIES LABELS fast)
 
+add_executable(perfecthash_rtl_tests RtlTest.cpp)
+perfecthash_apply_common_definitions(perfecthash_rtl_tests)
+target_compile_features(perfecthash_rtl_tests PRIVATE cxx_std_17)
+target_compile_definitions(perfecthash_rtl_tests PRIVATE
+    _PERFECT_HASH_INTERNAL_BUILD)
+target_link_libraries(perfecthash_rtl_tests PRIVATE
+    PerfectHash GTest::gtest_main)
+add_test(NAME perfecthash_unit_tests.Rtl COMMAND perfecthash_rtl_tests)
+set_tests_properties(perfecthash_unit_tests.Rtl PROPERTIES LABELS fast)
+
 add_executable(perfecthash_unit_tests
     ContextTest.c
     PerfectHashArgvTests.cpp
