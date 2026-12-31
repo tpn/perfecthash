@@ -598,11 +598,11 @@ For this x86-64 Linux example, use the [RawDog scalar kernel above](#sec-dbg-raw
 `scripts/llvm_mca_driver.py` uses the label and end comment to insert `# LLVM-MCA-BEGIN` and `# LLVM-MCA-END` around the kernel. Run it from the repository root.
 
 ```sh
-python scripts/llvm_mca_driver.py --input dump.intel.s --function Index32 \
+python3 scripts/llvm_mca_driver.py --input dump.intel.s --function Index32 \
     --mcpu znver4 --iterations 1000 --extra=-timeline --output-dir mca-out
 ```
 
-Open `mca-out/Index32.mca.txt` to see the report and timeline. The driver searches for `llvm-mca` or `llvm-mca.exe` in the directory passed to `--llvm-bin`, then in `LLVM_BIN`, then on `PATH`. On Windows it also checks `C:\Program Files\LLVM\bin\llvm-mca.exe` as a last resort.
+Open `mca-out/Index32.mca.txt` to see the report and timeline. The driver searches for `llvm-mca` or `llvm-mca.exe` first in the directory passed to `--llvm-bin`, then in the directory named by the `LLVM_BIN` environment variable, then on `PATH`. On Windows it also checks `C:\Program Files\LLVM\bin\llvm-mca.exe` as a last resort.
 
 With `--input`, the driver selects the host target on x86-64 and ARM64 systems running Linux, macOS or Windows. With `--preset`, it defaults to `x86_64-pc-windows-msvc`. Use `--mtriple` to override either default when the assembly targets another platform.
 
