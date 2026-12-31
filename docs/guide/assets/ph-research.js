@@ -1443,8 +1443,10 @@
         option("all", "All workloads", state.sotaCase),
         ...[...cases].sort().map((c) => option(c, c, state.sotaCase)),
       ].join("");
-      const protocol = state.sotaCase !== "all" && systems[0].runs[0].protocol;
-      const protocolText = protocol && activeCat.protocols?.[protocol];
+      const sample = state.sotaCase === "all" ? null : systems[0]?.runs[0];
+      const protocol = sample?.protocol === "dictionary" && sample.output === "index"
+        ? "dictionary_index" : sample?.protocol;
+      const protocolText = activeCat.protocols?.[protocol];
 
       const highlightsHtml = (activeCat.highlights || [])
         .map(
@@ -1515,12 +1517,15 @@
         return sys.runs.map((run, i) => {
           const affinity = run.pinned === false ? " · unpinned"
             : run.pinned && run.environment?.includes("WSL2") ? " · guest pin" : "";
+          const revision = run.source_commit
+            ? `<span class="ph-sota-revision" title="${escapeHtml(run.source_commit)}">${escapeHtml(run.source_commit_scope || "Source")} ${escapeHtml(run.source_commit.slice(0, 8))}</span>`
+            : "";
           return `
             <tr class="${i === sys.runs.length - 1 ? "ph-sota-group-end" : ""}">
               ${i === 0 ? systemCell : ""}
               <td class="ph-sota-hw-cell">
                 ${i ? `<span class="ph-sota-continuation" aria-hidden="true">${sys.system_html} · ${escapeHtml(run.case_label)}</span>` : ""}
-                ${escapeHtml(run.machine_label + affinity)}
+                ${escapeHtml(run.machine_label + affinity)}${revision}
               </td>
               ${bpkCol ? renderNumCell(sys.bpk, bpkCol, run) : ""}
               ${runCols.map((c) => renderNumCell(run[c.key], c, run)).join("")}

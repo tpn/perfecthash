@@ -1253,6 +1253,8 @@ def _group_measurements(cat: dict[str, Any], rows: list[dict[str, Any]]) -> None
         if not row["verified"]:
             raise ValueError(f"Unverified measurement for {row['machine_id']}")
         name = row["system"]
+        if row.get("hash") and row["hash"] not in name.split():
+            name += f" {row['hash']}"
         if row.get("requested_load") is not None:
             name += f" (load {row['requested_load']:g})"
         elif row.get("policy"):
@@ -1277,6 +1279,7 @@ def _group_measurements(cat: dict[str, Any], rows: list[dict[str, Any]]) -> None
                 "machine_id",
                 "machine_label",
                 "system_id",
+                "hash",
                 "protocol",
                 "case_label",
                 "source_commit",
@@ -1393,11 +1396,17 @@ def _add_cpu_measurements(
             )
             if "false_positive_rate" in item:
                 row["fpr_pct"] = round(item["false_positive_rate"] * 100, 3)
+            if not item["is_perfecthash"]:
+                row["source_commit_scope"] = "PerfectHash base"
             if item["system_id"].startswith("nbperf"):
                 row["build_boundary"] = "source_generation"
                 row["notes"] = "Source generation only. Compilation excluded."
             elif item["system_id"].startswith("ptrhash"):
                 row["notes"] = receipt["versions"]["PtrHash"]
+            elif item["system_id"].startswith("pthash_"):
+                row["notes"] = "PTHash " + receipt["versions"]["PTHash"][:8]
+            elif item["system_id"] in ("binary_fuse8_100k", "xor8_100k"):
+                row["notes"] = "FastFilter " + receipt["versions"]["FastFilter"][:8]
             elif protocol == "p4" and item["system_id"] == "ph_chm01_50m_c2":
                 row["notes"] = "Scalar RawDog chain, 100 windows."
             rows.append(row)
@@ -1435,7 +1444,12 @@ def _archived_gpu_run(item: dict[str, Any]) -> dict[str, Any]:
     row["case_label"] = " · ".join(case)
     boundary = row.get("build_boundary", "probe only").replace("_", " ")
     if protocol == "dictionary":
-        boundary += ", resident keys, ready time separate"
+        if row["output"] == "index":
+            boundary += ", unchecked index only, no key verification or row storage"
+        elif row.get("build_boundary") == "setup":
+            boundary += ", resident keys, ready at end of setup"
+        elif row.get("build_boundary") == "device_input":
+            boundary += ", resident keys, ready time separate"
     if row.get("query_device") == "CPU":
         boundary += ", CPU queries excluded"
     row["notes"] = f"Archive · {boundary}"
@@ -1455,6 +1469,20 @@ def _add_gpu_measurements(cat: dict[str, Any], archive: dict[str, Any]) -> None:
         key: note.replace("Paper 2", "GPU study")
         for key, note in archive["protocols"].items()
     }
+    cat["protocols"]["dictionary"] = (
+        "Resident 62-bit synthetic integers in u64 words, 10M probes with replacement"
+        " for hits. Full key verification and sorted row output. CompactPilot reports"
+        " a separate ready time including layout. cuco::static_map is ready at the"
+        " end of setup. One construction, one warmup and median of seven synchronized"
+        " wall times. Input uploads excluded. Checked bytes include padding."
+    )
+    cat["protocols"]["dictionary_index"] = (
+        "Unchecked index only. Each probe returns a slot without key verification"
+        " or row storage. The 10M probes sample hits with replacement from resident"
+        " 62-bit synthetic integers in u64 words. Ready time equals build time."
+        " One construction, one warmup and median of seven synchronized wall times."
+        " Input uploads excluded."
+    )
     rows = []
     machines = {}
     for gpu in gpu_receipts():

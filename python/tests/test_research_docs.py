@@ -221,9 +221,11 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
 
 @pytest.mark.skipif(not HAS_REPO_TREE, reason="Requires full repository docs tree")
 def test_sota_matrix_preserves_verified_measurements() -> None:
-    rows = build_catalog()["sota_matrix"]
+    catalog = build_catalog()
+    rows = catalog["sota_matrix"]
     receipts = sota_receipts()
-    archive = receipts.pop("gpu_sota_competitors")["gpu_50m_and_probe"]
+    gpu_archive = receipts.pop("gpu_sota_competitors")
+    archive = gpu_archive["gpu_50m_and_probe"]
     by_category = {
         "caller_id_100k": 180,
         "minimal_slot_100k": 120,
@@ -260,7 +262,27 @@ def test_sota_matrix_preserves_verified_measurements() -> None:
             for r in receipt[category]
         )
         for row in captured:
-            assert row["pinned"] is receipts[row["machine_id"]]["pinned"]
+            receipt = receipts[row["machine_id"]]
+            assert row["pinned"] is receipt["pinned"]
+            assert row["source_commit"] == receipt["commit"]
+            if not row["is_perfecthash"]:
+                assert row["source_commit_scope"] == "PerfectHash base"
+            if row["system_id"].startswith("pthash_"):
+                assert receipt["versions"]["PTHash"][:8] in row["notes_html"]
+            if row["system_id"] in ("binary_fuse8_100k", "xor8_100k"):
+                assert receipt["versions"]["FastFilter"][:8] in row["notes_html"]
+    for category in ("caller_id_100k", "minimal_slot_100k"):
+        variants = [r for r in cpus if r["category_id"] == category and "hash" in r]
+        assert Counter(
+            (r["machine_id"], r["system_id"], r["hash"]) for r in variants
+        ) == Counter(
+            (mid, r["system_id"], r["hash"])
+            for mid, receipt in receipts.items()
+            for r in receipt[category]
+            if "hash" in r
+        )
+        for row in variants:
+            assert row["system_html"] == f"PerfectHash Chm01 {row['hash']}"
     nbperf = [row for row in cpus if row["system_id"].startswith("nbperf")]
     assert {r["machine_id"] for r in nbperf} == {*receipts, "zen4", "xeon", "x925"}
     assert all(r["build_boundary"] == "source_generation" for r in nbperf)
@@ -293,6 +315,29 @@ def test_sota_matrix_preserves_verified_measurements() -> None:
         for r in gpus
         if r["machine_id"] == "nvidia-h100"
     )
+    descriptions = next(
+        cat["protocols"]
+        for cat in catalog["sota_explorer"]["categories"]
+        if cat["id"] == "gpu_50m_and_probe"
+    )
+    assert "Full key verification and sorted row output" in descriptions["dictionary"]
+    assert "cuco::static_map is ready at the end of setup" in descriptions["dictionary"]
+    assert "without key verification or row storage" in descriptions["dictionary_index"]
+    dictionaries = [r for r in gpus if r["protocol"] == "dictionary"]
+    assert Counter(r["output"] for r in dictionaries) == {"index": 5, "checked": 30}
+    for row in dictionaries:
+        if row["output"] == "index":
+            assert row["system_id"] == "ph_pilot_index"
+            assert row["n_probes"] == 10_000_000 and row["misses"] == 0
+            assert row["ready_ms"] == row["build_ms"]
+            assert "unchecked index only" in row["notes_html"]
+        elif row["system_id"] == "cuco_map_75":
+            assert row["ready_ms"] == row["build_ms"]
+            assert "ready at end of setup" in row["notes_html"]
+        else:
+            assert row["ready_ms"] > row["build_ms"]
+            assert "ready time separate" in row["notes_html"]
+            assert "unchecked" not in row["notes_html"]
     protocols = {r["protocol"] for r in archive}
     historical = [r for r in gpus if r["protocol"] in protocols]
     gpu_fields = (
