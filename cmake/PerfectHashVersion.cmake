@@ -77,8 +77,16 @@ function(perfecthash_resolve_version)
         # Do not inherit a parent project's tags in a vendored source tree.
         find_package(Git QUIET)
         if(GIT_FOUND)
+            # Git hooks can redirect even git -C to the calling repository.
+            # Clear repository paths only in the child processes.
+            set(_ph_git "${CMAKE_COMMAND}" -E env
+                --unset=GIT_DIR --unset=GIT_WORK_TREE --unset=GIT_COMMON_DIR
+                --unset=GIT_IMPLICIT_WORK_TREE --unset=GIT_INDEX_FILE
+                --unset=GIT_OBJECT_DIRECTORY --unset=GIT_ALTERNATE_OBJECT_DIRECTORIES
+                --unset=GIT_SHALLOW_FILE --unset=GIT_GRAFT_FILE
+                "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}")
             execute_process(
-                COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}" rev-parse --short=12 HEAD
+                COMMAND ${_ph_git} rev-parse --short=12 HEAD
                 RESULT_VARIABLE _ph_git_sha_result
                 OUTPUT_VARIABLE _ph_git_sha_output
                 OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -89,7 +97,7 @@ function(perfecthash_resolve_version)
             endif()
 
             execute_process(
-                COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}" diff-index --quiet HEAD --
+                COMMAND ${_ph_git} diff-index --quiet HEAD --
                 RESULT_VARIABLE _ph_git_dirty_result
                 OUTPUT_QUIET
                 ERROR_QUIET
@@ -101,7 +109,7 @@ function(perfecthash_resolve_version)
             # Match only release refs. An annotated tag can report its old
             # name after a rename, so retrying with --exclude can loop.
             execute_process(
-                COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}"
+                COMMAND ${_ph_git}
                         tag --list "v[0-9]*.[0-9]*" "[0-9]*.[0-9]*"
                 OUTPUT_VARIABLE _tags
                 OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -119,7 +127,7 @@ function(perfecthash_resolve_version)
             if(_matches)
                 # --long includes the distance and hash even at an exact tag.
                 execute_process(
-                    COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}"
+                    COMMAND ${_ph_git}
                             describe --tags --long ${_matches}
                     RESULT_VARIABLE _ph_describe_result
                     OUTPUT_VARIABLE _ph_describe
