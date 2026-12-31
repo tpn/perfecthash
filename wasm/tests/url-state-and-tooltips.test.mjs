@@ -110,6 +110,8 @@ function benchmarkPage(hash) {
 
 test("SOTA category links reset hardware, workload and metric like the buttons", () => {
   const { root, window, url, data } = benchmarkPage("#tab=sota");
+  const sortedColumn = () => root.innerHTML.match(/is-sorted" data-sort-table="sota" data-sort-key="([^"]+)"/)?.[1];
+  assert.equal(sortedColumn(), "batch_ns");
   const cpu = data.sota_matrix.find(r => r.category_id === "caller_id_100k" && r.machine_id === "apple-m1");
   for (const [key, value] of [["machine", cpu.machine_id], ["case", cpu.case_label]]) {
     const control = root.querySelector(`[data-sota-${key}]`);
@@ -122,9 +124,11 @@ test("SOTA category links reset hardware, workload and metric like the buttons",
   const gpuRows = data.sota_matrix.filter(r => r.category_id === "gpu_50m_and_probe");
   assert.ok(root.innerHTML.includes(`${gpuRows.length} measurements`));
   assert.match(root.innerHTML, /value="build_mkeys_s" selected/);
+  assert.equal(sortedColumn(), "build_mkeys_s");
   root.querySelector("[data-sota-cat]").emit("click");
   assert.equal(url.hash, "#tab=sota&cat=caller_id_100k");
   assert.match(root.innerHTML, /value="batch_ns" selected/);
+  assert.equal(sortedColumn(), "batch_ns");
 });
 
 test("hardware links preserve compatible filters and reveal hidden targets", () => {
@@ -138,9 +142,16 @@ test("hardware links preserve compatible filters and reveal hidden targets", () 
   assert.match(root.innerHTML, /is-active" data-hw-kind="gpu"/);
   assert.match(root.innerHTML, /value="GB300"/);
   assert.match(root.innerHTML, /is-focused" id="hw-card-nvidia-gb300"/);
+  const nextSearch = root.querySelector("[data-hw-search]");
+  nextSearch.value = "H100";
+  nextSearch.emit("input");
+  assert.equal(url.hash, "#tab=hardware");
   url.hash = "#tab=hardware&hw=apple-m1";
   window.emit("hashchange");
   assert.match(root.innerHTML, /is-focused" id="hw-card-apple-m1"/);
+  root.querySelector("[data-hw-kind]").emit("click");
+  assert.equal(url.hash, "#tab=hardware");
+  assert.doesNotMatch(root.innerHTML, /is-focused" id="hw-card-/);
 });
 
 test("glossary covers every research key and registers in either script order", () => {

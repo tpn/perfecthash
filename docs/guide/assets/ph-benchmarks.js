@@ -902,10 +902,6 @@
       solvingMetric: "mkeys_per_s",
       gpuFleetKeys: 10000000,
       gpuFleetMetric: "build_mkeys_s",
-      sotaCategory: (data.sota_explorer.categories[0] || {}).id || "caller_id_100k",
-      sotaMachine: "all",
-      sotaCase: "all",
-      sotaMetric: "batch_ns",
       buildKeys: 10000000,
       buildSolver: "link",
       buildUnit: "ms",
@@ -929,7 +925,6 @@
         hashkeys: { key: "best_ns", dir: "asc" },
         simd_widths: { key: "rawdog_x16_ns", dir: "asc" },
         gpu_fleet: { key: "build_mkeys_s", dir: "desc" },
-        sota: { key: "batch_ns", dir: "asc" },
       },
     };
 
@@ -943,11 +938,12 @@
     }
 
     function selectSotaCategory(category) {
+      const gpu = category === "gpu_50m_and_probe";
       state.sotaCategory = category;
       state.sotaMachine = "all";
       state.sotaCase = "all";
-      state.sotaMetric = category === "gpu_50m_and_probe" ? "build_mkeys_s" : "batch_ns";
-      delete state.sorts.sota;
+      state.sotaMetric = gpu ? "build_mkeys_s" : "batch_ns";
+      state.sorts.sota = { key: state.sotaMetric, dir: gpu ? "desc" : "asc" };
     }
 
     function matchesHardwareSearch(h) {
@@ -968,6 +964,7 @@
 
     function syncFromHash() {
       const h = (window.location.hash || "").replace(/^#/, "");
+      state.focusHw = "";
       if (!h) return;
       if (h.startsWith("tab-")) {
         const cand = h.slice(4);
@@ -1004,6 +1001,7 @@
       }
     }
 
+    selectSotaCategory(data.sota_explorer.categories[0]?.id || "caller_id_100k");
     syncFromHash();
 
     // ------------------------------------------------------------------------
@@ -3072,6 +3070,7 @@
         btn.addEventListener("click", () => {
           state.hwKind = btn.getAttribute("data-hw-kind");
           state.focusHw = "";
+          updateHash();
           render();
         });
       });
@@ -3090,6 +3089,7 @@
           const pos = hwSearch.selectionStart;
           state.hwSearch = hwSearch.value;
           state.focusHw = "";
+          updateHash();
           render();
           const refreshed = container.querySelector("[data-hw-search]");
           if (refreshed) {
