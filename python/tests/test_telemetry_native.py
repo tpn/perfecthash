@@ -504,9 +504,16 @@ calloc(
         text=True,
         check=True,
     )
-    script = "import runpy, sys; runpy.run_path(sys.argv[1])['_check_page_faults']()"
+    # LD_PRELOAD splits paths at spaces and colons. Load from the temporary
+    # directory, then restore the caller's directory for relative SDK paths.
+    tests = str(Path(__file__).resolve().parent)
+    script = (
+        "import os, sys; os.chdir(sys.argv[1]); sys.path[:] = sys.argv[2:]; "
+        "from test_telemetry_native import _check_page_faults; _check_page_faults()"
+    )
     subprocess.run(
-        [sys.executable, "-c", script, __file__],
-        env={**os.environ, "LD_PRELOAD": str(shim)},
+        [sys.executable, "-c", script, os.getcwd(), tests, *sys.path],
+        cwd=tmp_path,
+        env={**os.environ, "LD_PRELOAD": "./fail.so"},
         check=True,
     )
