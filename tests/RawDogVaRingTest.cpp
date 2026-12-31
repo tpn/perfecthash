@@ -423,9 +423,7 @@ TEST(RawDogVaRingTest, RapidCompactPilotCreateLookupDestroyRotatesAndWraps)
             EXPECT_EQ(page_colors.size(), 16u);
         }
 
-        // Exercise full 2048-slot (or 64-slot) ring wraparound via rapid
-        // in-place CompactPilot recompiles + lookups + unmaps on a live table
-        // to verify zero VMA leaks across a complete ring revolution.
+        // Recompile a live table and check that released slots are reused.
         PH_ONLINE_JIT_TABLE *wrap_raw = nullptr;
         ASSERT_EQ(PhOnlineJitCreateTable32Ex(
                       ctx.get(), PhOnlineJitHashMultiplyShiftR, keys32.data(),
@@ -439,39 +437,65 @@ TEST(RawDogVaRingTest, RapidCompactPilotCreateLookupDestroyRotatesAndWraps)
         ASSERT_EQ(PhOnlineJitIndex32Batch(wrap_table.get(), keys32.data(),
                                           keys32.size(), ref_slots.data()),
                   S_OK);
+        VerifyBijection32(ref_slots, keys32.size());
 
-        bool saw_wrap = false;
-        uintptr_t prev_addr = 0;
-        std::vector<uint32_t> cur_slots(keys32.size(), UINT32_MAX);
-        for (uint32_t step = 0; step < 2060u; ++step) {
-            ASSERT_EQ(PhOnlineJitCompileTableEx(
-                          ctx.get(), wrap_table.get(),
-                          PhOnlineJitBackendRawDogJit, 16u,
-                          PhOnlineJitMaxIsaAuto, 0u, nullptr, nullptr),
-                      S_OK);
-            const auto cur_addr =
-                reinterpret_cast<uintptr_t>(wrap_table->PilotBatch);
-            ASSERT_NE(cur_addr, 0u);
-            EXPECT_EQ(cur_addr & (page_size - 1u), 0u);
-            if (prev_addr != 0u && cur_addr > prev_addr &&
-                ((cur_addr - prev_addr) == 63u * expected_stride ||
-                 (cur_addr - prev_addr) == 2047u * expected_stride)) {
-                saw_wrap = true;
+        constexpr size_t compact_slots = 64;
+        constexpr size_t full_slots = 2048;
+        std::vector<uintptr_t> stream;
+        stream.reserve(full_slots + 2);
+        auto has_cycle = [&](size_t slots) {
+            // Require a complete revolution and reuse of both starting slots.
+            if (stream.size() != slots + 2 || stream[slots] != stream[0] ||
+                stream[slots + 1] != stream[1]) {
+                return false;
             }
-            prev_addr = cur_addr;
 
-            if ((step & 255u) == 0u || saw_wrap) {
+            size_t wraps = 0;
+            for (size_t i = 1; i <= slots; ++i) {
+                const auto prev = stream[i - 1];
+                const auto cur = stream[i];
+                if (prev > cur && prev - cur == expected_stride) {
+                    continue;
+                }
+                if (cur > prev && cur - prev == (slots - 1) * expected_stride) {
+                    ++wraps;
+                } else {
+                    return false;
+                }
+            }
+            return wraps == 1;
+        };
+
+        // mmap hints are advisory. A collision can restart the ring at a new
+        // anchor, so allow up to three independent attempts to observe a cycle.
+        std::vector<uint32_t> cur_slots(keys32.size());
+        for (unsigned attempt = 0; attempt < 3; ++attempt) {
+            stream.clear();
+            while (stream.size() < full_slots + 2) {
+                ASSERT_EQ(PhOnlineJitCompileTableEx(
+                              ctx.get(), wrap_table.get(),
+                              PhOnlineJitBackendRawDogJit, 16u,
+                              PhOnlineJitMaxIsaAuto, 0u, nullptr, nullptr),
+                          S_OK);
+                const auto addr =
+                    reinterpret_cast<uintptr_t>(wrap_table->PilotBatch);
+                ASSERT_NE(addr, 0u);
+                ASSERT_EQ(addr & (page_size - 1u), 0u);
+                stream.push_back(addr);
+
+                std::fill(cur_slots.begin(), cur_slots.end(), UINT32_MAX);
                 ASSERT_EQ(PhOnlineJitIndex32Batch(
                               wrap_table.get(), keys32.data(), keys32.size(),
                               cur_slots.data()),
                           S_OK);
                 ASSERT_EQ(cur_slots, ref_slots);
-                if (saw_wrap && step >= 70u) {
-                    break;
+                if (has_cycle(compact_slots) || has_cycle(full_slots)) {
+                    return;
                 }
             }
         }
-        EXPECT_TRUE(saw_wrap);
+        FAIL() << "No complete 64- or 2048-slot cycle with address reuse "
+                  "in three attempts";
     }
 #endif
 }
