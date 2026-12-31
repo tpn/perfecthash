@@ -313,9 +313,10 @@ an end-to-end query.
 
 ## Linux ELF symbol comparison
 
-Enable `PH_WITH_ELF` on Linux to build `elf-index` with the same online SDK
-and the sibling `examples/string-prefix-perfecthash` sources. Staging ELF64
-libraries requires Python 3.8+ and objcopy (or `--objcopy llvm-objcopy`).
+Enable `PH_WITH_ELF` on Linux to build `elf-index`. It links the
+`PerfectHash::PhString` target from the online SDK installed above.
+Staging ELF64 libraries requires Python 3.8+ and objcopy (or
+`--objcopy llvm-objcopy`).
 The native tests also need a linker supporting GNU hash and version
 scripts, and a runtime with `dlvsym`. Tests default to on. To build just
 the index tool without test dependencies, configure with `-DBUILD_TESTING=OFF`

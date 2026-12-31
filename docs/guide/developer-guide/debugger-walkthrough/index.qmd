@@ -591,14 +591,16 @@ llvm-mca -mcpu=znver4 -iterations=1000 -timeline /tmp/msr.s
 
 For RawDog code, dump the disassembly from the debugger (`x/24i` with GDB's `set disassembly-flavor intel`, or `disassemble` in LLDB), save it to a `.s` file, and wrap the kernel in `# LLVM-MCA-BEGIN` and `# LLVM-MCA-END` comments.
 
-`scripts/llvm_mca_driver.py` automates the marker insertion and output capture for saved dumps:
+`scripts/llvm_mca_driver.py` inserts the markers and saves the report. This x86-64 Linux example assumes that `dump.intel.s` contains the label `Index32:` and a `# -- End function` comment after the function body.
 
 ```sh
 python scripts/llvm_mca_driver.py --input dump.intel.s --function Index32 \
-    --mcpu znver4 --iterations 1000 --output-dir mca-out
+    --mcpu znver4 --iterations 1000 --extra=-timeline --output-dir mca-out
 ```
 
-The driver was written for Windows. It looks for `llvm-mca.exe`, and its default triple is `x86_64-pc-windows-msvc`. On Linux, pass `--llvm-bin` and `--mtriple x86_64-unknown-linux-gnu`, or call `llvm-mca` directly as above. Its `--preset` names refer to dump files that are not all present in the repository.
+Open `mca-out/Index32.mca.txt` to see the report and timeline. The driver searches for `llvm-mca` or `llvm-mca.exe` in the directory passed to `--llvm-bin`, then in `LLVM_BIN`, then on `PATH`. On Windows it also checks `C:\Program Files\LLVM\bin\llvm-mca.exe` as a last resort.
+
+With `--input`, the driver selects the host target on x86-64 and ARM64 systems running Linux, macOS or Windows. With `--preset`, it defaults to `x86_64-pc-windows-msvc` and reads a dump you supply in `build/jit-dumps/`. Use `--mtriple` to override either default when the assembly targets another platform.
 
 Read two numbers from the report: `Block RThroughput`, the [reciprocal throughput]{.ph-term-tip data-ph-tip="reciprocal-throughput"} in cycles per iteration when iterations are independent, and the length of the [dependent chain]{.ph-term-tip data-ph-tip="dependent-chain"} in the timeline, which bounds latency when each lookup's key depends on the previous result.
 
