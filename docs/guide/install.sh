@@ -57,13 +57,16 @@ main() {
             old=$(readlink "$bin/PerfectHashCreate") || fail "Specify --version to uninstall."
             version=${old#"$prefix/"}
             version=${version%/bin/PerfectHashCreate}
+            [[ $old == "$prefix/$version/bin/PerfectHashCreate" ]] ||
+                fail "Specify --version to uninstall."
         else
             tag=$(fetch -o /dev/null -w '%{redirect_url}' "${base%/}/latest")
             [[ $tag =~ /tag/v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || fail "No stable release redirect."
             version=${BASH_REMATCH[1]}
         fi
+    else
+        version=${version#v}
     fi
-    version=${version#v}
     [[ $version =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$ ]] ||
         fail "Invalid version '$version'."
     target="$prefix/$version"
@@ -90,7 +93,33 @@ main() {
         return
     fi
 
-    [[ $bin/ != "$target/"* ]] || fail "Choose a separate directory for links outside $target."
+    # Compare absolute paths even before the directories exist. macOS
+    # lacks realpath -m. Preserve the user's path spelling in the links.
+    normalize_dir() {
+        local rest=$1 dir='' part
+        while [[ -n $rest ]]; do
+            rest=${rest#/}
+            part=${rest%%/*}
+            rest=${rest#"$part"}
+            case "$part" in
+                ''|.) continue ;;
+                ..) dir=${dir%/*} ;;
+                *)
+                    dir="$dir/$part"
+                    if [[ -L $dir ]]; then
+                        dir=$(cd -P -- "$dir" && pwd -P) || fail "Cannot resolve $dir."
+                    fi
+                    ;;
+            esac
+        done
+        printf '%s\n' "${dir:-/}"
+    }
+
+    local link_dir sdk_dir
+    link_dir=$(normalize_dir "$bin")
+    sdk_dir=$(normalize_dir "$target")
+    [[ $link_dir/ != "$sdk_dir/"* ]] ||
+        fail "Choose a separate directory for links outside $target."
     printf 'Install %s\nSDK: %s\nCommands: %s\n' "$url" "$target" "$bin"
     $dry_run && return 0
 

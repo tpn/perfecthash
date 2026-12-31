@@ -9,6 +9,7 @@ on:
     paths:
       - ".github/workflows/docs.yml"
       - "docs/guide/**"
+      - "docs/tests/test_installers.py"
       - "include/PerfectHash/PerfectHashWasm.h"
       - "src/PerfectHashWasm/**"
       - "wasm/**"
@@ -28,6 +29,7 @@ on:
     paths:
       - ".github/workflows/docs.yml"
       - "docs/guide/**"
+      - "docs/tests/test_installers.py"
       - "include/PerfectHash/PerfectHashWasm.h"
       - "src/PerfectHashWasm/**"
       - "wasm/**"
@@ -84,6 +86,11 @@ jobs:
           set -euo pipefail
           env -u PYTHONPATH uv run ph dev lint
           env -u PYTHONPATH uv run ph docs check-api --strict
+
+      - name: Test Bash and PowerShell SDK installers offline
+        run: |
+          pwsh -NoProfile -Version
+          env -u PYTHONPATH uv run pytest -q docs/tests/test_installers.py
 
       - name: Install Quarto
         run: |

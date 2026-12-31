@@ -128,6 +128,7 @@ def test_uninstall_requires_matching_platform(installer: Installer) -> None:
     system, arch = marker.read_text().strip().split("-")
     other = "x86_64" if arch == "arm64" else "arm64"
     marker.write_text(f"{system}-{other}")
+    installer.run(error="Platform mismatch")
     installer.run(installer.uninstall, error="Platform mismatch")
     assert marker.is_file() and installer.launcher.read_bytes() == original
     marker.unlink()
@@ -181,7 +182,9 @@ def test_sourcing_preserves_caller() -> None:
         options=$SHELLOPTS
         source "$1" --help && exit 1
         [[ $SHELLOPTS == "$options" ]] || exit 1
-        ! declare -F main fail fetch
+        for name in main fail fetch; do
+            if declare -F "$name"; then exit 1; fi
+        done
     """
     result = subprocess.run(
         ["bash", "-c", script, "caller", GUIDE / "install.sh"],
@@ -190,3 +193,26 @@ def test_sourcing_preserves_caller() -> None:
         check=True,
     )
     assert result.stdout.strip() == "original"
+
+
+@pytest.mark.parametrize("installer", ["bash"], indirect=True)
+def test_relative_launcher_inside_sdk(installer: Installer, tmp_path: Path) -> None:
+    installer.run(
+        "--prefix",
+        ".",
+        PERFECTHASH_BIN_DIR=f"{VERSION}/commands",
+        error="Choose a separate directory",
+    )
+    assert not (tmp_path / "downloads").exists()
+    assert not (tmp_path / VERSION).exists()
+
+
+@pytest.mark.parametrize("installer", ["bash"], indirect=True)
+def test_uninstall_rejects_unrelated_link(installer: Installer) -> None:
+    installer.run()
+    installer.launcher.unlink()
+    relative = Path(VERSION) / "bin" / "PerfectHashCreate"
+    installer.launcher.symlink_to(relative)
+    installer.run("--uninstall", PERFECTHASH_VERSION="", error="Specify --version")
+    assert installer.target.is_dir()
+    assert installer.launcher.readlink() == relative
