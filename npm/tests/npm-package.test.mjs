@@ -15,12 +15,13 @@ after(() => rmSync(cwd, { recursive: true, force: true }));
 cpSync(join(root, "tests/consumer"), cwd, { recursive: true });
 writeFileSync(join(cwd, "package.json"), '{"private":true,"type":"module"}');
 
+const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const shell = process.platform === "win32";
 execFileSync("npm", ["pack", "--silent"], {
   cwd: root, shell, env: { ...process.env, npm_config_pack_destination: cwd },
 });
 execFileSync("npm", [
-  "install", "--offline", "--no-audit", "--ignore-scripts", "./perfecthash-1.0.0.tgz",
+  "install", "--offline", "--no-audit", "--ignore-scripts", `./perfecthash-${version}.tgz`,
 ], { cwd, shell });
 
 test("the tarball includes notices and TypeScript declarations", () => {

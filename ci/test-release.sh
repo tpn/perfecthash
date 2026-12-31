@@ -262,3 +262,16 @@ printf '## Unreleased\nModern 1.0 notes\n' > RELEASE-NOTES.md
 ci/generate-release-notes.sh --tag v0.74.0 --output "$notes"
 grep -Fxq 'Retroactive 0.74.0 notes' "$notes"
 if grep -Fq 'Modern 1.0 notes' "$notes"; then ph_die 'leaked working-tree Unreleased into historical tag'; fi
+
+# Refuse empty curated notes when RELEASE-NOTES.md has neither the tag section nor Unreleased.
+printf '## v1.0.2\nOnly 1.0.2\n' > RELEASE-NOTES.md
+expect_failure ci/generate-release-notes.sh --version 1.0.3 --output "$notes"
+grep -q 'no curated release notes found' "$scratch/errors"
+git checkout -q -- RELEASE-NOTES.md
+
+# Refuse tagging a stale ancestor commit behind the remote branch tip unless --allow-non-tip is passed.
+git checkout -q HEAD~1
+expect_failure ci/cut-release.sh --notes-output "$notes" --version 1.0.3 --branch release/1.0.x
+grep -q 'behind origin/release/1.0.x tip' "$scratch/errors"
+ci/cut-release.sh --notes-output "$notes" --version 1.0.3 --branch release/1.0.x --allow-non-tip --dry-run > /dev/null
+git checkout -q main

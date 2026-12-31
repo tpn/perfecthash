@@ -39,6 +39,7 @@ jobs:
     if: github.event_name != 'push' || !github.event.deleted
     name: verify-crates
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       base_crate_version: ${{ steps.resolve.outputs.base_crate_version }}
@@ -98,7 +99,7 @@ jobs:
           elif [[ -n "$DISPATCH_VERSION" ]]; then
             requested="$DISPATCH_VERSION"
           else
-            requested="$(git describe --tags --exact-match --match 'v[0-9]*' "$GITHUB_SHA" 2>/dev/null || echo v1.0.0rc0)"
+            requested="$(git describe --tags --exact-match --match 'v[0-9]*' "$GITHUB_SHA" 2>/dev/null || git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v1.0.0)"
           fi
           source ci/release-common.sh
           parse_release_version "$requested"
@@ -192,6 +193,7 @@ jobs:
     needs: verify
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     concurrency:
       group: publish-crates-registry
       cancel-in-progress: false
@@ -223,18 +225,34 @@ jobs:
           test "$(git rev-parse --verify "refs/tags/v${version}^{commit}")" = "$GITHUB_SHA"
           verify_release_ancestry "$version" "$GITHUB_SHA"
 
+      - name: Download verified .crate archives
+        uses: actions/download-artifact@v4
+        with:
+          name: crates-${{ needs.verify.outputs.version }}
+          path: ${{ runner.temp }}/verified-crates
+
       - name: Check crates.io sparse index for existing versions
         id: check
         env:
           CRATE_VERSION: ${{ needs.verify.outputs.crate_version }}
+          VERIFIED_DIR: ${{ runner.temp }}/verified-crates
         run: |
           set -euo pipefail
-          python3 - "$CRATE_VERSION" "$GITHUB_SHA" "$GITHUB_OUTPUT" <<'PY'
-          import io, json, pathlib, sys, tarfile, urllib.error, urllib.request
+          python3 - "$CRATE_VERSION" "$GITHUB_SHA" "$VERIFIED_DIR" "$GITHUB_OUTPUT" <<'PY'
+          import hashlib, io, json, pathlib, sys, tarfile, urllib.error, urllib.request
 
-          crate_version, github_sha, github_output = sys.argv[1], sys.argv[2], sys.argv[3]
+          crate_version, github_sha, verified_dir, github_output = (
+              sys.argv[1],
+              sys.argv[2],
+              pathlib.Path(sys.argv[3]),
+              sys.argv[4],
+          )
 
-          def is_published(crate: str) -> bool:
+          def inspect_registry(crate: str) -> tuple[bool, str]:
+              verified_file = verified_dir / f"{crate}-{crate_version}.crate"
+              if not verified_file.is_file():
+                  raise SystemExit(f"Missing verified crate archive: {verified_file}")
+              expected_sha = hashlib.sha256(verified_file.read_bytes()).hexdigest()
               req = urllib.request.Request(
                   f"https://index.crates.io/pe/rf/{crate}",
                   headers={"User-Agent": "perfecthash-publish-crates/1.0"},
@@ -246,25 +264,33 @@ jobs:
                       body = resp.read().decode("utf-8")
               except urllib.error.HTTPError as exc:
                   if exc.code == 404:
-                      return False
+                      return False, expected_sha
                   raise SystemExit(f"HTTP error {exc.code} querying index.crates.io for {crate}") from exc
 
-              found = False
               lines = [ln for ln in body.splitlines() if ln.strip()]
               if not lines:
                   raise SystemExit(f"Empty sparse-index payload for existing crate {crate}")
               for line in lines:
                   entry = json.loads(line)
                   if entry.get("vers") == crate_version:
-                      found = True
-              return found
+                      if entry.get("yanked"):
+                          raise SystemExit(
+                              f"{crate}@{crate_version} is yanked on crates.io; bump version rather than reusing it"
+                          )
+                      cksum = entry.get("cksum")
+                      if cksum != expected_sha:
+                          raise SystemExit(
+                              f"{crate}@{crate_version} checksum mismatch: index={cksum!r} != verified={expected_sha!r}"
+                          )
+                      return True, expected_sha
+              return False, expected_sha
 
-          sys_pub = is_published("perfecthash-sys")
-          safe_pub = is_published("perfecthash")
+          sys_pub, _ = inspect_registry("perfecthash-sys")
+          safe_pub, _ = inspect_registry("perfecthash")
           needs_pub = not (sys_pub and safe_pub)
 
           if not needs_pub:
-              print(f"perfecthash-sys@{crate_version} and perfecthash@{crate_version} are already published on crates.io; skipping.")
+              print(f"perfecthash-sys@{crate_version} and perfecthash@{crate_version} are already published with matching checksums; skipping.")
           elif sys_pub and not safe_pub:
               print(f"Verifying published perfecthash-sys@{crate_version} source revision matches HEAD ({github_sha})...")
               url = f"https://static.crates.io/crates/perfecthash-sys/perfecthash-sys-{crate_version}.crate"

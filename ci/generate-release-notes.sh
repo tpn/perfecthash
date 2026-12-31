@@ -145,14 +145,17 @@ summary="$(
 
 header="# PerfectHash ${release_tag:-Unreleased}"
 curated=""
+has_release_notes=0
 if [[ "$target" == refs/tags/* ]]; then
   if [[ -f "$PH_ROOT_DIR/RELEASE-NOTES.md" ]]; then
+    has_release_notes=1
     curated="$(extract_section 0 < "$PH_ROOT_DIR/RELEASE-NOTES.md")"
   fi
   if [[ -z "$curated" ]]; then
     while IFS= read -r candidate_tag; do
       [[ "$candidate_tag" =~ $PH_VERSION_PATTERN ]] || continue
       if git -C "$PH_ROOT_DIR" cat-file -e "refs/tags/$candidate_tag:RELEASE-NOTES.md" 2>/dev/null; then
+        has_release_notes=1
         curated="$(git -C "$PH_ROOT_DIR" show "refs/tags/$candidate_tag:RELEASE-NOTES.md" | extract_section 0)"
         [[ -z "$curated" ]] || break
       fi
@@ -161,10 +164,15 @@ if [[ "$target" == refs/tags/* ]]; then
   fi
   if [[ -z "$curated" ]] &&
      git -C "$PH_ROOT_DIR" cat-file -e "$target:RELEASE-NOTES.md" 2>/dev/null; then
+    has_release_notes=1
     curated="$(git -C "$PH_ROOT_DIR" show "$target:RELEASE-NOTES.md" | extract_section 1)"
   fi
 elif [[ -f "$PH_ROOT_DIR/RELEASE-NOTES.md" ]]; then
+  has_release_notes=1
   curated="$(extract_section 1 < "$PH_ROOT_DIR/RELEASE-NOTES.md")"
+fi
+if [[ -n "$release_tag" && "$has_release_notes" == 1 && -z "$curated" ]]; then
+  ph_die "no curated release notes found for $release_tag in RELEASE-NOTES.md"
 fi
 body="$header"
 if [[ -n "$curated" ]]; then

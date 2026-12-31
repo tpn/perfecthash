@@ -17,7 +17,8 @@
   "exports": {
     ".": {
       "types": "./src/index.d.ts",
-      "import": "./src/index.mjs"
+      "import": "./src/index.mjs",
+      "default": "./src/index.mjs"
     },
     "./perfecthash-core.wasm": "./dist/perfecthash-core.wasm"
   },

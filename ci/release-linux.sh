@@ -210,7 +210,7 @@ if [[ "$skip_tests" != "1" ]]; then
   if [[ ! -f "${PH_ROOT_DIR}/keys/HologramWorld-31016.keys" ]]; then
     ph_die "missing keys/HologramWorld-31016.keys for tests"
   fi
-  ph_run ctest --test-dir "$build_dir" --output-on-failure -C "$config" --timeout 300
+  ph_run ctest --test-dir "$build_dir" --output-on-failure --no-tests=error -C "$config" --timeout 300
 fi
 
 if [[ "$skip_install" != "1" ]]; then

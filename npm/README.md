@@ -6,6 +6,8 @@ WebAssembly core and TypeScript declarations. It has no runtime dependencies.
 
 ```sh
 npm install perfecthash
+# Or test a 1.0 release candidate:
+npm install perfecthash@next
 ```
 
 ```js
@@ -40,8 +42,10 @@ restored.dispose();
 - Choose `algorithm: "compactPilot"` for 64-bit keys that cannot be
   projected losslessly to 32 bits. CompactPilot assigns its own slot order.
 - `loadBundle(bytes, options?)` accepts a `Uint8Array` or `ArrayBuffer`.
-  It verifies any embedded keys against the table. To require embedded keys,
-  pass `{ exact: true }`.
+  It verifies any embedded keys against the table (requiring distinct slots
+  below `size`, or up to `indexMask` for power-of-two CHM layouts; bundle
+  verification detects corruption rather than authenticating untrusted bytes).
+  To require embedded keys, pass `{ exact: true }`.
 
 ## Query and save
 

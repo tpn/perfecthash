@@ -196,7 +196,7 @@ if (-not $SkipTests) {
     if (-not (Test-Path $keys)) {
         throw "missing keys\HologramWorld-31016.keys for tests"
     }
-    Invoke-Run @("ctest", "--test-dir", $BuildDir, "--output-on-failure", "-C", $Configuration, "--timeout", "300")
+    Invoke-Run @("ctest", "--test-dir", $BuildDir, "--output-on-failure", "--no-tests=error", "-C", $Configuration, "--timeout", "300")
 }
 
 if (-not $SkipInstall) {

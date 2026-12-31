@@ -40,6 +40,7 @@ jobs:
     if: github.event_name != 'push' || !github.event.deleted
     name: verify-npm-package
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       npm_version: ${{ steps.resolve.outputs.npm_version }}
@@ -81,7 +82,7 @@ jobs:
           elif [[ -n "$DISPATCH_VERSION" ]]; then
             requested="$DISPATCH_VERSION"
           else
-            requested="$(git describe --tags --exact-match --match 'v[0-9]*' "$GITHUB_SHA" 2>/dev/null || echo v1.0.0rc0)"
+            requested="$(git describe --tags --exact-match --match 'v[0-9]*' "$GITHUB_SHA" 2>/dev/null || git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v1.0.0)"
           fi
           source ci/release-common.sh
           parse_release_version "$requested"
@@ -160,6 +161,7 @@ jobs:
     needs: verify
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     concurrency:
       group: publish-npm-registry
       cancel-in-progress: false
@@ -186,22 +188,41 @@ jobs:
           test "$(git rev-parse --verify "refs/tags/v${version}^{commit}")" = "$GITHUB_SHA"
           verify_release_ancestry "$version" "$GITHUB_SHA"
 
+      - name: Download verified npm tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-perfecthash-${{ needs.verify.outputs.version }}
+          path: ${{ runner.temp }}/verified-npm
+
       - name: Check npm registry state and select dist-tag
         id: check
         env:
           NPM_VERSION: ${{ needs.verify.outputs.npm_version }}
           IS_PRERELEASE: ${{ needs.verify.outputs.is_prerelease }}
+          VERIFIED_TGZ: ${{ runner.temp }}/verified-npm/perfecthash-${{ needs.verify.outputs.npm_version }}.tgz
         run: |
           set -euo pipefail
-          status="$(curl -sS --proto '=https' --tlsv1.2 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/perfecthash/${NPM_VERSION}")"
+          test -f "$VERIFIED_TGZ"
+          meta_file="$(mktemp)"
+          status="$(curl -sS --proto '=https' --tlsv1.2 -o "$meta_file" -w '%{http_code}' "https://registry.npmjs.org/perfecthash/${NPM_VERSION}")"
           if [[ "$status" == 200 ]]; then
-            echo "perfecthash@${NPM_VERSION} is already published on npm; skipping."
+            python3 - "$VERIFIED_TGZ" "$meta_file" <<'PY'
+          import hashlib, json, pathlib, sys
+          expected = hashlib.sha1(pathlib.Path(sys.argv[1]).read_bytes(), usedforsecurity=False).hexdigest()
+          actual = (json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")).get("dist") or {}).get("shasum")
+          if actual != expected:
+              raise SystemExit(f"Registry shasum mismatch for existing version: registry={actual!r} != verified={expected!r}")
+          PY
+            rm -f "$meta_file"
+            echo "perfecthash@${NPM_VERSION} is already published on npm with matching shasum; skipping."
             echo "needs_publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           elif [[ "$status" != 404 ]]; then
+            rm -f "$meta_file"
             echo "error: unexpected HTTP status $status querying registry.npmjs.org for perfecthash@${NPM_VERSION}" >&2
             exit 1
           fi
+          rm -f "$meta_file"
 
           tags_file="$(mktemp)"
           tags_status="$(curl -sS --proto '=https' --tlsv1.2 -o "$tags_file" -w '%{http_code}' "https://registry.npmjs.org/-/package/perfecthash/dist-tags")"
@@ -250,13 +271,6 @@ jobs:
             echo "npm_tag=$npm_tag"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Download verified npm tarball
-        if: steps.check.outputs.needs_publish == 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: npm-perfecthash-${{ needs.verify.outputs.version }}
-          path: ${{ runner.temp }}/verified-npm
-
       - name: Setup Node.js
         if: steps.check.outputs.needs_publish == 'true'
         uses: actions/setup-node@v4
@@ -288,5 +302,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fresh-npm"
           npm version "$NPM_VERSION" --no-git-tag-version --allow-same-version
           npm pack --pack-destination "$RUNNER_TEMP/fresh-npm"
-          cmp -s "$VERIFIED_TGZ" "$RUNNER_TEMP/fresh-npm/perfecthash-${NPM_VERSION}.tgz"
+          test "$(gzip -dc "$VERIFIED_TGZ" | sha256sum | awk '{print $1}')" = \
+               "$(gzip -dc "$RUNNER_TEMP/fresh-npm/perfecthash-${NPM_VERSION}.tgz" | sha256sum | awk '{print $1}')"
           npm publish "$VERIFIED_TGZ" --provenance --access public --tag "$NPM_TAG"
