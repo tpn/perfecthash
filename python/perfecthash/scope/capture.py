@@ -122,26 +122,22 @@ class Phases:
 def _resolve(
     table: symbols.Symbols, index: native.TelemetryIndex, window: Window
 ) -> Counter[int]:
-    # Resolve each distinct PC once, batching only exact misses for range lookup.
+    # A function contains its own entry. One batch covers both entries and
+    # interior samples, including those inside nested symbols.
     pcs = Counter(map(table.normalize, window.addresses))
     pcs.pop(0, None)
-    exact = index.lookup_batch(pcs)
-    missed_keys = [
-        key
-        for key, ordinal in zip(pcs, exact, strict=True)
-        if ordinal == native.INVALID_ORDINAL
-    ]
-    interior = iter(index.resolve_containing_batch(missed_keys) if missed_keys else [])
     counts: Counter[int] = Counter()
-    for key, ordinal in zip(pcs, exact, strict=True):
+    if not pcs:
+        return counts
+    ordinals = index.resolve_containing_batch(pcs)
+    for ordinal, hits in zip(ordinals, pcs.values(), strict=True):
         if ordinal == native.INVALID_ORDINAL:
-            ordinal = next(interior)
-        if ordinal != native.INVALID_ORDINAL:
-            if window.removed:
-                image = table.modules[table.functions[ordinal].module_index]
-                if image.base_va in window.removed:
-                    continue
-            counts[ordinal] += pcs[key]
+            continue
+        if window.removed:
+            image = table.modules[table.functions[ordinal].module_index]
+            if image.base_va in window.removed:
+                continue
+        counts[ordinal] += hits
     return counts
 
 

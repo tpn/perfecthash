@@ -281,6 +281,38 @@ PhIncrement(
     }
 }
 
+#ifdef __linux__
+
+//
+// Perf has already resolved these ordinals against the session index.
+// Hold the rotation lock while selecting and updating the current bank.
+// Live capture passes at most 256 targets per reduction. File replay
+// has exclusive use of the session and can reduce a whole epoch slice.
+//
+
+size_t
+PhTelemetrySessionCountOrdinals(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_reads_(Count) const uint32_t *Ordinals,
+    _In_ size_t Count
+    )
+{
+    uint32_t *Counts;
+    size_t Hits = 0;
+    size_t Lane;
+
+    PH_LOCK(Session);
+    Counts = Session->Counts[Session->Current];
+    for (Lane = 0; Lane < Count; Lane++) {
+        PhIncrement(Session, Counts, Ordinals[Lane]);
+        Hits += Ordinals[Lane] != PH_TELEMETRY_INVALID_ORDINAL;
+    }
+    PH_UNLOCK(Session);
+    return Hits;
+}
+
+#endif
+
 static
 int32_t
 PhDrain(

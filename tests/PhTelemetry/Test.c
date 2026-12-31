@@ -127,6 +127,27 @@ TestSpans(
     CHECK(!PhTelemetryCreateIndex64(Keys, &Symbols, &Index));
     CHECK(!CheckContaining(Index, Pcs, Hits, 10));
     PhTelemetryCloseIndex(Index);
+
+    //
+    // A giant without nesting needs a coarse predecessor but no
+    // enclosing links. Earlier equal ends must prefer the later start.
+    //
+
+    {
+        const uint64_t Starts[] = { 0x1fff0, 0x20010, 0x30000, 0x31000 };
+        const uint32_t Lengths[] = { 48, 16, 1, 0x40001 };
+        const uint64_t Queries[] = {
+            0x20000, 0x20010, 0x20020, 0x30001, 0x40000, 0x71000, 0x71001
+        };
+        const uint32_t Expected[] = { 0, 1, UINT32_MAX, UINT32_MAX, 3, 3,
+                                      UINT32_MAX };
+
+        Symbols.NumberOfFunctions = 4;
+        Symbols.ByteSizes = Lengths;
+        CHECK(!PhTelemetryCreateIndex64(Starts, &Symbols, &Index));
+        CHECK(!CheckContaining(Index, Queries, Expected, 7));
+        PhTelemetryCloseIndex(Index);
+    }
     return 0;
 }
 

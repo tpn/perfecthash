@@ -34,6 +34,7 @@ typedef struct _PH_PAGE4K_RANGE {
     uint32_t First;
     uint32_t Limit;
     uint32_t Carry;
+    uint32_t BinCounts;
 } PH_PAGE4K_RANGE, *PPH_PAGE4K_RANGE;
 typedef const PH_PAGE4K_RANGE *PCPH_PAGE4K_RANGE;
 
@@ -74,6 +75,36 @@ PhTelemetrySessionSetFlags(
     _Inout_ PPH_TELEMETRY_SESSION Session,
     _In_ uint32_t Flags
     );
+
+#ifdef __linux__
+
+#define PH_PERF_PAGES 64
+
+struct perf_event_mmap_page;
+
+typedef struct _PH_PERF_RING {
+    int Fd;
+    struct perf_event_mmap_page *Page;
+} PH_PERF_RING, *PPH_PERF_RING;
+typedef const PH_PERF_RING *PCPH_PERF_RING;
+
+struct _PH_TELEMETRY_CAPTURE {
+    PPH_TELEMETRY_SESSION Session;
+    size_t PageSize;
+    uint64_t SampleType;
+    uint32_t Count;
+    uint8_t Scratch[UINT16_MAX];
+    PH_PERF_RING Rings[];
+};
+
+size_t
+PhTelemetrySessionCountOrdinals(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_reads_(Count) const uint32_t *Ordinals,
+    _In_ size_t Count
+    );
+
+#endif
 
 int32_t
 PhComputeEpoch(

@@ -50,7 +50,8 @@ int
 PhLoadTable(
     _In_z_ const char *Path,
     _In_ PCPH_TABLE_HEADER Expected,
-    _Inout_ PPH_TELEMETRY_INDEX Index
+    _In_ uint32_t Count,
+    _Out_ PPH_ONLINE_JIT_TABLE *Table
     )
 {
     PCPH_TABLE_HEADER Header;
@@ -67,14 +68,14 @@ PhLoadTable(
         !memcmp(Header->Magic, Expected->Magic, 8) &&
         Header->Keys == Expected->Keys &&
         Header->BuildId == Expected->BuildId &&
-        Header->Descriptor.Info.NumberOfKeys == Index->NumberOfFunctions &&
+        Header->Descriptor.Info.NumberOfKeys == Count &&
         Header->Descriptor.Info.KeySizeInBytes == 8) {
         Size -= sizeof(*Header);
         Digest = PhDigest(PH_FNV_OFFSET, Header,
                           offsetof(PH_TABLE_HEADER, Checksum));
         if (Header->Checksum == PhDigest(Digest, Header + 1, Size)) {
             Loaded = !PhOnlineJitImportCompactPilot(
-                &Header->Descriptor, Header + 1, Size, &Index->Table
+                &Header->Descriptor, Header + 1, Size, Table
             );
         }
         Size += sizeof(*Header);
@@ -199,12 +200,12 @@ PhCopySymbols(
     uint32_t Ordinal;
     uint32_t Id;
     uint32_t Previous = 0;
-    uint32_t Outer = PH_TELEMETRY_INVALID_ORDINAL;
+    uint64_t PreviousLast = 0;
+    int Nested = 0;
     uint64_t Entry;
     uint64_t Last;
     uint64_t Span;
     size_t Capacity = 1;
-    PPH_PAGE_RANGE Page = NULL;
     PPH_SCOPE_FUNCTION_RECORD Function;
     PPH_SCOPE_MODULE_RECORD Module;
 
@@ -215,7 +216,6 @@ PhCopySymbols(
     Index->NumberOfModules = Modules;
     Index->Functions = calloc(Count, sizeof(*Index->Functions));
     Index->Modules = calloc(Modules, sizeof(*Index->Modules));
-    Index->Pages = calloc(Count, sizeof(*Index->Pages));
     Index->SlotToOrdinal = calloc(Count, sizeof(uint32_t));
 
     //
@@ -223,13 +223,10 @@ PhCopySymbols(
     //
 
     Index->EntryOffsets = calloc((size_t)Count + 16, sizeof(uint16_t));
-    Index->Enclosing = calloc(Count, sizeof(uint32_t));
-    Index->PrefixEnd = calloc(Count, sizeof(uint64_t));
     Index->Strings = calloc(Capacity, 1);
     Index->StringsSize = 1;
-    if (!Index->Functions || !Index->Modules || !Index->Pages ||
-        !Index->SlotToOrdinal || !Index->Strings || !Index->PrefixEnd ||
-        !Index->EntryOffsets || !Index->Enclosing) {
+    if (!Index->Functions || !Index->Modules || !Index->SlotToOrdinal ||
+        !Index->Strings || !Index->EntryOffsets) {
         return PH_TELEMETRY_NO_MEMORY;
     }
 
@@ -266,20 +263,8 @@ PhCopySymbols(
             return PH_TELEMETRY_NO_MEMORY;
         }
         Last = PhLastByte(Function);
-        Index->PrefixEnd[Ordinal] =
-            Ordinal && Index->PrefixEnd[Ordinal - 1] > Last ?
-            Index->PrefixEnd[Ordinal - 1] : Last;
-        //
-        // Keep a stack of strictly decreasing ends. Once this function
-        // expires, only an earlier function with a later end can match.
-        // Link directly to it, skipping any intervening shorter symbols.
-        //
-        while (Outer != PH_TELEMETRY_INVALID_ORDINAL &&
-               PhLastByte(&Index->Functions[Outer]) <= Last) {
-            Outer = Index->Enclosing[Outer];
-        }
-        Index->Enclosing[Ordinal] = Outer;
-        Outer = Ordinal;
+        Nested |= Last < PreviousLast;
+        PreviousLast = Last;
         Module = &Index->Modules[Id];
         if (!Module->FunctionCount++) {
             Module->FirstFuncOrdinal = Ordinal;
@@ -289,12 +274,41 @@ PhCopySymbols(
         if (Span >= Module->ByteSize) {
             Module->ByteSize = Span + (Span != UINT64_MAX);
         }
-        if (!Page || Page->Page != Entry >> 16) {
-            Page = &Index->Pages[Index->NumberOfPages++];
-            Page->Page = Entry >> 16;
-            Page->First = Ordinal;
+    }
+
+    //
+    // With nondecreasing ends the latest start also has the largest
+    // end. Only a decrease can expose an earlier enclosing symbol.
+    //
+
+    if (Nested) {
+        uint32_t Outer = PH_TELEMETRY_INVALID_ORDINAL;
+        uint64_t Maximum = 0;
+
+        Index->Enclosing = calloc(Count, sizeof(*Index->Enclosing));
+        Index->PrefixEnd = calloc(Count, sizeof(*Index->PrefixEnd));
+        if (!Index->Enclosing || !Index->PrefixEnd) {
+            return PH_TELEMETRY_NO_MEMORY;
         }
-        Page->Limit = Ordinal + 1;
+        for (Ordinal = 0; Ordinal < Count; Ordinal++) {
+            Last = PhLastByte(&Index->Functions[Ordinal]);
+            if (Last > Maximum) {
+                Maximum = Last;
+            }
+            Index->PrefixEnd[Ordinal] = Maximum;
+
+            //
+            // Pop shorter symbols to link directly to the nearest
+            // earlier function with a strictly later end.
+            //
+
+            while (Outer != PH_TELEMETRY_INVALID_ORDINAL &&
+                   PhLastByte(&Index->Functions[Outer]) <= Last) {
+                Outer = Index->Enclosing[Outer];
+            }
+            Index->Enclosing[Ordinal] = Outer;
+            Outer = Ordinal;
+        }
     }
     return PH_TELEMETRY_SUCCESS;
 }
@@ -354,11 +368,35 @@ PhCreateTable(
     _In_ const void *Keys,
     _In_ uint32_t Count,
     _Out_writes_(Count) uint32_t *Map,
-    _Out_ PPH_ONLINE_JIT_TABLE *Table
+    _Out_ PPH_ONLINE_JIT_TABLE *Table,
+    _In_opt_ const char *Path,
+    _In_ uint64_t BuildId,
+    _Out_opt_ uint32_t *CacheHit
     )
 {
+    PH_TABLE_HEADER Header = {0};
     int32_t Status;
 
+    //
+    // Only wide indexes have a cache path. Validate every slot even
+    // after the key digest and the serialized payload have matched.
+    //
+
+    if (Path) {
+        memcpy(Header.Magic, "PHTABLE1", 8);
+        Header.BuildId = BuildId;
+        Header.Keys = PhDigest(PH_FNV_OFFSET, Keys, (size_t)Count * 8);
+        if (PhLoadTable(Path, &Header, Count, Table)) {
+            if (!PhMapOrdinals(*Table, Narrow, Keys, Count, Map)) {
+                if (CacheHit) {
+                    *CacheHit = 1;
+                }
+                return PH_TELEMETRY_SUCCESS;
+            }
+            PhOnlineJitReleaseTable(*Table);
+            *Table = NULL;
+        }
+    }
     if (Narrow) {
         Status = PhOnlineJitCreateTable32Ex(
             Context, PhOnlineJitHashMultiplyShiftR, Keys, Count,
@@ -374,6 +412,9 @@ PhCreateTable(
         PhOnlineJitReleaseTable(*Table);
         *Table = NULL;
         return PH_TELEMETRY_BUILD_FAILED;
+    }
+    if (Path) {
+        (void)PhSaveTable(Path, &Header, *Table);
     }
     return PH_TELEMETRY_SUCCESS;
 }
@@ -441,11 +482,44 @@ PhCollectPages(
     return Count;
 }
 
+//
+// Use the last word of the 24-byte page record to narrow dense slices.
+// Eight 512-byte bins can each hold up to 15 starts in a four-bit count.
+// A zero word leaves the original slice intact, including on overflow.
+//
+
+static
+uint32_t
+PhPageBinCounts(
+    _In_ PCPH_TELEMETRY_INDEX Index,
+    _In_ PCPH_PAGE4K_RANGE Range
+    )
+{
+    uint32_t Count = Range->Limit - Range->First;
+    uint32_t Bins = 0;
+    uint32_t Ordinal;
+    uint32_t Shift;
+
+    if (Count <= 16 || Count > 8 * 15) {
+        return 0;
+    }
+    for (Ordinal = Range->First; Ordinal < Range->Limit; Ordinal++) {
+        Shift = 4 * (Index->EntryOffsets[Ordinal] >> 9);
+        if (((Bins >> Shift) & 15) == 15) {
+            return 0;
+        }
+        Bins += 1u << Shift;
+    }
+    return Bins;
+}
+
 static
 int32_t
 PhBuildPageDirectory(
     _In_ PPH_ONLINE_JIT_CONTEXT Context,
-    _Inout_ PPH_TELEMETRY_INDEX Index
+    _Inout_ PPH_TELEMETRY_INDEX Index,
+    _In_opt_ const char *Path,
+    _In_ uint64_t BuildId
     )
 {
     uint64_t Pages = PhCollectPages(Index);
@@ -453,6 +527,8 @@ PhBuildPageDirectory(
     uint32_t Id;
     uint32_t Ordinal = 0;
     PPH_PAGE4K_RANGE Range;
+    PPH_PAGE_RANGE Page = NULL;
+    uint64_t Maximum = 0;
     uint32_t *Map;
     void *Keys;
 
@@ -465,17 +541,47 @@ PhBuildPageDirectory(
         return PH_TELEMETRY_NO_MEMORY;
     }
     PhCollectPages(Index);
+
+    //
+    // Only a large span can reach an unlisted page. Each 64 KiB
+    // fallback range has at least one 4 KiB page and one entry.
+    //
+
+    if (Index->HasLargeSpans) {
+        uint32_t Capacity = Index->NumberOfFunctions;
+
+        if (Count < Capacity) {
+            Capacity = Count;
+        }
+        Index->Pages = calloc(Capacity, sizeof(*Index->Pages));
+        if (!Index->Pages) {
+            return PH_TELEMETRY_NO_MEMORY;
+        }
+    }
     for (Id = 0; Id < Count; Id++) {
         Range = &Index->Pages4K[Id];
         Range->First = Ordinal;
-        Range->Carry = Ordinal &&
-            Index->PrefixEnd[Ordinal - 1] >= (Range->Page << 12) ?
-            Ordinal - 1 : PH_TELEMETRY_INVALID_ORDINAL;
+        Range->Carry = Ordinal && Maximum >= (Range->Page << 12) ?
+                       Ordinal - 1 : PH_TELEMETRY_INVALID_ORDINAL;
         while (Ordinal < Index->NumberOfFunctions &&
                Index->Functions[Ordinal].EntryVa >> 12 == Range->Page) {
             Ordinal++;
         }
         Range->Limit = Ordinal;
+        Range->BinCounts = PhPageBinCounts(Index, Range);
+        if (Range->First == Ordinal) {
+            continue;
+        }
+        Maximum = Index->PrefixEnd ? Index->PrefixEnd[Ordinal - 1] :
+                  PhLastByte(&Index->Functions[Ordinal - 1]);
+        if (Index->Pages) {
+            if (!Page || Page->Page != Range->Page >> 4) {
+                Page = &Index->Pages[Index->NumberOfPages++];
+                Page->Page = Range->Page >> 4;
+                Page->First = Range->First;
+            }
+            Page->Limit = Ordinal;
+        }
     }
     if (Count < 2) {
         return PH_TELEMETRY_SUCCESS;
@@ -501,7 +607,7 @@ PhBuildPageDirectory(
         }
     }
     if (PhCreateTable(Context, Index->Narrow, Keys, Count, Map,
-                      &Index->PageTable)) {
+                      &Index->PageTable, Path, BuildId, NULL)) {
         free(Map);
     } else {
         Index->PageSlotToIndex = Map;
@@ -517,14 +623,15 @@ PhBuildIndex(
     _In_ const void *Keys,
     _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _In_ int Narrow,
-    _In_opt_ const char *Path,
+    _In_opt_ const char *CacheDir,
     _In_ uint64_t BuildId,
     _Out_opt_ uint32_t *CacheHit,
     _Out_ PPH_TELEMETRY_INDEX *Output
     )
 {
     PPH_ONLINE_JIT_CONTEXT Context = NULL;
-    PH_TABLE_HEADER Header = {0};
+    char *Path = NULL;
+    size_t Size = 0;
     PPH_TELEMETRY_INDEX Index;
     uint32_t Count;
     int32_t Status;
@@ -550,23 +657,17 @@ PhBuildIndex(
     if (PhOnlineJitOpen(&Context)) {
         goto End;
     }
-    if (Path) {
-        memcpy(Header.Magic, "PHTABLE1", 8);
-        Header.BuildId = BuildId;
-        Header.Keys = PhDigest(PH_FNV_OFFSET, Keys, (size_t)Count * 8);
-        if (PhLoadTable(Path, &Header, Index)) {
-            if (!PhMapOrdinals(Index->Table, Narrow, Keys, Count,
-                               Index->SlotToOrdinal)) {
-                *CacheHit = 1;
-                Status = PH_TELEMETRY_SUCCESS;
-                goto Compile;
-            }
-            PhOnlineJitReleaseTable(Index->Table);
-            Index->Table = NULL;
+    if (CacheDir) {
+        Size = strlen(CacheDir) + 32;
+        Path = malloc(Size);
+        if (!Path) {
+            Status = PH_TELEMETRY_NO_MEMORY;
+            goto End;
         }
+        snprintf(Path, Size, "%s/%016" PRIx64 ".phtbl", CacheDir, BuildId);
     }
-    Status = PhCreateTable(Context, Narrow, Keys, Count,
-                           Index->SlotToOrdinal, &Index->Table);
+    Status = PhCreateTable(Context, Narrow, Keys, Count, Index->SlotToOrdinal,
+                           &Index->Table, Path, BuildId, CacheHit);
     if (Status) {
         //
         // The page directory can also verify exact entries if a small
@@ -576,30 +677,26 @@ PhBuildIndex(
         if (Count != 1 && !Narrow) {
             goto End;
         }
-        goto Directory;
+    } else {
+        PhCompileTable(Context, Index->Table);
     }
+
+    //
+    // Cache only the pilot for the occupied page keys. Reconstruct
+    // these keys and every range from current byte sizes on each open.
+    //
+
     if (Path) {
-        //
-        // Cache publication is optional once the in-memory table is valid.
-        //
-
-        (void)PhSaveTable(Path, &Header, Index->Table);
+        snprintf(Path, Size, "%s/%016" PRIx64 ".ph4k", CacheDir, BuildId);
     }
-Compile:
-    PhCompileTable(Context, Index->Table);
-Directory:
-
-    //
-    // The cache identifies entry addresses. Sizes can change on a cache hit.
-    //
-
-    Status = PhBuildPageDirectory(Context, Index);
+    Status = PhBuildPageDirectory(Context, Index, Path, BuildId);
     if (Status) {
         goto End;
     }
     *Output = Index;
     Index = NULL;
 End:
+    free(Path);
     PhOnlineJitClose(Context);
     PhTelemetryCloseIndex(Index);
     return Status;
@@ -636,24 +733,14 @@ PhTelemetryOpenOrCreateCachedIndex64(
     )
 {
     uint64_t Digest;
-    size_t Size;
-    char *Path;
-    int32_t Status;
 
     if (!CacheHit || !CacheDir || !*CacheDir || !BuildId || !*BuildId) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
     *CacheHit = 0;
     Digest = PhDigest(PH_FNV_OFFSET, BuildId, strlen(BuildId));
-    Size = strlen(CacheDir) + 32;
-    Path = malloc(Size);
-    if (!Path) {
-        return PH_TELEMETRY_NO_MEMORY;
-    }
-    snprintf(Path, Size, "%s/%016" PRIx64 ".phtbl", CacheDir, Digest);
-    Status = PhBuildIndex(EntryVas, Symbols, 0, Path, Digest, CacheHit, Index);
-    free(Path);
-    return Status;
+    return PhBuildIndex(EntryVas, Symbols, 0, CacheDir, Digest, CacheHit,
+                        Index);
 }
 
 int32_t
@@ -763,11 +850,13 @@ PhCheckExtent(
     // Check the actual extent before accepting a candidate, including
     // on pages with no entries of their own.
     //
-    while (Ordinal != PH_TELEMETRY_INVALID_ORDINAL &&
-           Index->PrefixEnd[Ordinal] >= Pc) {
+    while (Ordinal != PH_TELEMETRY_INVALID_ORDINAL) {
         Function = &Index->Functions[Ordinal];
         if (Pc - Function->EntryVa < Function->ByteSize) {
             return Ordinal;
+        }
+        if (!Index->PrefixEnd || Index->PrefixEnd[Ordinal] < Pc) {
+            break;
         }
         Ordinal = Index->Enclosing[Ordinal];
     }
@@ -828,6 +917,21 @@ PhResolveSlice(
     uint16_t Count;
     uint16_t Lane;
     uint16_t Rank = 0;
+    uint32_t Prefix;
+    uint32_t Pairs;
+
+    if (Range->BinCounts) {
+        //
+        // Move the selected count to the top nibble. Sum adjacent
+        // nibble pairs, then sum those bytes in the high byte. The
+        // largest possible sum is 120, so no byte carries.
+        //
+
+        Prefix = Range->BinCounts << (28 - 4 * (Offset >> 9));
+        Pairs = (Prefix & 0x0f0f0f0fu) + ((Prefix >> 4) & 0x0f0f0f0fu);
+        High = Low + ((Pairs * 0x01010101u) >> 24);
+        Low = High - (Prefix >> 28);
+    }
 
     //
     // At most eight splits for 4096 distinct starts. Compare the final

@@ -45,23 +45,7 @@ Abstract:
 #define PH_PERF_RECORD_COMPRESSED2 83u
 
 #define PH_PERF_BATCH 256
-#define PH_PERF_PAGES 64
 #define PH_PERF_MAX_WORKERS 64
-
-typedef struct _PH_PERF_RING {
-    int Fd;
-    struct perf_event_mmap_page *Page;
-} PH_PERF_RING, *PPH_PERF_RING;
-typedef const PH_PERF_RING *PCPH_PERF_RING;
-
-struct _PH_TELEMETRY_CAPTURE {
-    PPH_TELEMETRY_SESSION Session;
-    size_t PageSize;
-    uint64_t SampleType;
-    uint32_t Count;
-    uint8_t Scratch[UINT16_MAX];
-    PH_PERF_RING Rings[];
-};
 
 typedef struct _PH_PERF_MAP {
     const uint8_t *Record;
@@ -106,6 +90,7 @@ typedef struct _PH_PERF_WORKER {
     size_t Capacity;
     size_t Count;
     size_t Used;
+    size_t SourceCount;
     uint64_t Targets[PH_PERF_BATCH];
     uint64_t Sources[PH_PERF_BATCH];
     uint8_t Flags[PH_PERF_BATCH];
@@ -294,60 +279,49 @@ PhFlushBatch(
 {
     PCPH_TELEMETRY_INDEX Index = Worker->Input->Index;
     PH_TELEMETRY_EDGE Edge;
-    uint32_t Ordinals[PH_PERF_BATCH];
-    uint64_t Pcs[2 * PH_PERF_BATCH];
-    uint32_t Resolved[2 * PH_PERF_BATCH];
-    size_t Pending = 0;
+    uint32_t Targets[PH_PERF_BATCH];
+    uint32_t Sources[PH_PERF_BATCH];
     size_t Lane = 0;
     uint32_t *New;
     uint32_t Dst;
     uint32_t Src;
-    size_t Count = 0;
     size_t Slot;
     int32_t Result;
 
     if (!Worker->Used) {
         return PH_TELEMETRY_SUCCESS;
     }
-    Result = PhTelemetryLookupBatch64(Index, Worker->Targets, Worker->Used,
-                                      Ordinals);
+    Result = PhTelemetryResolveContainingBatch64(Index, Worker->Targets,
+                                                  Worker->Used, Targets);
     if (Result) {
         return Result;
     }
-
-    //
-    // Only file ingestion sets Flags for mapped branch sources. Pack
-    // these and missed targets in sample order. Consume both results
-    // even when the destination falls in padding.
-    //
-
-    for (Slot = 0; Slot < Worker->Used; Slot++) {
-        if (Ordinals[Slot] == PH_TELEMETRY_INVALID_ORDINAL) {
-            Pcs[Pending++] = Worker->Targets[Slot];
-        }
-        if (Worker->Flags[Slot]) {
-            Pcs[Pending++] = Worker->Sources[Slot];
-        }
+    if (Worker->Session) {
+        Worker->EventCount += PhTelemetrySessionCountOrdinals(
+            Worker->Session, Targets, Worker->Used
+        );
+        Worker->Used = 0;
+        return PH_TELEMETRY_SUCCESS;
     }
-    if (Pending) {
-        Result = PhTelemetryResolveContainingBatch64(Index, Pcs, Pending,
-                                                      Resolved);
+
+    //
+    // A file worker packs only mapped branch sources. Consume each
+    // source even if its destination later turns out to be padding.
+    //
+
+    if (Worker->SourceCount) {
+        Result = PhTelemetryResolveContainingBatch64(
+            Index, Worker->Sources, Worker->SourceCount, Sources
+        );
         if (Result) {
             return Result;
         }
     }
     for (Slot = 0; Slot < Worker->Used; Slot++) {
-        Dst = Ordinals[Slot];
-        if (Dst == PH_TELEMETRY_INVALID_ORDINAL) {
-            Dst = Resolved[Lane++];
-        }
-        Src = Worker->Flags[Slot] ? Resolved[Lane++] :
+        Dst = Targets[Slot];
+        Src = Worker->Flags[Slot] ? Sources[Lane++] :
                                     PH_TELEMETRY_INVALID_ORDINAL;
         if (Dst == PH_TELEMETRY_INVALID_ORDINAL) {
-            continue;
-        }
-        if (Worker->Session) {
-            Worker->Targets[Count++] = Index->Functions[Dst].EntryVa;
             continue;
         }
         if (Worker->EventCount == Worker->Spaces) {
@@ -373,7 +347,7 @@ PhFlushBatch(
             }
         }
         Edge.SrcFuncOrdinal = Src;
-        Edge.SrcOffset = (uint32_t)(Worker->Sources[Slot] -
+        Edge.SrcOffset = (uint32_t)(Worker->Sources[Lane - 1] -
                                     Index->Functions[Src].EntryVa);
         Edge.DstFuncOrdinal = Dst;
         Edge.DstOffset = (uint32_t)(Worker->Targets[Slot] -
@@ -383,12 +357,8 @@ PhFlushBatch(
         PhFoldEdge(Worker, &Edge);
     }
     Worker->Used = 0;
-    if (Count) {
-        Result = PhTelemetrySessionPushBatch64(Worker->Session,
-                                               Worker->Targets, Count);
-        Worker->EventCount += Count;
-    }
-    return Result;
+    Worker->SourceCount = 0;
+    return PH_TELEMETRY_SUCCESS;
 }
 
 static
@@ -532,7 +502,7 @@ PhDecodeSample(
         if (Branch && !Worker->Session) {
             From = PhPerfWord(Record + Offset);
             if (PhMapAddress(Input, Sample, Pid, &From)) {
-                Worker->Sources[Slot] = From;
+                Worker->Sources[Worker->SourceCount++] = From;
                 Worker->Flags[Slot] = 2 | (Record[Offset + 16] & 1);
             }
         }
@@ -577,38 +547,41 @@ PhReplay(
 {
     PCPH_PERF_WORKER Worker;
     PCPH_PERF_SAMPLE Sample;
-    PCPH_TELEMETRY_INDEX Index = Workers->Input->Index;
     uint64_t Period = PhTelemetrySessionPeriod(Session);
-    uint64_t Vas[PH_PERF_BATCH];
     uint64_t Base = Workers->Begin->Time;
     uint64_t Start = 0;
     uint64_t Time;
     int Active = 0;
-    size_t Used = 0;
     uint32_t Thread;
-    uint32_t Hit;
-    size_t Offset;
-    uint32_t Ordinal;
+    size_t First;
+    size_t Limit;
     int32_t Result;
 
     if (!(Workers->Input->SampleType & PERF_SAMPLE_TIME)) {
         Period = 0;
     }
+    //
+    // The file reader owns the session exclusively. Reduce contiguous
+    // runs of resolved ordinals at each worker and epoch boundary.
+    // Untimed files can skip the timestamp scan entirely.
+    //
     for (Thread = 0; Thread < Count; Thread++) {
         Worker = Workers + Thread;
-        Offset = 0;
-        for (Sample = Worker->Begin; Sample < Worker->End; Sample++) {
+        if (!Worker->EventCount) {
+            continue;
+        }
+        First = Limit = 0;
+        for (Sample = Worker->Begin; Period && Sample < Worker->End; Sample++) {
             if (!Sample->Hits) {
                 continue;
             }
             Time = Sample->Time - Base;
-            if (Period && Time - Start >= Period) {
-                if (Used) {
-                    Result = PhTelemetrySessionPushBatch64(Session, Vas, Used);
-                    if (Result) {
-                        return Result;
-                    }
-                    Used = 0;
+            if (Time - Start >= Period) {
+                if (Limit != First) {
+                    PhTelemetrySessionCountOrdinals(
+                        Session, Worker->Ordinals + First, Limit - First
+                    );
+                    First = Limit;
                 }
                 if (Active) {
                     Result = PhTelemetrySessionRotateEpoch(Session, Start,
@@ -620,26 +593,13 @@ PhReplay(
                 Start = Time - (Time % Period);
             }
             Active = 1;
-            for (Hit = 0; Hit < Sample->Hits; Hit++) {
-                Ordinal = Worker->Ordinals[Offset++];
-                Vas[Used++] = Index->Functions[Ordinal].EntryVa;
-                if (Used == PH_PERF_BATCH) {
-                    Result = PhTelemetrySessionPushBatch64(Session, Vas, Used);
-                    if (Result) {
-                        return Result;
-                    }
-                    Used = 0;
-                }
-            }
+            Limit += Sample->Hits;
         }
+        PhTelemetrySessionCountOrdinals(
+            Session, Worker->Ordinals + First, Worker->EventCount - First
+        );
     }
-    if (Used) {
-        Result = PhTelemetrySessionPushBatch64(Session, Vas, Used);
-        if (Result) {
-            return Result;
-        }
-    }
-    if (Period && Active) {
+    if (Active) {
         return PhTelemetrySessionRotateEpoch(Session, Start, Period, 0);
     }
     return PH_TELEMETRY_SUCCESS;
