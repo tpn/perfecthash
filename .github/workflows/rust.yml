@@ -63,7 +63,7 @@ jobs:
         # Standard PR builds skip hosted macOS runners (Darwin is verified pre-PR
         # on local macOS hardware); main pushes and manual dispatch run both Macs.
         # GitHub retired macos-14; keep its deployment target on both Macs.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest"]' || '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "macos-15-intel", "windows-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "windows-latest", "windows-11-arm"]' || '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15", "macos-15-intel", "windows-latest", "windows-11-arm"]') }}
     defaults:
       run:
         working-directory: rust
@@ -80,17 +80,30 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         if: runner.os == 'Windows'
         with:
-          arch: x64
+          arch: ${{ matrix.os == 'windows-11-arm' && 'arm64' || 'x64' }}
       - name: Set up Rust
         run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - name: Require native Windows ARM64 tools
+        if: matrix.os == 'windows-11-arm'
+        run: |
+          rustc +stable -vV | Tee-Object -Variable compiler
+          if ($env:RUNNER_ARCH -ne 'ARM64' -or
+              $env:VSCMD_ARG_HOST_ARCH -ne 'arm64' -or
+              $env:VSCMD_ARG_TGT_ARCH -ne 'arm64' -or
+              $compiler -notcontains 'host: aarch64-pc-windows-msvc') {
+            throw "Expected native ARM64 Windows, MSVC and Rust"
+          }
       - name: Check Rust formatting
         run: cargo +stable fmt --check
+      # The cmake crate selects an x64 host compiler for the VS generator.
       - name: Test the default Visual Studio generator
-        if: runner.os == 'Windows'
+        if: matrix.os == 'windows-latest'
         run: |
           $env:CARGO_TARGET_DIR = Join-Path $env:RUNNER_TEMP 'vs'
           cargo +stable test --workspace
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Use Ninja and a short target path on Windows
+        if: runner.os == 'Windows'
+        run: |
           "CMAKE_GENERATOR=Ninja" >> $env:GITHUB_ENV
           "CARGO_TARGET_DIR=$env:RUNNER_TEMP\ph out" >> $env:GITHUB_ENV
       - name: Check minimum Rust version
@@ -550,20 +563,23 @@ jobs:
               clang -arch "$other" -dynamiclib -x c - -o "$lib/libPerfectHashOnlineCore.dylib"
           fi
           CXXSTDLIB= cargo +stable test --workspace
-      - name: Test the Windows static SDK layout
+      - name: Locate the bundled Windows build
         if: runner.os == 'Windows'
         run: |
-          $sdk = Join-Path $env:RUNNER_TEMP 'ph-sdk'
-          $lib = Join-Path $sdk 'lib/static/Release'
-          New-Item -ItemType Directory -Path $lib -Force
-          Copy-Item ../include $sdk -Recurse
           $build = cargo +stable build -p perfecthash-sys --offline --message-format=json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $output = $build | ConvertFrom-Json | Where-Object {
             $_.reason -eq 'build-script-executed' -and $_.package_id -match 'perfecthash-sys'
           }
-          $core = Get-Item (Join-Path $output.out_dir 'lib/PerfectHashRustBundledCore.lib')
           "PH_BUNDLED_OUT=$($output.out_dir)" >> $env:GITHUB_ENV
+      - name: Test the Windows x64 static SDK layout
+        if: matrix.os == 'windows-latest'
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP 'ph-sdk'
+          $lib = Join-Path $sdk 'lib/static/Release'
+          New-Item -ItemType Directory -Path $lib -Force
+          Copy-Item ../include $sdk -Recurse
+          $core = Get-Item (Join-Path $env:PH_BUNDLED_OUT 'lib/PerfectHashRustBundledCore.lib')
           Copy-Item $core.FullName "$lib/PerfectHashOnlineCore.lib"
           Copy-Item (Join-Path $core.DirectoryName 'PerfectHashRustBundledAsm.lib') "$sdk/lib/PerfectHashAsm.lib"
           $members = dumpbin /nologo /linkermember:1 "$sdk/lib/PerfectHashAsm.lib"
@@ -658,12 +674,22 @@ jobs:
           if (!$LASTEXITCODE -or $log -notmatch 'requires a static PerfectHashOnlineCore') {
             throw "Expected a static SDK diagnostic. $log"
           }
-          # The static assembly companion still overrides the CRT memset.
+          exit 0
+      - name: Test external Windows static SDK linking
+        if: runner.os == 'Windows'
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP 'shared'
           cmake --build "$sdk/build" --target PerfectHashOnlineCoreStatic --parallel 4
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Remove-Item Env:PERFECTHASH_PREFIX
           $env:PERFECTHASH_INCLUDE_DIR = "$sdk/include"
           $env:PERFECTHASH_LIB_DIR = "$sdk/build/lib/static"
+          if ($env:RUNNER_ARCH -eq 'ARM64') {
+            # ARM64 links the standalone Core without a MASM companion.
+            $env:PERFECTHASH_STATIC = '1'
+            cargo +stable test --workspace
+            exit $LASTEXITCODE
+          }
+          # The x64 static assembly companion still overrides the CRT memset.
           foreach ($mode in '1', '') {
             $env:PERFECTHASH_STATIC = $mode
             if (!$mode) { Remove-Item Env:PERFECTHASH_STATIC -ErrorAction SilentlyContinue }
