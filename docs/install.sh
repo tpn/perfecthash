@@ -98,8 +98,10 @@ main() {
         mkdir -p "$prefix"
         stage=$(mktemp -d "$prefix/.install.XXXXXXXX")
         trap 'rm -rf -- "$stage"' EXIT
-        fetch -L -o "$stage/archive.tar.gz" "$url"
-        fetch -L -o "$stage/checksum" "$url.sha256"
+        fetch -L -o "$stage/archive.tar.gz" "$url" ||
+            fail "Download failed for $url (check ${base%/} for published v$version assets)."
+        fetch -L -o "$stage/checksum" "$url.sha256" ||
+            fail "Checksum download failed for $url.sha256 (check ${base%/})."
         # Older sidecars include the build machine's absolute archive path.
         expected=$(awk 'NR == 1 { sub(/\r$/, ""); print tolower($1) }' "$stage/checksum")
         if command -v sha256sum >/dev/null; then
@@ -130,7 +132,9 @@ main() {
     if [[ $os == macos && $version == 0.74.0 ]]; then
         echo "If 0.74.0 cannot find libc++.1.dylib, try DYLD_FALLBACK_LIBRARY_PATH=/usr/lib PerfectHashCreate"
     fi
-    echo "Add $bin to PATH. For the Python ph CLI and Scope Studio, run uv tool install tpn-perfecthash"
+    local py_pkg="tpn-perfecthash"
+    [[ $version == *rc* ]] && py_pkg="tpn-perfecthash==$version"
+    echo "Add $bin to PATH. For the Python ph CLI and Scope Studio, run uv tool install '$py_pkg'"
 }
 
 main "$@"
