@@ -2,20 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 (() => {
   const root = document.documentElement;
-  const preference = matchMedia("(prefers-reduced-motion: reduce)");
   const key = "ph-calm-mode";
   let saved;
   try { saved = localStorage.getItem(key); } catch { /* Storage is optional. */ }
+  function updateCalmTooltip(on, btn = document.querySelector(".ph-calm-toggle")) {
+    if (!btn) return;
+    btn.setAttribute("aria-pressed", String(on));
+    btn.title = on
+      ? "Visual effects: off (Calm mode) — click to enable animated aurora background"
+      : "Visual effects: on (animated aurora background) — click to disable (Calm mode)";
+  }
   function setCalm(on) {
     root.classList.toggle("ph-calm", on);
     root.dataset.phCalm = String(on);
-    document.querySelector(".ph-calm-toggle")?.setAttribute("aria-pressed", String(on));
+    updateCalmTooltip(on);
     document.querySelector(".ph-optics")?.removeAttribute("style");
   }
-  setCalm(saved == null ? preference.matches : saved === "true");
-  preference.addEventListener("change", () => {
-    if (saved == null) setCalm(preference.matches);
-  });
+  // Default to Calm mode (animated aurora background off) unless explicitly enabled.
+  setCalm(saved !== "false");
 
   const latoKey = "ph-prose-lato";
   let savedLato, legacySerif;
@@ -47,9 +51,7 @@
     const calm = document.createElement("button");
     calm.className = "ph-calm-toggle";
     calm.type = "button";
-    calm.title = "Toggle visual effects (Calm / Reduced Motion Mode)";
     calm.setAttribute("aria-label", "Calm mode");
-    calm.setAttribute("aria-pressed", root.dataset.phCalm);
     calm.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M2 8C6 8 6 4 10 4s4 4 8 4q2 0 4-2M2 14c4 0 4-4 8-4s4 4 8 4q2 0 4-2M2 20c4 0 4-4 8-4s4 4 8 4q2 0 4-2"/>
@@ -71,6 +73,7 @@
     });
     if (theme) {
       theme.before(serifBtn, calm);
+      updateCalmTooltip(root.classList.contains("ph-calm"), calm);
       updateProseTooltip(root.classList.contains("ph-lato"));
     }
 
