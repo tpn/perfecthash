@@ -329,3 +329,148 @@ test("filters combine text, select and pill state, then unveil permalink targets
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(url.search, "?keep=1");
 });
+
+test("wavy aurora background is disabled by default and toggles cleanly via calm button", () => {
+  function runWithStorage(initialStorage = {}) {
+    const store = new Map(Object.entries(initialStorage));
+    const localStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => { store.set(k, String(v)); },
+    };
+    const observers = [];
+    class MutationObserver {
+      constructor(cb) { this.cb = cb; }
+      observe() { observers.push(this.cb); }
+    }
+    const rootClasses = new Set();
+    const dataset = {};
+    let calmAttr = undefined;
+    Object.defineProperty(dataset, "phCalm", {
+      enumerable: true,
+      get: () => calmAttr,
+      set: (v) => {
+        calmAttr = v;
+        for (const cb of observers) cb();
+      },
+    });
+    const documentElement = {
+      dataset,
+      classList: {
+        contains: (name) => rootClasses.has(name),
+        toggle: (name, on) => (on ? rootClasses.add(name) : rootClasses.delete(name)),
+      },
+    };
+    let createdCanvases = 0;
+    const bodyChildren = [];
+    const makeDomNode = (tag) => {
+      const node = element();
+      const children = [];
+      let parent = null;
+      Object.assign(node, {
+        tagName: tag.toUpperCase(),
+        className: "",
+        type: "",
+        innerHTML: "",
+        title: "",
+        append(...items) {
+          for (const item of items) children.push(item);
+        },
+        replaceChildren() { children.length = 0; },
+        remove() {
+          if (parent === body) {
+            const idx = bodyChildren.indexOf(this);
+            if (idx >= 0) bodyChildren.splice(idx, 1);
+            parent = null;
+          }
+        },
+        _setParent(p) { parent = p; },
+        getContext() {
+          return {
+            createLinearGradient: () => ({ addColorStop() {} }),
+            fillRect() {},
+            setTransform() {},
+            drawImage() {},
+            globalAlpha: 1,
+            fillStyle: null,
+          };
+        },
+      });
+      Object.defineProperties(node, {
+        childElementCount: { get: () => children.length },
+        isConnected: { get: () => parent === body },
+      });
+      return node;
+    };
+    const body = {
+      prepend(node) {
+        if (!bodyChildren.includes(node)) bodyChildren.unshift(node);
+        node._setParent(body);
+      },
+    };
+    const themeToggle = {
+      inserted: [],
+      before(...nodes) { this.inserted.push(...nodes); },
+    };
+    const document = element();
+    document.documentElement = documentElement;
+    document.body = body;
+    document.createElement = (tag) => {
+      if (tag === "canvas") createdCanvases += 1;
+      return makeDomNode(tag);
+    };
+    document.querySelector = (sel) => {
+      if (sel === ".quarto-color-scheme-toggle") return themeToggle;
+      if (sel === ".ph-calm-toggle") return themeToggle.inserted.find((n) => n.className === "ph-calm-toggle") || null;
+      if (sel === ".ph-serif-toggle") return themeToggle.inserted.find((n) => n.className === "ph-serif-toggle") || null;
+      return null;
+    };
+    document.querySelectorAll = () => [];
+    const context = vm.createContext({
+      document,
+      localStorage,
+      MutationObserver,
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+    });
+    for (const script of ["bitplane", "aurora"]) {
+      const file = new URL("../../docs/guide/assets/" + script + ".js", import.meta.url);
+      vm.runInContext(readFileSync(file, "utf8"), context, { filename: file.pathname });
+    }
+    document.emit("DOMContentLoaded");
+    const calmBtn = document.querySelector(".ph-calm-toggle");
+    return { documentElement, bodyChildren, calmBtn, store, getCreatedCanvases: () => createdCanvases };
+  }
+
+  // First visit: Calm mode on, zero aurora canvases or DOM backdrop nodes created.
+  const fresh = runWithStorage();
+  assert.equal(fresh.documentElement.classList.contains("ph-calm"), true);
+  assert.equal(fresh.documentElement.dataset.phCalm, "true");
+  assert.equal(fresh.calmBtn.getAttribute("aria-label"), "Calm mode");
+  assert.equal(fresh.calmBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(fresh.bodyChildren.length, 0);
+  assert.equal(fresh.getCreatedCanvases(), 0);
+
+  // Clicking the button opts into the aurora background (3 curtain canvases + 3 ray brushes).
+  fresh.calmBtn.emit("click");
+  assert.equal(fresh.documentElement.classList.contains("ph-calm"), false);
+  assert.equal(fresh.documentElement.dataset.phCalm, "false");
+  assert.equal(fresh.calmBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(fresh.store.get("ph-calm-mode"), "false");
+  assert.equal(fresh.bodyChildren.length, 1);
+  assert.equal(fresh.bodyChildren[0].childElementCount, 3);
+  assert.equal(fresh.getCreatedCanvases(), 6);
+
+  // Clicking again disables it and tears down the aurora backdrop and canvases.
+  fresh.calmBtn.emit("click");
+  assert.equal(fresh.documentElement.classList.contains("ph-calm"), true);
+  assert.equal(fresh.documentElement.dataset.phCalm, "true");
+  assert.equal(fresh.calmBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(fresh.store.get("ph-calm-mode"), "true");
+  assert.equal(fresh.bodyChildren.length, 0);
+
+  // Explicit saved opt-in ("false") is honored on subsequent page loads.
+  const optedIn = runWithStorage({ "ph-calm-mode": "false" });
+  assert.equal(optedIn.documentElement.classList.contains("ph-calm"), false);
+  assert.equal(optedIn.documentElement.dataset.phCalm, "false");
+  assert.equal(optedIn.bodyChildren.length, 1);
+  assert.equal(optedIn.bodyChildren[0].childElementCount, 3);
+});
