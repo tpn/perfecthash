@@ -77,8 +77,26 @@ function(perfecthash_resolve_version)
         # Do not inherit a parent project's tags in a vendored source tree.
         find_package(Git QUIET)
         if(GIT_FOUND)
+            # Git hooks can redirect even git -C to the calling repository.
+            # Ask Git which variables belong to the calling repository.
             execute_process(
-                COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}" rev-parse --short=12 HEAD
+                COMMAND "${GIT_EXECUTABLE}" rev-parse --local-env-vars
+                RESULT_VARIABLE _ph_env_result
+                OUTPUT_VARIABLE _ph_local_vars
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                ERROR_QUIET
+            )
+        endif()
+        if(GIT_FOUND AND _ph_env_result EQUAL 0)
+            string(REPLACE "\n" ";" _ph_local_vars "${_ph_local_vars}")
+            # Keep command-scope settings such as safe.directory and bind
+            # the work tree to the directory selected by -C.
+            list(REMOVE_ITEM _ph_local_vars GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT)
+            list(TRANSFORM _ph_local_vars PREPEND "--unset=")
+            set(_ph_git "${CMAKE_COMMAND}" -E env ${_ph_local_vars}
+                "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}" --work-tree=.)
+            execute_process(
+                COMMAND ${_ph_git} rev-parse --short=12 HEAD
                 RESULT_VARIABLE _ph_git_sha_result
                 OUTPUT_VARIABLE _ph_git_sha_output
                 OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -89,7 +107,7 @@ function(perfecthash_resolve_version)
             endif()
 
             execute_process(
-                COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}" diff-index --quiet HEAD --
+                COMMAND ${_ph_git} diff-index --quiet HEAD --
                 RESULT_VARIABLE _ph_git_dirty_result
                 OUTPUT_QUIET
                 ERROR_QUIET
@@ -101,7 +119,7 @@ function(perfecthash_resolve_version)
             # Match only release refs. An annotated tag can report its old
             # name after a rename, so retrying with --exclude can loop.
             execute_process(
-                COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}"
+                COMMAND ${_ph_git}
                         tag --list "v[0-9]*.[0-9]*" "[0-9]*.[0-9]*"
                 OUTPUT_VARIABLE _tags
                 OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -119,7 +137,7 @@ function(perfecthash_resolve_version)
             if(_matches)
                 # --long includes the distance and hash even at an exact tag.
                 execute_process(
-                    COMMAND "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}"
+                    COMMAND ${_ph_git}
                             describe --tags --long ${_matches}
                     RESULT_VARIABLE _ph_describe_result
                     OUTPUT_VARIABLE _ph_describe
