@@ -385,8 +385,8 @@ PhTelemetryCloseIndex(
 |:---|:---|:---|:---|:---|
 | `EntryVas` | In | `Symbols->NumberOfFunctions` | No | Strictly increasing (`EntryVas[i] > EntryVas[i - 1]`) 64-bit or 32-bit function entry addresses. Copied during construction. |
 | `Symbols` | In | 1 | No | `NumberOfFunctions >= 1`. `NumberOfModules == 0` defaults to `1`. Optional `ByteSizes` entries of `0` (or `NULL` array) default to `16` bytes. Optional `ModuleIndices` must be nondecreasing and `< NumberOfModules`. Optional `Symbols`, `ModuleNames`, and `BuildIds` string arrays are copied into an owned arena. |
-| `BuildId` | In | NUL-terminated | No | Non-empty module or composite Build-ID string hashed with FNV-1a-64 to name `<CacheDir>/<16-hex>.phtbl`. |
-| `CacheDir` | In | NUL-terminated | No | Directory for the entry table (`.phtbl`) and optional page table (`.ph4k`). An unwritable directory still permits an in-memory index. |
+| `BuildId` | In | NUL-terminated | No | Non-empty module or composite build ID. Its FNV-1a-64 digest names both `<16-hex>.phtbl` and `<16-hex>.ph4k`. |
+| `CacheDir` | In | NUL-terminated | No | Non-empty directory path for the entry table and optional page table. An unwritable directory still permits an in-memory index. |
 | `CacheHit` | Out | 1 | No | On success, `1` if the entry table passed validation and `0` otherwise. The page table has no effect on this value. |
 | `Index` | Out / In | 1 | `CloseIndex` accepts `NULL` | Receives the immutable index handle on success. Initialize the handle to `NULL` before the call. Early cache errors can leave it unchanged. Compiled with RawDog `DEEP_PREFETCH_BATCH` width 16 when executable memory is available, with automatic portable fallback. |
 
@@ -497,7 +497,7 @@ with TelemetryIndex([0x1FFFC, 0x20002], byte_sizes=[8192, 16]) as index:
 
 :::
 
-The Python method accepts an iterable and returns a list. With an older shared library that lacks the batch symbol, it calls the scalar resolver for each PC. Scope capture groups repeated PCs and submits the distinct mapped PCs once per window. A function contains its own entry, so the same batch covers both entry and interior samples.
+The Python method accepts an iterable and returns a list. Scope capture groups repeated PCs and submits the distinct mapped PCs once per window. A function contains its own entry, so the same batch covers both entry and interior samples. With an older shared library that lacks the batch symbol, Python makes one scalar call per distinct mapped PC in the window, including exact entries.
 
 ### `.phtbl` Build-ID cache and 4 KiB containment directory {#sec-telemetry-phtbl}
 

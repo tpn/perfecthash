@@ -212,6 +212,20 @@ def test_dense_page_bins(per_bin: int) -> None:
 
 
 @requires_native
+def test_dense_page_predecessor() -> None:
+    # The function at 0x1240 crosses an empty bin and ends just before
+    # the first start in the next bin. No earlier page supplies a carry.
+    entries = [base + 8 * i for base in (0x1000, 0x1200) for i in range(9)]
+    entries.append(0x1610)
+    sizes = [4] * 17 + [0x3D0, 4]
+    pcs = [0x1244, 0x1400, 0x1608, 0x160F, 0x1610, 0x1614]
+    expected = [17, 17, 17, 17, 18, INVALID_ORDINAL]
+    with TelemetryIndex(entries, byte_sizes=sizes) as index:
+        assert index.resolve_containing_batch(pcs) == expected
+        assert [index.resolve_containing_function(pc) for pc in pcs] == expected
+
+
+@requires_native
 def test_containing_dense_and_overlapping() -> None:
     # A full page of labels, then a page with no starts. Three earlier
     # routines resume in turn, including one that starts on a prior page.
