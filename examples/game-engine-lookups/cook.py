@@ -164,7 +164,7 @@ def initialized_library(trace, name):
     return matches[0]
 
 
-def verify_solver(exe, env, library, root, cudart=None):
+def verify_solver(exe, env, library, root, cudart=None, *, static_cudart=False):
     # Chm02 opens the CUDA module with dlopen after startup. Trace one
     # untimed solve to include that module and any inherited DT_RPATH.
     probe = env.copy()
@@ -207,9 +207,12 @@ def verify_solver(exe, env, library, root, cudart=None):
         if cudart is not None and not failed:
             runtimes = [path for path in initialized_paths(result.stderr)
                         if re.fullmatch(r"libcudart[.]so(?:[.][0-9]+)*", path.name)]
-            if len(runtimes) > 1:
+            if static_cudart:
+                if runtimes:
+                    issues.append(f"static-cudart solver loaded unexpected {runtimes[0]}")
+            elif len(runtimes) != 1:
                 issues.append("cannot verify libcudart in the glibc loader trace")
-            elif len(runtimes) == 1:
+            else:
                 try:
                     if not runtimes[0].samefile(cudart):
                         issues.append(f"solver loaded {runtimes[0]}, expected {cudart}")
@@ -295,8 +298,10 @@ def endpoint_metrics(keys, half, seed, occupancy):
     return (total + np.unique(pairs[last:]).size) / (len(starts) + 1), blind
 
 
-def cook(root, exe, dim, library_dir=None, *, create=False, cudart=None):
-    cook_keys(root, exe, dim, None, library_dir, create=create, cudart=cudart)
+def cook(root, exe, dim, library_dir=None, *, create=False, cudart=None,
+         static_cudart=False):
+    cook_keys(root, exe, dim, None, library_dir, create=create, cudart=cudart,
+              static_cudart=static_cudart)
 
 
 # The current solver checks the first character for replay and forced
@@ -373,7 +378,8 @@ def stage_linux_runtime(runtime_dir, cudart):
                     link.symlink_to(selected)
 
 
-def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False, cudart=None):
+def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False,
+              cudart=None, static_cudart=False):
     check_environment()
     exe = exe.resolve(strict=True)
     if not exe.is_file() or not os.access(exe, os.X_OK):
@@ -389,7 +395,8 @@ def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False, cudart=No
             runtime_dir = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             stage_linux_runtime(runtime_dir, cudart)
         env, library = solver_environment(exe, library_dir, runtime_dir)
-        verify_solver(exe, env, library, root, cudart)
+        verify_solver(exe, env, library, root, cudart,
+                      static_cudart=static_cudart)
         write_scene(root, exe, dim, keys, env, create)
 
 
@@ -456,6 +463,8 @@ if __name__ == "__main__":
     parser.add_argument("--library-dir", type=Path, help="Linux SDK libraries")
     parser.add_argument("--cudart", type=Path,
                         help="use this Linux or Windows CUDA runtime during the solve")
+    parser.add_argument("--static-cudart", action="store_true",
+                        help="expect PerfectHashCuda to link cudart statically")
     args = parser.parse_args()
     cook(args.output, args.exe, args.dimension, args.library_dir,
-         create=True, cudart=args.cudart)
+         create=True, cudart=args.cudart, static_cudart=args.static_cudart)

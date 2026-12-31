@@ -175,6 +175,7 @@ def smoke_test_wheel(
             for key, value in os.environ.items()
             if key not in excluded and not key.startswith(("PERFECTHASH_", "DYLD_"))
         }
+        smoke_env["PERFECT_HASH_PILOT_CUDA"] = "0"
 
         def smoke(*args: str | Path) -> None:
             run([str(arg) for arg in args], env=smoke_env)
@@ -263,12 +264,25 @@ if sys.argv[3] == "1":
         if p.suffix.lower() in {".dll", ".so", ".dylib"}
     ]
     assert cuda_plugins, f"Missing PerfectHashCuda plugin under {package_native_root()}"
-    # PerfectHashCuda must load cleanly even on machines with no NVIDIA driver.
-    ctypes.CDLL(str(cuda_plugins[0]))
+    # PerfectHashCuda must load cleanly and export all required V3 graph
+    # and CompactPilot entry points even on machines with no NVIDIA driver.
+    plugin = ctypes.CDLL(str(cuda_plugins[0]))
+    for symbol in (
+        "PhCudaBuildPilotMphf",
+        "GraphCuAddKeysV3",
+        "GraphCuIsAcyclicV3",
+        "GraphCuAssignV3",
+        "GraphCuVerifyV3",
+        "GraphCuAssignedCoverageV3",
+    ):
+        assert getattr(plugin, symbol, None) is not None, (
+            f"Missing {symbol} in {cuda_plugins[0]}"
+        )
     with build_table(keys, algorithm="pilot_mphf") as pilot_cpu:
         assert len(set(pilot_cpu.index_many(keys))) == len(keys)
-    # Verify online CUDA dispatch reaches the bundled plugin rather than
-    # PH_E_NOT_IMPLEMENTED (0xE0040230), even when devices are hidden.
+    # Verify online CUDA dispatch is compiled in and returns either S_OK
+    # (when a compatible GPU is visible) or an explicit missing-driver /
+    # driver-API status (never PH_E_NOT_IMPLEMENTED or a plugin load error).
     lib, _ = jit_mod._load_jit_library()
     ctx = jit_mod._ContextPointer()
     tbl = jit_mod._TablePointer()
@@ -281,9 +295,11 @@ if sys.argv[3] == "1":
         if tbl.value:
             lib.PhOnlineJitReleaseTable(tbl)
             tbl = jit_mod._TablePointer()
-        assert (hr_cuda & 0xFFFFFFFF) not in {0xE0040230, 0xE004041E}, hex(
-            hr_cuda & 0xFFFFFFFF
-        )
+        assert (hr_cuda & 0xFFFFFFFF) in {
+            0x00000000,
+            0xE0040396,
+            0xE0040398,
+        }, hex(hr_cuda & 0xFFFFFFFF)
     finally:
         lib.PhOnlineJitClose(ctx)
     probe_env = os.environ.copy()
@@ -295,9 +311,10 @@ if sys.argv[3] == "1":
             "try:",
             "    build_table([1, 3, 7, 15], algorithm='pilot_mphf')",
             "except RuntimeError as exc:",
-            "    assert '0xE0040398' in str(exc), exc",
+            "    msg = str(exc)",
+            "    assert '0xE0040398' in msg or '0xE0040396' in msg, exc",
             "else:",
-            "    raise AssertionError('Expected PH_E_CUDA_DRIVER_API_CALL_FAILED')",
+            "    raise AssertionError('Expected CUDA driver/device error')",
         )
     )
     subprocess.run(

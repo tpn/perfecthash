@@ -218,8 +218,19 @@ if (-not $SkipTests) {
     }
     $hasCudaDevice = $false
     if ($enableCuda -and -not $DryRun) {
-        & $python -c "import ctypes, sys; d = ctypes.WinDLL('nvcuda.dll'); c = ctypes.c_int(0); sys.exit(0 if d.cuInit(0) == 0 and d.cuDeviceGetCount(ctypes.byref(c)) == 0 and c.value > 0 else 1)" 2>$null
-        $hasCudaDevice = ($LASTEXITCODE -eq 0)
+        try {
+            & python -E -c "import ctypes, sys;
+try:
+    d = ctypes.WinDLL('nvcuda.dll')
+    c = ctypes.c_int(0)
+    ok = d.cuInit(0) == 0 and d.cuDeviceGetCount(ctypes.byref(c)) == 0 and c.value > 0
+except OSError:
+    ok = False
+sys.exit(0 if ok else 1)" 2>$null
+            $hasCudaDevice = ($LASTEXITCODE -eq 0)
+        } catch {
+            $hasCudaDevice = $false
+        }
     }
     if ($enableCuda -and -not $DryRun -and -not $hasCudaDevice) {
         Write-Host "no visible CUDA GPU/driver; running non-GPU CTests plus driver-less CUDA plugin/CMake checks"

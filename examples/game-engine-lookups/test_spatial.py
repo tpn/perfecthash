@@ -58,7 +58,8 @@ def check_cudart(args, directory):
             raise ValueError(f"expected {client} to reject {other}: {result.stderr!r}")
 
 
-def check_linux_runtimes(client, alternate, root, exe, library_dir, cudart):
+def check_linux_runtimes(client, alternate, root, exe, library_dir, cudart,
+                         static_cudart=False):
     # Keep the real solver environment and vary the expected file. This
     # exercises each mismatch even when the solver has a fixed RPATH.
     root.mkdir()
@@ -77,7 +78,8 @@ def check_linux_runtimes(client, alternate, root, exe, library_dir, cudart):
                 (other / name).symlink_to(library / name)
         with patch("cook.solver_environment", return_value=(env, other)):
             try:
-                cook(unused, exe, 256, other, create=True, cudart=cudart)
+                cook(unused, exe, 256, other, create=True, cudart=cudart,
+                     static_cudart=static_cudart)
             except ValueError as error:
                 expected = f"expected {other / mismatch}"
                 if unused.exists() or expected not in str(error):
@@ -85,19 +87,22 @@ def check_linux_runtimes(client, alternate, root, exe, library_dir, cudart):
             else:
                 raise ValueError(f"accepted the wrong {mismatch}")
 
-    # The SDK pair matches but the expected CUDA runtime is a distinct
-    # copy. This works even when an embedded RPATH overrides the shell.
+    # For shared-cudart SDKs, reject a distinct libcudart copy. For
+    # static-cudart SDKs, requiring a shared libcudart trace must fail.
     other = root / "runtime" / "other-cudart.so"
     other.parent.mkdir()
     shutil.copyfile(cudart, other)
     with patch("cook.solver_environment", return_value=(env, library)):
         try:
-            cook(unused, exe, 256, library_dir, cudart=other, create=True)
+            cook(unused, exe, 256, library_dir, cudart=other, create=True,
+                 static_cudart=False)
         except ValueError as error:
-            if unused.exists() or f"expected {other}" not in str(error):
+            expected_msg = ("cannot verify libcudart"
+                            if static_cudart else f"expected {other}")
+            if unused.exists() or expected_msg not in str(error):
                 raise
         else:
-            raise ValueError("accepted competing solver CUDA runtime")
+            raise ValueError("accepted competing or missing solver CUDA runtime")
 
     # The negative client expects a separate copy of the same library.
     # Use the normal loader paths even with a fixed RPATH or sanitizers.
@@ -298,14 +303,15 @@ def check(bench, root, cuco):
         raise RuntimeError("truncated graph accepted or wrong error")
 
 
-def check_shards(bench, root, exe, library_dir, cudart):
+def check_shards(bench, root, exe, library_dir, cudart, static_cudart=False):
     # Two planes differing only in z bit 10 (Morton bit 32).
     # The first camera ray crosses the second plane at (1619,1619,1366).
     axis = spread(np.arange(1619, 1843, dtype=np.int64))
     plane = (axis[:, None] | (axis << 1) | (spread(342) << 2)).ravel()
     plane.sort()
     keys = np.concatenate([plane, plane | (1 << 32)]).astype("<u8")
-    cook_keys(root, exe, 4096, keys, library_dir, cudart=cudart)
+    cook_keys(root, exe, 4096, keys, library_dir, cudart=cudart,
+              static_cudart=static_cudart)
     result = subprocess.run([bench, root, "1", "1"], check=True,
                             stdout=subprocess.PIPE, text=True)
     rows = list(csv.DictReader(result.stdout.splitlines()))
@@ -327,6 +333,7 @@ if __name__ == "__main__":
     parser.add_argument("--readelf", type=Path)
     parser.add_argument("--cudart", type=Path, required=sys.platform == "linux")
     parser.add_argument("--shader", type=Path)
+    parser.add_argument("--static-cudart", action="store_true")
     args = parser.parse_args()
     args.bench = args.bench.resolve(strict=True)
     if args.cudart is not None:
@@ -401,6 +408,7 @@ if __name__ == "__main__":
                 exe,
                 args.library_dir,
                 args.cudart,
+                args.static_cudart,
             )
             # Invalid libraries at the front of the inherited search path
             # would fail the cook if they displaced the selected SDK.
@@ -433,7 +441,8 @@ if __name__ == "__main__":
             previous = Path.cwd()
             try:
                 os.chdir(scene)
-                cook(Path("."), exe, 256, args.library_dir, cudart=selected)
+                cook(Path("."), exe, 256, args.library_dir, cudart=selected,
+                     static_cudart=args.static_cudart)
             finally:
                 os.chdir(previous)
         if not (scene / "Shell0.keys").is_file() or not any(
@@ -457,4 +466,5 @@ if __name__ == "__main__":
         check(args.bench, scene, args.cuco)
         shards = directory / "shards"
         shards.mkdir()
-        check_shards(args.bench, shards, exe, args.library_dir, args.cudart)
+        check_shards(args.bench, shards, exe, args.library_dir, args.cudart,
+                     args.static_cudart)

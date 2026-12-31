@@ -149,6 +149,12 @@ LoadPerfectHashCudaModulePosix(
 #include "PilotMphf.h"
 #include "PerfectHashCuda/PilotMphfCuda.cuh"
 
+//
+// Resolve the Windows CompactPilot plugin beside the image containing
+// this code without searching PATH or the current working directory.
+// Leave the independent graph loader's search policy unchanged.
+//
+
 static
 HMODULE
 LoadPilotCudaModule(
@@ -156,13 +162,7 @@ LoadPilotCudaModule(
     )
 {
 #ifdef PH_WINDOWS
-    HMODULE Module;
-
-    Module = LoadSiblingPerfectHashCudaModule();
-    if (!IsValidHandle(Module)) {
-        Module = LoadLibraryA(PERFECT_HASH_CUDA_DLL_NAME);
-    }
-    return Module;
+    return LoadSiblingPerfectHashCudaModule();
 #else
     return LoadPerfectHashCudaModulePosix();
 #endif

@@ -55,11 +55,18 @@ if(PERFECTHASH_STATIC_CUDART AND TARGET CUDA::cudart_static)
     set(_ph_nvcc_cudart_mode static)
 endif()
 
-set(_ph_cuda_fatbin_options)
+set(_ph_cuda_fatbin_compile_options)
+set(_ph_cuda_fatbin_link_options)
 if(PERFECTHASH_CUDA_COMPRESS_FATBIN AND CMAKE_CUDA_COMPILER_ID MATCHES "NVIDIA")
-    list(APPEND _ph_cuda_fatbin_options "-Xfatbin=-compress-all")
+    list(APPEND _ph_cuda_fatbin_compile_options
+        "$<$<COMPILE_LANGUAGE:CUDA>:-Xfatbin=-compress-all>")
+    list(APPEND _ph_cuda_fatbin_link_options
+        "$<DEVICE_LINK:-Xfatbin=-compress-all>")
     if(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL "12.8")
-        list(APPEND _ph_cuda_fatbin_options "-Xfatbin=-compress-mode=size")
+        list(APPEND _ph_cuda_fatbin_compile_options
+            "$<$<COMPILE_LANGUAGE:CUDA>:-Xfatbin=-compress-mode=size>")
+        list(APPEND _ph_cuda_fatbin_link_options
+            "$<DEVICE_LINK:-Xfatbin=-compress-mode=size>")
     endif()
 endif()
 
@@ -84,7 +91,7 @@ if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
     target_compile_options(PerfectHashCudaPilot PRIVATE
         $<$<CONFIG:Debug>:-G>
         $<$<NOT:$<CONFIG:Debug>>:-lineinfo>
-        $<$<COMPILE_LANGUAGE:CUDA>:${_ph_cuda_fatbin_options}>
+        ${_ph_cuda_fatbin_compile_options}
     )
 endif()
 
@@ -107,7 +114,7 @@ if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
     target_compile_options(PerfectHashCudaContraction PRIVATE
         $<$<CONFIG:Debug>:-G>
         $<$<NOT:$<CONFIG:Debug>>:-lineinfo>
-        $<$<COMPILE_LANGUAGE:CUDA>:${_ph_cuda_fatbin_options}>
+        ${_ph_cuda_fatbin_compile_options}
     )
 endif()
 
@@ -141,7 +148,7 @@ if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
         --restrict
         --ptxas-options=-v
         $<$<CONFIG:Debug>:-G>
-        $<$<COMPILE_LANGUAGE:CUDA>:${_ph_cuda_fatbin_options}>
+        ${_ph_cuda_fatbin_compile_options}
     )
 endif()
 
@@ -183,7 +190,7 @@ if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
         -maxrregcount=32
         $<$<CONFIG:Debug>:-G>
         $<$<NOT:$<CONFIG:Debug>>:-lineinfo>
-        $<$<COMPILE_LANGUAGE:CUDA>:${_ph_cuda_fatbin_options}>
+        ${_ph_cuda_fatbin_compile_options}
     )
 endif()
 target_sources(${target} PRIVATE $<TARGET_OBJECTS:PerfectHashCudaAlgebraic>)
@@ -336,13 +343,13 @@ if(CMAKE_CUDA_COMPILER_ID MATCHES NVIDIA)
         --ptxas-options=-v
         --machine 64
         --forward-unknown-opts
-        $<$<COMPILE_LANGUAGE:CUDA>:${_ph_cuda_fatbin_options}>
+        ${_ph_cuda_fatbin_compile_options}
     )
-    if(_ph_cuda_fatbin_options)
+    if(_ph_cuda_fatbin_link_options)
         target_link_options(
             ${target}
             PRIVATE
-            "$<DEVICE_LINK:${_ph_cuda_fatbin_options}>"
+            ${_ph_cuda_fatbin_link_options}
         )
     endif()
     target_compile_options(
