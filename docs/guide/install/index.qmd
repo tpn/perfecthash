@@ -135,7 +135,8 @@ that invocation alone. Leave the rest of your shell environment unchanged.
 DYLD_FALLBACK_LIBRARY_PATH=/usr/lib PerfectHashCreate
 ```
 
-To inspect the script before running it, download it separately.
+Run the script with Bash. It refuses to run when sourced into your shell.
+To inspect it before running it, download it separately.
 For a published candidate, preview the paths, then install the same version.
 
 ```bash
@@ -184,8 +185,12 @@ $install = [scriptblock]::Create($source)
 
 Use `-Prefix DIR` to choose the parent directory. Run
 `& $install -Version 1.0.0rc1 -Uninstall` with the same path settings
-to remove the candidate. If scripts are restricted, download the archive
-and checksum directly from the [release assets](https://github.com/tpn/perfecthash/releases).
+to remove the candidate. If you selected an architecture explicitly, use
+that same architecture for removal. For example, to remove an x64 SDK
+installed on Windows ARM64, run
+`& $install -Version 1.0.0rc1 -Arch x86_64 -Uninstall`.
+
+If scripts are restricted, download the archive and checksum directly from the [release assets](https://github.com/tpn/perfecthash/releases).
 
 :::
 
@@ -199,15 +204,19 @@ The launchers expose `PerfectHashCreate`, `PerfectHashBulkCreate` and,
 where included, `PerfectHashLut6` and `PerfectHashR11`. Older releases
 can have fewer tools. To switch back, rerun the installer with the previous
 version and the same path settings. An existing managed copy is reused.
-If you share a home directory across architectures, use separate SDK and
-command directories for each platform. On Windows, keep the command
-directory at `<prefix>\bin` if the prefix contains non-ASCII characters.
+
+Keep the command directory outside the versioned SDK. On Windows, use
+`<prefix>\bin` if the prefix contains non-ASCII characters. If you share a
+home directory across platforms, choose separate SDK and command directories
+for each. Both installers check the recorded OS and architecture before
+reusing or removing a version.
 
 ::: {.table-responsive}
 | Environment variable | Meaning |
 |---|---|
 | `PERFECTHASH_VERSION` | Release to install, for example `1.0.0rc1` or `v1.0.0rc1` |
 | `PERFECTHASH_INSTALL_DIR` | Parent of version directories |
+| `PERFECTHASH_ARCH` | Windows architecture override for installation and removal, `x86_64` or `arm64` (also available as `-Arch`) |
 | `PERFECTHASH_BIN_DIR` | Directory for links or Windows launchers |
 | `PERFECTHASH_BASE_URL` | HTTPS mirror of `https://github.com/tpn/perfecthash/releases`, including the `latest` redirect and `download/` tree |
 :::

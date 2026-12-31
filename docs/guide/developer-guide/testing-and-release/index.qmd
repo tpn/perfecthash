@@ -187,6 +187,7 @@ To build without CUDA on a machine that has the toolkit installed, set `CMAKE_CU
 | Everything | CTest | `ctest --test-dir build -C Release --output-on-failure --timeout 300` | All of the above plus solver, parity and benchmark smoke tests. |
 | CUDA | CTest label `cuda` | `ctest --test-dir build-cuda -C Release -L cuda` | See [CUDA tests](../cuda-internals/index.qmd#sec-cuda-tests). Tests hold a resource lock and skip with exit code 77 when no device is present. |
 | Python | pytest | `env -u PYTHONPATH uv run pytest -q python/tests` | The CLI wrappers, `build_table`, online bindings, advisor, docs tools. |
+| SDK installers | pytest | `uv run pytest -q docs/tests/test_installers.py` | Offline installs, checksums, launcher ownership and platform checks. Run on Linux or macOS with Bash and `pwsh` to exercise both scripts. |
 | WebAssembly | Node test runner | `uv run ph dev build-wasm` | Parity across the three WebAssembly lookup paths, then `wasm/tests/wasm-sdk.test.mjs`. |
 | Rust | Cargo | `cargo +stable test --workspace` in `rust/` | `perfecthash-sys` and `perfecthash`. CI also runs `fmt --check`, `clippy -D warnings` and `doc`. |
 | UI | Playwright | `npm run test:e2e` in `ui/` | The table-creation web UI. |

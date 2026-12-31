@@ -4,6 +4,13 @@
 #
 # Install the native PerfectHash tools and SDK on Linux or macOS.
 
+# Only a sourced file can return here. Keep options, functions and traps
+# out of the caller's shell, including when Bash reads this script on stdin.
+if (return 0 2>/dev/null); then
+    echo 'Run install.sh with bash instead of sourcing it.' >&2
+    return 1
+fi
+
 main() {
     set -euo pipefail
     local version=${PERFECTHASH_VERSION:-}
@@ -11,7 +18,7 @@ main() {
     local bin=${PERFECTHASH_BIN_DIR:-"$HOME/.local/bin"}
     local base=${PERFECTHASH_BASE_URL:-https://github.com/tpn/perfecthash/releases}
     local uninstall=false dry_run=false
-    local os arch tag url target tool link old digest expected
+    local os arch tag url target marker tool link old digest expected
     local tools=(PerfectHashCreate PerfectHashBulkCreate PerfectHashLut6 PerfectHashR11)
 
     fail() { printf 'PerfectHash: %s\n' "$*" >&2; exit 1; }
@@ -32,6 +39,7 @@ main() {
     done
     [[ $prefix == /* ]] || prefix="$PWD/$prefix"
     prefix=${prefix%/}
+    [[ $bin == /* ]] || bin="$PWD/$bin"
 
     case "$(uname -s)" in
         Linux) os=linux ;;
@@ -59,12 +67,19 @@ main() {
     [[ $version =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$ ]] ||
         fail "Invalid version '$version'."
     target="$prefix/$version"
+    marker="$target/.perfecthash-install"
     url="${base%/}/download/v$version/perfecthash-$version-full-$os-$arch.tar.gz"
+
+    if [[ -f $marker ]]; then
+        [[ $(cat "$marker") == "$os-$arch" ]] ||
+            fail "Platform mismatch at $target. Expected $os-$arch."
+    elif $uninstall; then
+        fail "No managed install at $target."
+    fi
 
     if $uninstall; then
         echo "Uninstall $target and its links in $bin"
         $dry_run && return 0
-        [[ -f "$target/.perfecthash-install" ]] || fail "No managed install at $target."
         for tool in "${tools[@]}"; do
             link="$bin/$tool"
             if [[ -L $link && $(readlink "$link") == "$target/bin/$tool" ]]; then
@@ -75,6 +90,7 @@ main() {
         return
     fi
 
+    [[ $bin/ != "$target/"* ]] || fail "Choose a separate directory for links outside $target."
     printf 'Install %s\nSDK: %s\nCommands: %s\n' "$url" "$target" "$bin"
     $dry_run && return 0
 
@@ -88,9 +104,7 @@ main() {
         fi
     done
 
-    if [[ -f "$target/.perfecthash-install" ]]; then
-        [[ $(cat "$target/.perfecthash-install") == "$os-$arch" ]] ||
-            fail "Platform mismatch at $target. Use --prefix for a separate SDK."
+    if [[ -f $marker ]]; then
         [[ -x "$target/bin/PerfectHashCreate" ]] ||
             fail "Incomplete install at $target. Uninstall this version first."
     else

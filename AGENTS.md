@@ -50,6 +50,9 @@ uv run ph docs check
 - [Quarto and API chapters](skills/api-docs/SKILL.md)
 - [RawDog JIT offline compilation and disassembly](skills/rawdog-jit-asm/SKILL.md)
 - [Conda packaging](skills/perfecthash-conda-packaging/SKILL.md)
-- For [releases](skills/perfecthash-release-engineering/SKILL.md), reserve patch bumps
-  for nonfunctional release fixes. Use minor or major bumps for functional or user-visible changes.
+- For [releases](skills/perfecthash-release-engineering/SKILL.md) from 1.0 onward,
+  follow [Semantic Versioning](CONTRIBUTING.md#versioning-and-licensing).
+  Use a patch for backward-compatible bug, packaging and documentation fixes,
+  a minor release for compatible additions and a major release for breaking
+  changes to the stable API or ABI.
 - [UI React app and runner](skills/improved-ui/SKILL.md) and [example conventions](examples/AGENTS.md)
