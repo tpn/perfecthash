@@ -79,7 +79,11 @@ ci/cut-release.sh --version X.Y.Z --push
 ## Guardrails
 
 - Do not invent release versions. Base them on the existing tag series and explain the chosen increment.
-- Reserve patch (`X.Y.Z`) bumps for release-oriented non-functional fixes only. Use a minor or major bump when the shipped change is functional, feature-bearing, or otherwise user-visible.
+- From 1.0 onward, follow the [versioning policy](../../CONTRIBUTING.md#versioning-and-licensing)
+  for stable interfaces. Choose the largest increment required by any change.
+  - Patch (`1.0.Z`) for backward-compatible bug, packaging and documentation fixes.
+  - Minor (`1.Y.0`) for features and other backward-compatible user-visible additions.
+  - Major (`2.0.0`) for breaking changes to the stable API or ABI.
 - Do not push a tag that already exists locally or remotely.
 - Do not bypass the clean-tree guard with `--allow-dirty` unless the user explicitly approves that release policy.
 - Derive build versions from tags. Keep the manual version update in

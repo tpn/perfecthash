@@ -179,7 +179,9 @@ the latest stable GitHub release. They verify the `full` archive against
 its SHA-256 sidecar before extracting it. Set `PERFECTHASH_VERSION` to
 an exact version such as `1.0.0rc1` to test a published candidate.
 The scripts keep each SDK in its own directory so that its binaries
-can find the matching libraries.
+can find the matching libraries. Both installers check the recorded
+platform before removing a version. If you installed the x64 SDK on
+Windows ARM64, pass `-Arch x86_64` again with `-Uninstall`.
 
 Add `~/.local/bin` or `%LOCALAPPDATA%\PerfectHash\bin` to your path for
 `PerfectHashCreate`, `PerfectHashBulkCreate`, `PerfectHashLut6` and
