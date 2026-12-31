@@ -31,7 +31,10 @@ virtual table module and benchmarks A/B behavior.
 
 ## Build
 
-Default mode pulls PerfectHash from GitHub using FetchContent.
+The default FetchContent build pulls PerfectHash from GitHub and requires
+development files for LLVM 15 or newer. To build without LLVM, replace the
+profile argument below with `-DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit`
+and run a single benchmark with `--single --backend rawdog-jit`.
 
 ### Linux/macOS
 

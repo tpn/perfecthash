@@ -460,7 +460,7 @@ if(PERFECTHASH_ENABLE_LLVM)
     find_package(LLVM CONFIG)
     if(LLVM_FOUND)
         if(LLVM_PACKAGE_VERSION VERSION_LESS 15)
-            message(WARNING "LLVM ${LLVM_PACKAGE_VERSION} found, but 15+ is required; online JIT support is disabled.")
+            message(WARNING "LLVM ${LLVM_PACKAGE_VERSION} found, but 15+ is required. The LLVM JIT is disabled.")
         else()
             message(STATUS "LLVM found: ${LLVM_PACKAGE_VERSION}")
             set(PERFECTHASH_HAS_LLVM TRUE)
@@ -469,8 +469,16 @@ if(PERFECTHASH_ENABLE_LLVM)
             message(WARNING "LibXml2 not found; LLVM features that need libxml2 may be unavailable. On Windows conda-forge, install libxml2-devel or set LIBXML2_LIBRARY/LIBXML2_INCLUDE_DIR.")
         endif()
     else()
-        message(WARNING "LLVM not found; online JIT support is disabled.")
+        message(WARNING "LLVM not found. The LLVM JIT is disabled.")
     endif()
+endif()
+
+if(NOT PERFECTHASH_HAS_LLVM AND
+   (PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-llvm-jit" OR
+    PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-rawdog-and-llvm-jit"))
+    message(FATAL_ERROR
+        "Profile ${PERFECTHASH_BUILD_PROFILE_NORMALIZED} requires LLVM 15 or newer. "
+        "Set LLVM_DIR to the directory containing LLVMConfig.cmake.")
 endif()
 
 find_package(Threads REQUIRED)
