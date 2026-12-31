@@ -2224,6 +2224,14 @@ html[data-bs-theme="dark"] .ph-entry-body a[data-source] {
   color: var(--phr-text);
 }
 
+.ph-sota-revision {
+  display: block;
+  margin-top: 0.1rem;
+  color: var(--phr-muted);
+  font-size: 0.7rem;
+  font-weight: 500;
+}
+
 .ph-sota-group-end td {
   border-bottom: 2px solid var(--phr-border);
 }
