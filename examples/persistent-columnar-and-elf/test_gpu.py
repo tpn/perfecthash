@@ -2,18 +2,19 @@
 # SPDX-License-Identifier: Apache-2.0
 """Compare CPU and CUDA lookups on full-width keys and partial blocks."""
 
-from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 
 def test(cpu, gpu, method, scratch=None):
     with tempfile.TemporaryDirectory(dir=scratch) as temp:
         root = Path(temp)
         keys = [0, 2**64 - 1, 42, 2**32, 2**63]
-        probes = (keys + [2**32 + 42, 2**63 - 1, 7]) * 37 + [0]
+        probes = [*keys, 2**32 + 42, 2**63 - 1, 7] * 37
+        probes.append(0)
         index = root / "test.ph"
         (root / "keys").write_bytes(struct.pack(f"<{len(keys)}Q", *keys))
         (root / "probes").write_bytes(struct.pack(f"<{len(probes)}Q", *probes))

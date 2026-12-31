@@ -8,12 +8,11 @@ import csv
 import ctypes
 import json
 import os
-from pathlib import Path
 import random
 import re
 import subprocess
 import tempfile
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 KEYS = ROOT / "keys/HologramWorld-31016.keys"
@@ -57,8 +56,13 @@ def measure_lookup(exe, bits, backend, lanes):
                 not compiled or str(lanes) not in compiled[1].split() or
                 not vector or (str(lanes) in vector[1].split()) != (lanes > 1)):
             raise RuntimeError(output)
-    return dict(backend=backend, bits=bits, lanes=lanes, lookup_ms=float(lookup[1]),
-                compile_ms=float(jit[1]) if jit else None)
+    return {
+        "backend": backend,
+        "bits": bits,
+        "lanes": lanes,
+        "lookup_ms": float(lookup[1]),
+        "compile_ms": float(jit[1]) if jit else None,
+    }
 
 
 def measure_solve(exe, bits, name, neon, frequency):
@@ -87,8 +91,14 @@ def measure_solve(exe, bits, name, neon, frequency):
             ticks <= 0 or int(row["SolveMicroseconds"]) <= 0 or
             usec != ticks * 1_000_000 // frequency):
         raise RuntimeError(f"Unexpected solve or counters in {csv_path}: {row}")
-    return dict(hash=name, bits=bits, neon=neon, hash_qpc_ticks=ticks,
-                hash_us=usec, solve_us=int(row["SolveMicroseconds"]))
+    return {
+        "hash": name,
+        "bits": bits,
+        "neon": neon,
+        "hash_qpc_ticks": ticks,
+        "hash_us": usec,
+        "solve_us": int(row["SolveMicroseconds"]),
+    }
 
 
 def main():
@@ -108,8 +118,15 @@ def main():
     if not kernel.QueryPerformanceFrequency(ctypes.byref(freq)):
         raise ctypes.WinError(ctypes.get_last_error())
     os.environ["PERFECT_HASH_ONLINE_MAX_CONCURRENCY"] = "1"
-    output = dict(affinity=args.affinity, qpc_hz=freq.value, key_count=31016,
-                  loops=50, iterations=5, lookup=[], solve=[])
+    output = {
+        "affinity": args.affinity,
+        "qpc_hz": freq.value,
+        "key_count": 31016,
+        "loops": 50,
+        "iterations": 5,
+        "lookup": [],
+        "solve": [],
+    }
     rng = random.Random(42)
     lookup_cases = [(bits, backend, lanes) for bits in (16, 32)
                     for backend in ("native", "rawdog", "llvm")
@@ -118,7 +135,9 @@ def main():
         for repeat in range(1, 4):
             rng.shuffle(lookup_cases)
             for case in lookup_cases:
-                row = measure_lookup(build / "bin/Release/perfecthash_benchmarks.exe", *case)
+                row = measure_lookup(
+                    build / "bin/Release/perfecthash_benchmarks.exe", *case
+                )
                 output["lookup"].append(dict(repeat=repeat, **row))
                 print(repeat, row, flush=True)
     hashes = MULSHROLATE if args.mulshrolate_only else MULTIPLY_SHIFT
@@ -129,7 +148,9 @@ def main():
                     row = measure_solve(build / "bin/Release/PerfectHashCreate.exe",
                                         bits, name, neon, freq.value)
                     output["solve"].append(dict(repeat=repeat, **row))
-    filename = "mulshrolate-solver-results" if args.mulshrolate_only else "grace-jit-results"
+    filename = (
+        "mulshrolate-solver-results" if args.mulshrolate_only else "grace-jit-results"
+    )
     dest = build / f"{filename}.json"
     with dest.open("w", encoding="utf-8", newline="\n") as stream:
         json.dump(output, stream, indent=2)

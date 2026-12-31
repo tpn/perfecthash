@@ -9,6 +9,7 @@ import json
 import math
 import os
 import struct
+from contextlib import suppress
 from pathlib import Path
 
 
@@ -29,10 +30,16 @@ def write_u64_file(path: Path, values):
     return count
 
 
-def partition_probe_stream(probe_path: Path, hot_keys: set[int], hot_out: Path, cold_out: Path):
+def partition_probe_stream(
+    probe_path: Path, hot_keys: set[int], hot_out: Path, cold_out: Path
+):
     hot_count = 0
     cold_count = 0
-    with probe_path.open("rb") as src, hot_out.open("wb") as hot_f, cold_out.open("wb") as cold_f:
+    with (
+        probe_path.open("rb") as src,
+        hot_out.open("wb") as hot_f,
+        cold_out.open("wb") as cold_f,
+    ):
         while True:
             chunk = src.read(8 * 100_000)
             if not chunk:
@@ -47,8 +54,10 @@ def partition_probe_stream(probe_path: Path, hot_keys: set[int], hot_out: Path, 
     return hot_count, cold_count
 
 
-def summarize_build_key_frequencies(probe_path: Path, build_keys: set[int]) -> dict[int, int]:
-    counts = {key: 0 for key in build_keys}
+def summarize_build_key_frequencies(
+    probe_path: Path, build_keys: set[int]
+) -> dict[int, int]:
+    counts = dict.fromkeys(build_keys, 0)
     with probe_path.open("rb") as src:
         while True:
             chunk = src.read(8 * 100_000)
@@ -73,10 +82,9 @@ def partition(candidate_dir: Path):
     # Older extractors included the relative output directory in each path.
     prefix = candidate_dir
     if candidate_dir.is_absolute():
-        try:
+        # Different Windows drives have no relative path.
+        with suppress(ValueError):
             prefix = Path(os.path.relpath(candidate_dir))
-        except ValueError:  # Different Windows drives have no relative path.
-            pass
 
     def resolve_summary_path(path_text: str) -> Path:
         path = Path(path_text)
@@ -105,7 +113,9 @@ def partition(candidate_dir: Path):
         name: resolve_summary_path(summary[name]["path"])
         for name in ("top1pct_distinct_keys", "top10pct_distinct_keys")
     }
-    inputs = [p.stat() for p in (summary_path, build_path, probe_path, *subsets.values())]
+    inputs = [
+        p.stat() for p in (summary_path, build_path, probe_path, *subsets.values())
+    ]
     outputs = {}
     for tag in ("top1pct", "top10pct", "buildhit_top1pct", "buildhit_top10pct"):
         paths = (
@@ -169,9 +179,15 @@ def partition(candidate_dir: Path):
         with out_path.open("w") as f:
             json.dump(derived, f, indent=2, sort_keys=True)
 
-        print(candidate_dir.name, tag, build_hot_count, hot_probe_count, cold_probe_count,
-              f"hit_mass={derived['hit_mass']:.4f}",
-              f"build_hot_frac={derived['build_hot_fraction_of_build']:.4f}")
+        print(
+            candidate_dir.name,
+            tag,
+            build_hot_count,
+            hot_probe_count,
+            cold_probe_count,
+            f"hit_mass={derived['hit_mass']:.4f}",
+            f"build_hot_frac={derived['build_hot_fraction_of_build']:.4f}",
+        )
 
     counts = summarize_build_key_frequencies(probe_path, build_keys)
     ranked_build_hits = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
@@ -209,7 +225,9 @@ def partition(candidate_dir: Path):
             },
             "hit_mass": (hot_probe_count / probe_count) if probe_count else 0.0,
             "miss_mass": (cold_probe_count / probe_count) if probe_count else 0.0,
-            "build_hot_fraction_of_build": (build_hot_count / build_count) if build_count else 0.0,
+            "build_hot_fraction_of_build": (build_hot_count / build_count)
+            if build_count
+            else 0.0,
             "min_hot_frequency": min((counts[k] for k in hot_keys), default=0),
             "max_hot_frequency": max((counts[k] for k in hot_keys), default=0),
         }
@@ -217,11 +235,17 @@ def partition(candidate_dir: Path):
         with out_path.open("w") as f:
             json.dump(derived, f, indent=2, sort_keys=True)
 
-        print(candidate_dir.name, tag, build_hot_count, hot_probe_count, cold_probe_count,
-              f"hit_mass={derived['hit_mass']:.4f}",
-              f"build_hot_frac={derived['build_hot_fraction_of_build']:.4f}",
-              f"min_hot_freq={derived['min_hot_frequency']}",
-              f"max_hot_freq={derived['max_hot_frequency']}")
+        print(
+            candidate_dir.name,
+            tag,
+            build_hot_count,
+            hot_probe_count,
+            cold_probe_count,
+            f"hit_mass={derived['hit_mass']:.4f}",
+            f"build_hot_frac={derived['build_hot_fraction_of_build']:.4f}",
+            f"min_hot_freq={derived['min_hot_frequency']}",
+            f"max_hot_freq={derived['max_hot_frequency']}",
+        )
 
 
 if __name__ == "__main__":

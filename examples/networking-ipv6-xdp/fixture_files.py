@@ -190,9 +190,8 @@ def scratch_acl(kernel, private):
 @contextmanager
 def windows_directory(path, prefix, names, *, private=False):
     """Create and lock a Windows scratch directory in one operation."""
-    from ctypes import wintypes as win
-
     import msvcrt
+    from ctypes import wintypes as win
 
     # Native rename does not perform Win32 name normalization.
     reserved = (os.path.isreserved(path.name) if hasattr(os.path, "isreserved")
@@ -355,7 +354,8 @@ def new_files(*paths):
                     scratch.callback(discard, (source.name,))
                     if (parent.info.st_mode & stat.S_ISGID and
                             os.fstat(stream.fileno()).st_gid != parent.info.st_gid):
-                        raise PermissionError("fixture did not inherit its parent group")
+                        raise PermissionError(
+                            "fixture did not inherit its parent group")
                 files.append(stream)
                 pending.append((source, path, parent, fd))
             yield files

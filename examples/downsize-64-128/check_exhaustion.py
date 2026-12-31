@@ -10,7 +10,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-
 if len(sys.argv) == 2:
     # Zero plus the 33 single-bit values require 33 critical positions and
     # collide in the low 32 bits. Each extra pair collides in the low 32 bits

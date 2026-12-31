@@ -73,7 +73,8 @@ def check_graph(code):
     if visited != len(edges):
         raise ValueError("cycle in XDP section")
     longest = max(depths.values())
-    print(f"instructions={len(edges)} slots={len(slots)} longest={longest} calls={calls} back_edges=0 loops=0",
+    print(f"instructions={len(edges)} slots={len(slots)} "
+          f"longest={longest} calls={calls} back_edges=0 loops=0",
           flush=True)
 
 
@@ -189,7 +190,8 @@ def check_rejections(args, out):
             run(*args.emit, "chm", args.keys, acl / header.name, acl / image.name)
             for name in (header.name, image.name):
                 actual = (acl / name).stat()
-                if (actual.st_mode, actual.st_gid) != (expected.st_mode, expected.st_gid):
+                if (actual.st_mode != expected.st_mode
+                        or actual.st_gid != expected.st_gid):
                     raise ValueError("emitter changed inherited file mode or group")
 
     # Permit the header but fail partway through the map. The next
@@ -259,7 +261,8 @@ def snapshot_elf(source, out):
     # even if a concurrent build replaces the input object.
     elf = out / "classifier.o"
     shutil.copyfile(source, elf)
-    print("classifier_sha256=" + hashlib.sha256(elf.read_bytes()).hexdigest(), flush=True)
+    digest = hashlib.sha256(elf.read_bytes()).hexdigest()
+    print("classifier_sha256=" + digest, flush=True)
     return elf
 
 
@@ -374,14 +377,17 @@ def exercise(args, out):
                     check_report_error(replay)
                     missing = [*replay, "--test-missing-hint"]
                     skipped = subprocess.run(missing, capture_output=True)
-                    if skipped.returncode != 77 or b"Skipping occupied" not in skipped.stdout:
+                    if (skipped.returncode != 77
+                            or b"Skipping occupied" not in skipped.stdout):
                         raise ValueError("missing preferred hint did not report a skip")
                     check_report_error(missing, b"failed to write XDP skip report")
                 if len(args.emit) == 1:
                     other, data = out / "result.txt", out / "result.bin"
                     check_report_error([*args.emit, mode, args.keys, other, data])
-                    if other.read_bytes() != header.read_bytes() or data.read_bytes() != image.read_bytes():
-                        raise ValueError("report failure changed the published artifacts")
+                    if (other.read_bytes() != header.read_bytes()
+                            or data.read_bytes() != image.read_bytes()):
+                        raise ValueError(
+                            "report failure changed the published artifacts")
                     other.unlink()
                     data.unlink()
 

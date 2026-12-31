@@ -5,9 +5,9 @@
 
 import argparse
 import json
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 
 
 def replace_once(path, old, new):
@@ -39,12 +39,14 @@ def main():
     shutil.copytree(crate, dest / "ptr_hash")
     # The bucket and pilots are private. Patch only the disabled hint at
     # the upstream stream producer's existing prefetch site.
-    replace_once(dest / "ptr_hash/src/util.rs",
-                 "        // TODO: Put this behind a feature flag.\n"
-                 "        // std::arch::aarch64::_prefetch(ptr as *const i8, "
-                 "std::arch::aarch64::_PREFETCH_LOCALITY3);",
-                 '        std::arch::asm!("prfm pldl1keep, [{addr}]",\n'
-                 '            addr = in(reg) ptr, options(nostack, readonly, preserves_flags));')
+    replace_once(
+        dest / "ptr_hash/src/util.rs",
+        "        // TODO: Put this behind a feature flag.\n"
+        "        // std::arch::aarch64::_prefetch(ptr as *const i8, "
+        "std::arch::aarch64::_PREFETCH_LOCALITY3);",
+        '        std::arch::asm!("prfm pldl1keep, [{addr}]",\n'
+        "            addr = in(reg) ptr, options(nostack, readonly, preserves_flags));",
+    )
     with (dest / "Cargo.toml").open("a", encoding="utf-8") as manifest:
         manifest.write('\n[patch.crates-io]\nptr_hash = { path = "ptr_hash" }\n')
     # Label only after Cargo resolves the private copy in the staged lockfile.

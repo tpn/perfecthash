@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise Windows runtime discovery without executing target code."""
 
-from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 
 def fixture(machine):
@@ -17,11 +17,14 @@ def inspect_tables():
     module = Path(__file__).resolve().parent / "cmake" / "CheckDeviceDll.cmake"
     with tempfile.TemporaryDirectory() as tmp:
         script = Path(tmp) / "inspect.cmake"
-        script.write_text(r"""
+        script.write_text(
+            r"""
 cmake_minimum_required(VERSION 3.20)
 include("${module}")
 foreach(header IN ITEMS "Export Table:" "[Ordinal/Name Pointer] Table")
-    set(text "Import Tables:\n 9 ImportA\n\n${header}\r\n 1 Actual\r\n\r\nDelay Import Tables:\n 2 ImportB")
+    string(CONCAT text
+        "Import Tables:\n 9 ImportA\n\n${header}\r\n 1 Actual\r\n\r\n"
+        "Delay Import Tables:\n 2 ImportB")
     ph_objdump_exports("${text}" exports)
     if(NOT exports MATCHES " Actual" OR exports MATCHES "Import")
         message(FATAL_ERROR "Wrong export section: ${exports}")
@@ -35,7 +38,9 @@ ph_cudart_dependencies("  DLL Name: KERNEL32.dll\n" deps)
 if(deps)
     message(FATAL_ERROR "Unexpected cudart import")
 endif()
-""", encoding="utf-8")
+""",
+            encoding="utf-8",
+        )
         subprocess.run([sys.argv[1], f"-Dmodule={module.as_posix()}", "-P", script],
                        check=True)
 
@@ -66,9 +71,18 @@ if(NOT CMAKE_FIND_REQUIRED)
     message(FATAL_ERROR "Changed the caller's search policy")
 endif()
 """, encoding="utf-8")
-        subprocess.run([sys.argv[1], f"-Dmodule={module.as_posix()}", f"-Dname={name}",
-                        f"-Dfirst={folders[0].as_posix()}", f"-Dsecond={folders[1].as_posix()}",
-                        "-P", script], check=True)
+        subprocess.run(
+            [
+                sys.argv[1],
+                f"-Dmodule={module.as_posix()}",
+                f"-Dname={name}",
+                f"-Dfirst={folders[0].as_posix()}",
+                f"-Dsecond={folders[1].as_posix()}",
+                "-P",
+                script,
+            ],
+            check=True,
+        )
 
 
 def check_plugin():
@@ -108,15 +122,29 @@ if(check_core)
     require_core_exports("${DLL}")
 endif()
 """, encoding="utf-8")
-        common = [sys.argv[1], f"-Dmodule={module.as_posix()}", f"-DDLL={dll.as_posix()}"]
-        tool = Path(tmp) / ("llvm-objdump.exe" if sys.platform == "win32" else "llvm-objdump")
+        common = [
+            sys.argv[1],
+            f"-Dmodule={module.as_posix()}",
+            f"-DDLL={dll.as_posix()}",
+        ]
+        tool = Path(tmp) / (
+            "llvm-objdump.exe" if sys.platform == "win32" else "llvm-objdump"
+        )
         tool.touch(mode=0o755)
-        core = [*common, "-DCMAKE_FIND_REQUIRED=ON", "-Dcheck_core=ON", f"-Dfallback={tool.as_posix()}",
-                f"-DCMAKE_PROGRAM_PATH={tool.parent.as_posix()}"]
+        core = [
+            *common,
+            "-DCMAKE_FIND_REQUIRED=ON",
+            "-Dcheck_core=ON",
+            f"-Dfallback={tool.as_posix()}",
+            f"-DCMAKE_PROGRAM_PATH={tool.parent.as_posix()}",
+        ]
         subprocess.run([*core, "-Dbatch=PhOnlineJitFind128Batch", "-P", script],
                        check=True)
         stale = subprocess.run([*core, "-P", script], capture_output=True)
-        if not stale.returncode or b"Cannot verify online core exports" not in stale.stderr:
+        if (
+            not stale.returncode
+            or b"Cannot verify online core exports" not in stale.stderr
+        ):
             raise ValueError("accepted a core without the 128-bit batch export")
         subprocess.run([*common, "-Druntime_name=cudart64_12.dll", "-P", script],
                        check=True)
@@ -175,12 +203,15 @@ def check(arch, target, foreign):
                  "-P", script], capture_output=True)
             if expected is not None:
                 result.check_returncode()
-            elif not result.returncode or b"GAME_CUDART_OVERRIDE must name" not in result.stderr:
+            elif (
+                not result.returncode
+                or b"GAME_CUDART_OVERRIDE must name" not in result.stderr
+            ):
                 raise ValueError("expected a foreign-runtime rejection")
 
         # Identical relative paths in two toolchain roots, wrong machine first.
         roots = [root / "first", root / "second"]
-        for folder, machine in zip(roots, (foreign, target)):
+        for folder, machine in ((roots[0], foreign), (roots[1], target)):
             dll = folder / "bin" / arch / name
             dll.parent.mkdir(parents=True)
             dll.write_bytes(fixture(machine))
@@ -256,7 +287,10 @@ def check(arch, target, foreign):
             result = subprocess.run([*query, f"-Dversion={after}",
                                      f"-DGAME_CUDART_OVERRIDE={stale.as_posix()}",
                                      "-P", script], capture_output=True)
-            if not result.returncode or b"GAME_CUDART_OVERRIDE must name" not in result.stderr:
+            if (
+                not result.returncode
+                or b"GAME_CUDART_OVERRIDE must name" not in result.stderr
+            ):
                 raise ValueError(f"expected rejection for missing {missing}")
 
 

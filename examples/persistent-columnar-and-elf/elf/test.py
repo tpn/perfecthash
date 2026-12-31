@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 import csv
 import os
-from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 from stage import stage
 

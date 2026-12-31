@@ -679,7 +679,9 @@ def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> 
         if (result.returncode != (0xE0040398 & 0xFF)
                 or "0xe0040398" not in result.stderr.lower()
                 or "PH_TEST_RELEASE_AFTER_VERIFY" not in result.stderr):
-            raise AssertionError(f"Expected post-verify release failure: {result.stderr}")
+            raise AssertionError(
+                f"Expected post-verify release failure: {result.stderr}"
+            )
         if saved_files() != original or any(out.glob("PhStage_*")):
             raise AssertionError("Failed teardown published or left staged files")
     verify_loaded_pht1_via_table_index(exe, table, keys)
@@ -731,9 +733,21 @@ def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> 
             staged = set()
             for _ in range(2):
                 failed = subprocess.run(
-                    [exe, path, named, "Chm02", "Mulshrolate2RX", "And", "1",
-                     "--CuConcurrency=1", "--DisableCsvOutputFile", "--BinaryOnly", *flags],
-                    capture_output=True, timeout=30,
+                    [
+                        exe,
+                        path,
+                        named,
+                        "Chm02",
+                        "Mulshrolate2RX",
+                        "And",
+                        "1",
+                        "--CuConcurrency=1",
+                        "--DisableCsvOutputFile",
+                        "--BinaryOnly",
+                        *flags,
+                    ],
+                    capture_output=True,
+                    timeout=30,
                 )
                 status = 0xe0040224 if os.name == "nt" else 0x24
                 if (failed.returncode != status or
@@ -1035,7 +1049,10 @@ def main() -> int:
             )
             compare = mode in ("compare", "check-only")
             oracle = compare or mode == "paranoid"
-            for token in ("PH_CHM02_CUDA_ORDER_OK", "CpuAcyclicOracleResult=0x00000000"):
+            for token in (
+                "PH_CHM02_CUDA_ORDER_OK",
+                "CpuAcyclicOracleResult=0x00000000",
+            ):
                 if (token in stderr) != compare:
                     raise AssertionError(f"{mode}: unexpected comparison log: {stderr}")
             for counter, expected in (
@@ -1066,7 +1083,7 @@ def main() -> int:
                 path_70k_z,
                 out_dir,
                 "Mulshrolate4RX",
-                sparse_args + ["--RngSeed=2026"],
+                [*sparse_args, "--RngSeed=2026"],
                 extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback},
             )
             if int(row["NumberOfVertices"]) < max(1 << 22, 8 * len(keys_70k_z)):
@@ -1104,7 +1121,7 @@ def main() -> int:
                 path_70k_z,
                 out_dir,
                 "Mulshrolate4RX",
-                sparse_args + ["--RngSeed=3059", "--FixedAttempts=4"],
+                [*sparse_args, "--RngSeed=3059", "--FixedAttempts=4"],
                 extra_env={
                     "PH_CUDA_LINK64": "0",
                     "PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback,

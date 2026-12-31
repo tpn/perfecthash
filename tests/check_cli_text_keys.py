@@ -14,7 +14,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-
 E_INVALIDARG = 0x80070057
 PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED = 0x60040082
 PH_E_INVALID_ALGORITHM_ID = 0xE0040207
@@ -243,7 +242,9 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
             text = path.read_text()
             if (f"_OriginalKeySizeInBytes = {original};" not in text or
                     f"_DownsizedKeySizeInBytes = {working};" not in text):
-                raise AssertionError(f"Expected {original} -> {working} bytes in {path}")
+                raise AssertionError(
+                    f"Expected {original} -> {working} bytes in {path}"
+                )
 
     solve(bulk, keys, root / "bulk4-no-csv", "--TextKeys", "--KeySizeInBytes=4",
           "--DisableCsvOutputFile", "--NoFileIo",

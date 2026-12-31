@@ -40,7 +40,9 @@ def visible_devices():
         handle = ctypes.c_int()
         status = driver.cuDeviceGet(ctypes.byref(handle), ordinal)
         if status:
-            raise RuntimeError(f"cuDeviceGet({ordinal}) failed with CUDA status {status}")
+            raise RuntimeError(
+                f"cuDeviceGet({ordinal}) failed with CUDA status {status}"
+            )
         devices.append(handle.value)
     return devices
 
@@ -71,11 +73,15 @@ def run(exe, source, output, ordinals, expected_devices=(), file_io=False,
     for index, device in enumerate(expected_devices):
         marker = f"[Chm02] Solver {index} CUDA device {device}".encode()
         if marker not in proc.stderr.splitlines():
-            raise AssertionError(f"Missing device assignment {marker!r}: {proc.stderr!r}")
+            raise AssertionError(
+                f"Missing device assignment {marker!r}: {proc.stderr!r}"
+            )
     if expected_devices:
         # First-solution mode can cancel workers that have not started yet.
         workers = re.findall(rb"\[Chm02\] Worker (\d+) CUDA device (\d+)", proc.stderr)
-        if not workers or any(expected_devices[int(i)] != int(device) for i, device in workers):
+        if not workers or any(
+            expected_devices[int(i)] != int(device) for i, device in workers
+        ):
             raise AssertionError(f"Unexpected worker device assignments: {workers!r}")
     if file_io and expected_status == 0:
         table, = output.rglob("*.pht1")
@@ -119,7 +125,14 @@ def main():
             raise AssertionError("Header error damaged the published table")
         if len(devices) >= 2:
             run(exe, keys, root / "forward", "0,1", devices[:2])
-            run(exe, keys, root / "reverse", "1,0", [devices[1], devices[0]], file_io=True)
+            run(
+                exe,
+                keys,
+                root / "reverse",
+                "1,0",
+                [devices[1], devices[0]],
+                file_io=True,
+            )
     return 0
 
 

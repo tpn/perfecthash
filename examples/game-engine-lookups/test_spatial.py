@@ -6,21 +6,31 @@
 import argparse
 import csv
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
-
+from cook import (
+    FORCED,
+    LOADER,
+    SDK_LIBRARIES,
+    cook,
+    cook_keys,
+    endpoint_metrics,
+    read_metrics,
+    skewed_vertices,
+    solve,
+    solver_environment,
+    spread,
+    stage_linux_runtime,
+    stage_solver,
+)
 from test_cpu import check_output_error
-
-from cook import (FORCED, LOADER, SDK_LIBRARIES, cook, cook_keys, endpoint_metrics,
-                  read_metrics, skewed_vertices, solve, solver_environment,
-                  spread, stage_linux_runtime, stage_solver)
 
 
 def check_cudart(args, directory):
@@ -117,7 +127,7 @@ def check_windows_staging(root):
         target = root / f"cudart64_{major}.dll"
         target.write_bytes(b"chosen")
 
-        def inspect(command, **options):
+        def inspect(command, *, stage=stage, target=target, major=major, **options):
             if f"-DDLL={(stage / 'PerfectHashCuda.dll').as_posix()}" not in command:
                 raise ValueError("wrong plugin inspected")
             if f"-Druntime_name={target.name}" not in command:
@@ -178,7 +188,9 @@ def check_diagnostics(bench, root, exe, library_dir):
                 command = run.call_args.args[0]
                 if ("--CuAttemptShard=0,2" not in command or
                         "--SkipMemoryCoverageInFirstGraphWinsMode" not in command):
-                    raise ValueError("did not probe the first-winner options")
+                    raise ValueError(
+                        "did not probe the first-winner options"
+                    ) from error
                 if unused.exists() or any(m not in str(error) for m in messages):
                     raise
             else:
@@ -273,9 +285,11 @@ def check(bench, root, cuco):
                 size = sizes[name, method + suffix]
                 if sizes[name, method + "-skew33" + suffix] != size + gap:
                     raise ValueError(f"wrong skew in {name}, {method}")
-                if method in ("chm-cpu-first", "chm-endpoint"):
-                    if sizes[name, method + "-sized33" + suffix] != size + 2 * gap:
-                        raise ValueError(f"wrong bank growth in {name}, {method}")
+                if (
+                    method in ("chm-cpu-first", "chm-endpoint")
+                    and sizes[name, method + "-sized33" + suffix] != size + 2 * gap
+                ):
+                    raise ValueError(f"wrong bank growth in {name}, {method}")
     check_output_error([bench, root, "1", "1"])
     path = root / "sector.bin"
     path.write_bytes(path.read_bytes()[:-1])
@@ -380,8 +394,14 @@ if __name__ == "__main__":
         if sys.platform == "linux":
             if args.readelf:
                 check_cudart(args, directory)
-            check_linux_runtimes(args.mismatch, args.alternate,
-                                 directory / "solver", exe, args.library_dir, args.cudart)
+            check_linux_runtimes(
+                args.mismatch,
+                args.alternate,
+                directory / "solver",
+                exe,
+                args.library_dir,
+                args.cudart,
+            )
             # Invalid libraries at the front of the inherited search path
             # would fail the cook if they displaced the selected SDK.
             other = directory / "competing"
@@ -425,7 +445,8 @@ if __name__ == "__main__":
             report, = out.glob("PerfectHash*.csv")
             row = read_metrics(report)
             row[field] = str(int(row[field]) + 1)
-            with patch("cook.subprocess.run"), patch("cook.read_metrics", return_value=row):
+            metrics = patch("cook.read_metrics", return_value=row)
+            with patch("cook.subprocess.run"), metrics:
                 try:
                     solve(exe, scene / "Shell0.keys", out, mode, child, None)
                 except ValueError as error:

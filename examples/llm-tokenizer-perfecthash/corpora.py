@@ -43,7 +43,7 @@ def main():
             raise ValueError(f"empty {name} split")
         files[name + ".txt"] = text.encode()
     test = files["test.txt"].decode()
-    rows = [dict(i=i, raw=line) for i, line in enumerate(test.splitlines())]
+    rows = [{"i": i, "raw": line} for i, line in enumerate(test.splitlines())]
     files["min.json"] = json.dumps(
         rows, ensure_ascii=False, separators=(",", ":")).encode()
     paths = ["src/PerfectHash/PilotMphf.cpp", "src/PerfectHashCuda/PilotMphfCuda.cu",

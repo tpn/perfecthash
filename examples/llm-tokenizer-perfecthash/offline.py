@@ -2,20 +2,20 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise rank order, byte permutation, verified misses and cache entries."""
 import csv
-from itertools import count
 import multiprocessing as mp
 import os
 import unittest
-from unittest.mock import patch
 from contextlib import redirect_stderr, redirect_stdout
+from functools import partial
 from io import StringIO
+from itertools import count
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-
-import numpy as np
+from unittest.mock import patch
 
 import benchmark
+import numpy as np
 from benchmark import batch, break_even, parse_args, prepare
 from corpora import million_prompt
 from ph_bpe import Model, WordPiece, presplit
@@ -44,21 +44,20 @@ class TestModel(unittest.TestCase):
         # Keep this synthetic suite usable without tiktoken or vocabulary
         # files. verify.py checks the real Rust-derived table separately.
         classes = bytearray(b"." * 0x110000)
-        for label, chars in [("U", "AB"), ("L", "abeéwſ"), ("B", "中"),
+        for label, chars in [("U", "AB"), ("L", "abeéw\u017f"), ("B", "中"),
                              ("N", "1234"), ("S", "\r \t")]:
             for ch in chars:
                 classes[ord(ch)] = ord(label)
         table = bytes(classes)
         for large in (False, True):
-            def scan(text):
-                return presplit(text, table, large)
+            scan = partial(presplit, classes=table, o200k=large)
 
             for text, offsets in [
                 ("", [0]), ("a\0b", [0, 1, 3]), ("é1", [0, 2, 3]),
                 ("A中B", [0, 4, 5] if large else [0, 5]),
                 ("\r \t", [0, 1, 3] if large else [0, 3]),
                 ("a\U00011de0234", [0, 1, 5, 8]),
-                ("we'ſ", [0, 5] if large else [0, 2, 5]),
+                ("we'\u017f", [0, 5] if large else [0, 2, 5]),
             ]:
                 data, ends = scan(text)
                 self.assertEqual(data, text.encode())
@@ -89,12 +88,12 @@ class TestModel(unittest.TestCase):
         flags = ["text", "--gpu", "global", "--gpu", "shared", "cuco"]
         self.assertEqual(parse_args(flags).gpu, ["global", "shared", "cuco"])
         self.assertEqual(parse_args(flags).trials, 3)
-        paired = flags + ["--splitter", "both"]
+        paired = [*flags, "--splitter", "both"]
         self.assertEqual(parse_args(paired).trials, 4)
-        self.assertEqual(parse_args(paired + ["--trials", "6"]).trials, 6)
+        self.assertEqual(parse_args([*paired, "--trials", "6"]).trials, 6)
         for mode in ("global", "shared", "cuco", "rawdog"):
             with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as ex:
-                parse_args(flags + ["--gpu", mode])
+                parse_args([*flags, "--gpu", mode])
             self.assertEqual(ex.exception.code, 2)
 
     @unittest.skipIf(MODES, "offset stress uses a CPU model")
@@ -128,7 +127,7 @@ class TestModel(unittest.TestCase):
 
     def test_batch_and_reuse(self):
         for n in (1, 4, 65535, 65536, 65537):
-            records = batch("𝔸אa".encode(), n)
+            records = batch("\U0001d538אa".encode(), n)
             self.assertEqual(sum(len(x.encode()) for x in records), n)
         self.assertEqual(break_even(1.0, 1, 1.1), 10)
         self.assertEqual(break_even(1.01, 1, 1.1), 11)
@@ -167,7 +166,7 @@ class TestModel(unittest.TestCase):
                   patch.object(benchmark, "parse_args", return_value=args),
                   patch.object(benchmark, "timed", fixed_cost),
                   patch.object(benchmark, "perf_counter_ns", count().__next__),
-                  patch.object(benchmark, "splitter", lambda e: lambda t: segment("N", t)),
+                  patch.object(benchmark, "splitter", lambda e: partial(segment, "N")),
                   patch.object(benchmark, "split", lambda pattern, t: segment("R", t)),
                   redirect_stdout(output)):
                 benchmark.main()
@@ -193,8 +192,8 @@ class TestModel(unittest.TestCase):
         # A merge across each boundary halves the initial estimate.
         for boundary in ("ba", "dc"):
             enc = SimpleNamespace(
-                encode_ordinary=lambda s: s.replace(boundary, "!").encode(),
-                decode=lambda ids: ids.decode().replace("!", boundary))
+                encode_ordinary=lambda s, b=boundary: s.replace(b, "!").encode(),
+                decode=lambda ids, b=boundary: ids.decode().replace("!", b))
             text = boundary[::-1]
             prompt = million_prompt(enc, text)
             self.assertGreater(len(prompt), 1_000_000)
@@ -267,7 +266,7 @@ class TestModel(unittest.TestCase):
         pieces = [b'aaabc', b'aba', b'!', b'aab', b'aaba', b'abab', b'aaab'] * 37
         pieces += [b'a' * i for i in range(1, 67)] + [b'a' * 513]
         data = b''.join(pieces)
-        ends = np.cumsum([0] + list(map(len, pieces)), dtype=np.uint32)
+        ends = np.cumsum([0, *map(len, pieces)], dtype=np.uint32)
         expected, _ = model.encode(data, ends)
         for mode in MODES:
             model.prepare(mode)

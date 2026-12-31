@@ -4,10 +4,10 @@
 import csv
 import io
 import itertools
-from pathlib import Path
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 from crossover import comparisons, crossover
 
@@ -40,8 +40,16 @@ class CrossoverTests(unittest.TestCase):
         self.assertEqual(list(csv.DictReader(result.stdout.decode().splitlines())), [])
 
     def test_exclude_approximate_and_other_inputs(self):
-        row = dict(workload="ecs", keys="20000", queries="50000", misses="2",
-                   method="flat", exact="1", setup_ns="1", pass_ns="5")
+        row = {
+            "workload": "ecs",
+            "keys": "20000",
+            "queries": "50000",
+            "misses": "2",
+            "method": "flat",
+            "exact": "1",
+            "setup_ns": "1",
+            "pass_ns": "5",
+        }
         rows = [row, dict(row, method="pilot", setup_ns="9", pass_ns="3"),
                 dict(row, method="grid", exact="0"), dict(row, misses="0")]
         self.assertEqual([r[-1] for r in comparisons(rows)], ["never", 5])

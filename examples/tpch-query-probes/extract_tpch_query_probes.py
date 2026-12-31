@@ -84,7 +84,9 @@ def summarize_probe_freq(con, sql: str) -> dict:
         cnt,
         row_number() over(order by cnt desc, k) as rn,
         count(*) over() as dk,
-        sum(cnt) over(order by cnt desc, k rows between unbounded preceding and current row) as prefix,
+        sum(cnt) over(
+          order by cnt desc, k rows between unbounded preceding and current row
+        ) as prefix,
         sum(cnt) over() as total_rows,
         max(cnt) over() as max_cnt
       from freq
@@ -97,7 +99,9 @@ def summarize_probe_freq(con, sql: str) -> dict:
       max(prefix) filter (where rn <= ceil(dk * 0.10)) as top10_rows
     from ranked
     """
-    total_rows, distinct_keys, max_cnt, top1_rows, top10_rows = con.execute(summary_sql).fetchone()
+    total_rows, distinct_keys, max_cnt, top1_rows, top10_rows = con.execute(
+        summary_sql
+    ).fetchone()
     total_rows = int(total_rows or 0)
     distinct_keys = int(distinct_keys or 0)
     max_cnt = int(max_cnt or 0)
@@ -107,13 +111,17 @@ def summarize_probe_freq(con, sql: str) -> dict:
         "probe_rows": total_rows,
         "probe_distinct_keys": distinct_keys,
         "max_frequency": max_cnt,
-        "avg_multiplicity": (float(total_rows) / float(distinct_keys)) if distinct_keys else 0.0,
+        "avg_multiplicity": (float(total_rows) / float(distinct_keys))
+        if distinct_keys
+        else 0.0,
         "top1_mass": (float(top1_rows) / float(total_rows)) if total_rows else 0.0,
         "top10_mass": (float(top10_rows) / float(total_rows)) if total_rows else 0.0,
     }
 
 
-def write_top_distinct_subset(con, output_path: Path, sql: str, fraction: float) -> dict:
+def write_top_distinct_subset(
+    con, output_path: Path, sql: str, fraction: float
+) -> dict:
     fraction_sql = f"{fraction:.12f}"
     subset_sql = f"""
     with freq as (
@@ -124,7 +132,9 @@ def write_top_distinct_subset(con, output_path: Path, sql: str, fraction: float)
         cnt,
         row_number() over(order by cnt desc, k) as rn,
         count(*) over() as dk,
-        greatest(1, cast(ceil(count(*) over() * {fraction_sql}) as bigint)) as selected_count
+        greatest(
+          1, cast(ceil(count(*) over() * {fraction_sql}) as bigint)
+        ) as selected_count
       from freq
     )
     select k
@@ -198,8 +208,12 @@ def extract_q8(con, output_root: Path):
     target_dir = output_root / name
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    build_info = materialize_build_keys(con, target_dir / "build_p_partkey-64.keys", build_sql)
-    probe_info = materialize_probe_stream(con, target_dir / "probe_l_partkey-64.bin", probe_stream_sql)
+    build_info = materialize_build_keys(
+        con, target_dir / "build_p_partkey-64.keys", build_sql
+    )
+    probe_info = materialize_probe_stream(
+        con, target_dir / "probe_l_partkey-64.bin", probe_stream_sql
+    )
     summary = summarize_probe_freq(con, probe_freq_sql)
     summary["candidate"] = name
     summary["build_rows"] = build_info["count"]
@@ -291,8 +305,12 @@ def extract_q21(con, output_root: Path):
     target_dir = output_root / name
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    build_info = materialize_build_keys(con, target_dir / "build_s_suppkey-64.keys", build_sql)
-    probe_info = materialize_probe_stream(con, target_dir / "probe_l_suppkey-64.bin", probe_stream_sql)
+    build_info = materialize_build_keys(
+        con, target_dir / "build_s_suppkey-64.keys", build_sql
+    )
+    probe_info = materialize_probe_stream(
+        con, target_dir / "probe_l_suppkey-64.bin", probe_stream_sql
+    )
     summary = summarize_probe_freq(con, probe_freq_sql)
     summary["candidate"] = name
     summary["build_rows"] = build_info["count"]
@@ -363,8 +381,12 @@ def extract_q5(con, output_root: Path):
     target_dir = output_root / name
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    build_info = materialize_build_keys(con, target_dir / "build_s_suppkey-64.keys", build_sql)
-    probe_info = materialize_probe_stream(con, target_dir / "probe_l_suppkey-64.bin", probe_stream_sql)
+    build_info = materialize_build_keys(
+        con, target_dir / "build_s_suppkey-64.keys", build_sql
+    )
+    probe_info = materialize_probe_stream(
+        con, target_dir / "probe_l_suppkey-64.bin", probe_stream_sql
+    )
     summary = summarize_probe_freq(con, probe_freq_sql)
     summary["candidate"] = name
     summary["build_rows"] = build_info["count"]

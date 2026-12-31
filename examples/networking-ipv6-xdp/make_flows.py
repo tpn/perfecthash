@@ -11,8 +11,15 @@ import sys
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 
-from fixture_files import (check_stage, cleanup_slot, directory_handle,
-                           directory_mask, rename_new, staging_area, windows_directory)
+from fixture_files import (
+    check_stage,
+    cleanup_slot,
+    directory_handle,
+    directory_mask,
+    rename_new,
+    staging_area,
+    windows_directory,
+)
 
 MASK = (1 << 32) - 1
 MASK64 = (1 << 64) - 1

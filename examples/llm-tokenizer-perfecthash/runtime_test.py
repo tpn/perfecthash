@@ -4,11 +4,11 @@
 """Exercise Windows runtime selection without executing any target binaries."""
 
 import os
-from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 
 def fixture(machine):
@@ -46,9 +46,11 @@ def check(arch, target, foreign):
             '    message(FATAL_ERROR "Wrong toolkit runtime: ${selected}")\n'
             'endif()\n'
             'if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.25)\n'
-            '    list(APPEND CMAKE_FIND_ROOT_PATH "${CMAKE_CURRENT_SOURCE_DIR}/other")\n'
+            '    list(APPEND CMAKE_FIND_ROOT_PATH '
+            '"${CMAKE_CURRENT_SOURCE_DIR}/other")\n'
             '    find_toolkit_runtime("${name}" "${arch}" selected)\n'
-            '    if(NOT selected STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/other/bin/${arch}/${name}")\n'
+            '    if(NOT selected STREQUAL '
+            '"${CMAKE_CURRENT_SOURCE_DIR}/other/bin/${arch}/${name}")\n'
             '        message(FATAL_ERROR "Wrong secondary runtime: ${selected}")\n'
             '    endif()\n'
             'endif()\n'

@@ -11,7 +11,9 @@ import sys
 
 def main(binary):
     command = [binary, "--paired", "auto", "1000", "7", "10"]
-    rows = list(csv.DictReader(io.StringIO(subprocess.check_output(command, text=True))))
+    rows = list(
+        csv.DictReader(io.StringIO(subprocess.check_output(command, text=True)))
+    )
     names = {"Chm01", "CompactPilot", "InlineSplit", "InlinePacked", "robin"}
     if any(row["router"] == "PEXT" for row in rows):
         names.add("PEXT")
@@ -43,7 +45,7 @@ def main(binary):
                 raise ValueError("unexpected retained bytes")
     if expected:
         raise ValueError(f"missing cases: {expected}")
-    invalid = subprocess.run(command + ["42"], capture_output=True, text=True)
+    invalid = subprocess.run([*command, "42"], capture_output=True, text=True)
     usage = [line for line in invalid.stderr.splitlines() if "--paired" in line]
     if invalid.returncode != 1 or len(usage) != 1 or "L2_RAW" in usage[0]:
         raise ValueError("expected paired raw-event rejection")

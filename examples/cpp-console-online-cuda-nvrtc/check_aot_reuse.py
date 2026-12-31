@@ -18,7 +18,14 @@ def check(probes, count, warps, blocks, *options, singleton=False):
         keys = probes.with_name("zero.keys")
         keys.write_bytes(struct.pack("<Q", 0))
         probes.write_bytes(struct.pack("<QQ", 0, 0x80000000) * (count // 2))
-        build = ["--keys-file", str(keys), "--hash", "multiplyshiftrx", "--rng-seed", "42"]
+        build = [
+            "--keys-file",
+            str(keys),
+            "--hash",
+            "multiplyshiftrx",
+            "--rng-seed",
+            "42",
+        ]
     else:
         probes.write_bytes(b"12345678" * count)
         build = ["--synthetic-keys", "512"]

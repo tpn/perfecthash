@@ -15,12 +15,13 @@ import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import Mock, patch
 
 
 class QueryTest(unittest.TestCase):
     benchmark = None
-    controls = []
+    controls: ClassVar = []
 
     def require_publish(self, root):
         publish = runpy.run_path(str(Path(__file__).with_name("queries.py")))["publish"]
@@ -141,9 +142,9 @@ class QueryTest(unittest.TestCase):
                 Path(path).symlink_to(common, target_is_directory=True)
                 mkdir(path, mode)
 
-            with patch.object(Path, "mkdir", redirect):
-                with self.assertRaises(FileExistsError):
-                    prepare(Path(root) / "link" / "out")
+            redirect_mkdir = patch.object(Path, "mkdir", redirect)
+            with redirect_mkdir, self.assertRaises(FileExistsError):
+                prepare(Path(root) / "link" / "out")
 
     def test_nested(self):
         if self.benchmark is None:
@@ -317,12 +318,14 @@ class QueryTest(unittest.TestCase):
         chars = [chr(c) for c in range(32, 127)]
         pairs = [a + b for a in chars[1:] for b in chars]
         for tail in ("!", "~"):
-            keys = pairs + [" " + tail + "x" * 4096]
+            keys = [*pairs, " " + tail + "x" * 4096]
             terminals = module["shortest_prefixes"](keys)
             seed = module["prefix_probe"](terminals, "/payload", terminals)
             self.assertIs(seed[0], terminals[0])
             for initial in (seed, None):
-                result = module["prefix_miss"](terminals, set(keys), "/payload", initial)
+                result = module["prefix_miss"](
+                    terminals, set(keys), "/payload", initial
+                )
                 self.assertEqual(len(result), 10)
                 self.assertFalse(any(result.startswith(k) for k in keys))
 
@@ -433,7 +436,7 @@ class QueryTest(unittest.TestCase):
             keys.write_bytes(b"\xff\n")
             out = Path(root) / "invalid"
             result = subprocess.run(
-                command + [str(out)] + options + ["--length", "6"],
+                [*command, str(out), *options, "--length", "6"],
                 capture_output=True,
             )
             self.assertEqual(result.returncode, 2)
@@ -445,7 +448,7 @@ class QueryTest(unittest.TestCase):
             ):
                 keys.write_bytes(data + b"\xff")
                 out = Path(root) / mode
-                subprocess.run(command + [str(out)] + options + flags, check=True)
+                subprocess.run([*command, str(out), *options, *flags], check=True)
                 self.assertEqual((out / "keys.txt").read_bytes().splitlines(), expected)
 
     def test_expansion_limit(self):
@@ -502,9 +505,11 @@ class QueryTest(unittest.TestCase):
         # on a rejected edit where only the appended payload matches.
         class Bounded(str):
             def __getitem__(self, key):
-                if isinstance(key, slice):
-                    if len(range(*key.indices(len(self)))) > module["EDIT_CHUNK"]:
-                        raise AssertionError("unbounded query slice")
+                if (
+                    isinstance(key, slice)
+                    and len(range(*key.indices(len(self)))) > module["EDIT_CHUNK"]
+                ):
+                    raise AssertionError("unbounded query slice")
                 return super().__getitem__(key)
 
         long_key = Bounded("a" * (1 << 20))
@@ -627,7 +632,7 @@ class QueryTest(unittest.TestCase):
             # still contribute a miss through a leading space edit.
             if suffix:
                 blocked = alphabet[1:-1] + [b"~" + c for c in alphabet[1:]]
-                keys.write_bytes(b"\n".join(blocked + [b"x" * 4096]))
+                keys.write_bytes(b"\n".join([*blocked, b"x" * 4096]))
                 probe = command.copy()
                 probe[4] = str(Path(root) / "blocked")
                 probe[-1] = "2000"
@@ -636,7 +641,7 @@ class QueryTest(unittest.TestCase):
                 self.assertTrue(b"4294967295\t " + b"x" * 4095 + suffix in rows)
             else:
                 pairs = [a + b for a in alphabet[1:] for b in alphabet[1:]]
-                keys.write_bytes(b"\n".join(pairs + [b"x" * 4096]))
+                keys.write_bytes(b"\n".join([*pairs, b"x" * 4096]))
                 probe = command.copy()
                 probe[4] = str(Path(root) / "blocked")
                 probe[-1] = "2000"
@@ -646,7 +651,7 @@ class QueryTest(unittest.TestCase):
                 self.assertGreater(len(short), 160)
             if suffix:
                 # Every edit of a long key still has a stored prefix.
-                mixed = alphabet[1:] + [b" /", b" x"]
+                mixed = [*alphabet[1:], b" /", b" x"]
                 mixed += [f"xx{i:06}".encode() for i in range(50000)]
                 keys.write_bytes(b"\n".join(mixed))
                 probe[4] = str(Path(root) / "crowded")
@@ -655,7 +660,9 @@ class QueryTest(unittest.TestCase):
                 negatives = {row for row in rows if row.startswith(b"4294967295\t")}
                 self.assertGreater(len(negatives), 1)
             # Comparable widths also need access to space mutations.
-            keys.write_bytes(b"\n".join(alphabet[1:] + [b" " + c for c in alphabet[1:]]))
+            keys.write_bytes(
+                b"\n".join(alphabet[1:] + [b" " + c for c in alphabet[1:]])
+            )
             probe = command.copy()
             probe[4] = str(Path(root) / "adjacent")
             probe[-1] = "200"
@@ -680,7 +687,7 @@ class QueryTest(unittest.TestCase):
             else:
                 # All one-byte strings match. Sample only two-byte keys
                 # for negatives, without changing the hit population.
-                keys.write_bytes(b"\n".join(alphabet + [b"xx"]))
+                keys.write_bytes(b"\n".join([*alphabet, b"xx"]))
                 probe = command.copy()
                 probe[4] = str(Path(root) / "width")
                 result = subprocess.run(probe, check=True, capture_output=True)

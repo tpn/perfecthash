@@ -12,7 +12,6 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-
 SLOTS = 32768
 MAX_KEYS = 32440
 MASK64 = (1 << 64) - 1
@@ -35,7 +34,8 @@ def raw_slot(h, pilots, table):
     skew = square - (square >> 2) + (high >> 2)
     pilot = pilots[skew * len(pilots) >> 32]
     lanes = ((h ^ (h << 32)) & MASK64).to_bytes(8, "little")
-    products = [a * b for a, b in zip(lanes, table[pilot])]
+    row = table[pilot]
+    products = [lane * row[i] for i, lane in enumerate(lanes)]
     dot = pilot + sum(products[:4]) + (sum(products[4:]) << 11)
     return (dot * 0x9e3779b1 & 0xffffffff) >> 17
 
@@ -45,7 +45,8 @@ def read_rom(root, name, bits, count, depth=None):
     lines = path.read_text(encoding="ascii").splitlines()
     if depth is None:
         depth = 1 << (count - 1).bit_length()
-    word = re.compile(r"[0-9a-fA-F]{%d}" % ((bits + 3) // 4))
+    digits = (bits + 3) // 4
+    word = re.compile(rf"[0-9a-fA-F]{{{digits}}}")
     if len(lines) != depth or not all(map(word.fullmatch, lines)):
         raise AssertionError(f"expected {depth} hex words in {path.name}")
     values = [int(line, 16) for line in lines]

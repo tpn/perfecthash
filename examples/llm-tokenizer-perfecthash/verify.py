@@ -2,13 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Compare complete output streams with the Rust tiktoken implementation."""
 import argparse
-from itertools import accumulate, chain, product
 import os
+from itertools import accumulate, chain, product
 from pathlib import Path
 
 import numpy as np
 import tiktoken
-
 from native import splitter
 from plan import encode_allowed, merges, read_utf8, train
 
@@ -27,7 +26,7 @@ def verify_boundaries(enc, prepare):
     # boundaries, even if a different split gives identical BPE token IDs.
     alphabet = "Aa'漢\u0301※1\r\n/\t "
     cases = ["".join(x) for n in range(5) for x in product(alphabet, repeat=n)]
-    cases.extend(["A漢BCd", "a\U00011de0234", "😀\x00\u0301", "we'ſ",
+    cases.extend(["A漢BCd", "a\U00011de0234", "😀\x00\u0301", "we'\u017f",
                   "a'LLb'VeC'rE", " \r\n\t ", "٢٣④𝟓", "ab\u0558c"])
     ranks = {bytes([i]): i for i in range(256)}
     for text in cases:

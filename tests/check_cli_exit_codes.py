@@ -61,7 +61,12 @@ with tempfile.TemporaryDirectory() as tmp:
     keys = root / "keys"
     keys.mkdir()
     path = keys / "Test.keys"
-    check(bulk_create, root / "no-such-directory", root / "missing-dir", PH_E_SYSTEM_CALL_FAILED)
+    check(
+        bulk_create,
+        root / "no-such-directory",
+        root / "missing-dir",
+        PH_E_SYSTEM_CALL_FAILED,
+    )
     check(bulk_create, keys, root / "empty-dir", PH_E_NO_KEYS_FOUND_IN_DIRECTORY)
     check(create, path, root / "missing", PH_E_SYSTEM_CALL_FAILED)
     path.write_bytes(struct.pack("<4I", 1, 1, 3, 5))
@@ -86,7 +91,9 @@ with tempfile.TemporaryDirectory() as tmp:
     for exe, source, name in ((create, path, "single"), (bulk_create, keys, "batch")):
         fixed = root / f"{name}-fixed"
         check(exe, source, fixed, 0, *bad_seeds, "--FixedAttempts=1")
-        check_rows(fixed, [("Test", "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION")])
+        check_rows(
+            fixed, [("Test", "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION")]
+        )
         timed = root / f"{name}-timed"
         check(exe, source, timed, PH_I_SOLVE_TIMEOUT_EXPIRED, *bad_seeds,
               "--MaxSolveTimeInSeconds=1")
@@ -113,7 +120,9 @@ with tempfile.TemporaryDirectory() as tmp:
                     proc.wait(timeout=15)
                     check_status(proc, PH_E_CTRL_C_PRESSED)
                     if any(interrupted.glob("*.csv")):
-                        raise AssertionError(f"{exe} retained a report for its cancelled first input")
+                        raise AssertionError(
+                            f"{exe} retained a report for its cancelled first input"
+                        )
                 finally:
                     if proc.poll() is None:
                         proc.kill()

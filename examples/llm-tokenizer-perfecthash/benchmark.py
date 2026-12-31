@@ -3,24 +3,24 @@
 """Time resident and host-visible paths on batches of independent records."""
 import argparse
 import csv
+import os
+import sys
 from decimal import Decimal
 from functools import partial
-import os
 from pathlib import Path
 from statistics import median
-import sys
 from time import perf_counter_ns
 
 import numpy as np
 import regex
-
 from native import splitter
 from plan import merges, read_utf8, split, train
 from timing import timed
 
 
 def hf_model(enc, rules):
-    from tokenizers import Regex, Tokenizer, models, pre_tokenizers as pre
+    from tokenizers import Regex, Tokenizer, models
+    from tokenizers import pre_tokenizers as pre
 
     # ByteLevel's reversible byte alphabet.
     direct = [*range(33, 127), *range(161, 173), *range(174, 256)]
@@ -94,7 +94,8 @@ def parse_args(argv=None):
     if len(args.gpu) != len(set(args.gpu)):
         parser.error("each GPU mode can be requested only once")
     if args.trials < 1 or (any(args.capacity) and not args.train):
-        parser.error("positive trials and training data for nonzero capacities required")
+        parser.error(
+            "positive trials and training data for nonzero capacities required")
     if args.splitter == "both":
         args.trials += args.trials % 2
     return args
@@ -124,10 +125,13 @@ def main():
         paths["regex"] = (pattern_ms, partial(split, pattern))
     if args.hf:
         hf_ms, hf = timed(lambda: hf_model(enc, rules))
-    caches = [(capacity, *timed(lambda: train(enc, training, capacity, pattern=pattern)))
-              for capacity in args.capacity]
+    caches = []
+    for capacity in args.capacity:
+        build_cache = partial(train, enc, training, capacity, pattern=pattern)
+        caches.append((capacity, *timed(build_cache)))
     writer = None
-    for size in args.sizes:
+
+    def benchmark_size(size):
         records = batch(source, size)
 
         def one():
@@ -140,20 +144,23 @@ def main():
                  entries=0, storage="", path="", split_ms="", split_setup=""):
             info = info or {}
             nonlocal writer
-            row = dict(encoding=enc.name, size=size, records=len(records),
-                       trials=args.trials,
-                       tokens=len(expected), mode=mode, capacity=capacity,
-                       entries=entries, setup_ms=setup, pass_ms=wall,
-                       splitter=path, split_ms=split_ms, split_setup_ms=split_setup,
-                       split_table_bytes=0x110000 if path == "native" else 0,
-                       resident_ms=resident, upload_ms=info.get("upload_ms", ""),
-                       download_ms=info.get("download_ms", ""),
-                       fallback_bytes=info.get("fallback_bytes", ""),
-                       table_bytes=info.get("storage", storage),
-                       scratch_bytes=info.get("scratch", ""),
-                       shared_bytes=info.get("shared", ""),
-                       MB_s=size / (wall * 1000), Mtokens_s=len(expected) / (wall * 1000),
-                       K=break_even(setup, wall, reference))
+            row = {
+                "encoding": enc.name, "size": size, "records": len(records),
+                "trials": args.trials,
+                "tokens": len(expected), "mode": mode, "capacity": capacity,
+                "entries": entries, "setup_ms": setup, "pass_ms": wall,
+                "splitter": path, "split_ms": split_ms, "split_setup_ms": split_setup,
+                "split_table_bytes": 0x110000 if path == "native" else 0,
+                "resident_ms": resident, "upload_ms": info.get("upload_ms", ""),
+                "download_ms": info.get("download_ms", ""),
+                "fallback_bytes": info.get("fallback_bytes", ""),
+                "table_bytes": info.get("storage", storage),
+                "scratch_bytes": info.get("scratch", ""),
+                "shared_bytes": info.get("shared", ""),
+                "MB_s": size / (wall * 1000),
+                "Mtokens_s": len(expected) / (wall * 1000),
+                "K": break_even(setup, wall, reference),
+            }
             for key in ("byte", "small", "medium", "large", "cache", "tail"):
                 row[key] = (stats or {}).get(key, "")
             if writer is None:
@@ -177,9 +184,9 @@ def main():
                 gpu = mode not in ("scalar", "rawdog")
                 # Give each mode a fresh model. Replacing an uploaded
                 # device inside prepare would time the previous teardown.
-                build_ms, model = timed(lambda: Model(
-                    enc._mergeable_ranks, rules, cache, mode != "scalar"))
-                extra = timed(lambda: model.prepare(mode))[0] if gpu else 0
+                build_ms, model = timed(partial(
+                    Model, enc._mergeable_ranks, rules, cache, mode != "scalar"))
+                extra = timed(partial(model.prepare, mode))[0] if gpu else 0
                 setup = rule_ms + cache_ms + build_ms + extra
                 samples = {name: [] for name in paths}
                 # Warm every path once, then alternate order within a pair.
@@ -201,7 +208,7 @@ def main():
                                                   (stop - middle) / 1e6, info))
                     order.reverse()
                 for name, rows in samples.items():
-                    wall, splitting, encoding, results = zip(*rows)
+                    wall, splitting, encoding, results = zip(*rows, strict=True)
                     stats = None if gpu else results[0]
                     info = {}
                     if gpu:
@@ -215,7 +222,9 @@ def main():
                          info, stats, capacity, len(cache), model.storage,
                          name, median(splitting), cost)
                 del model
-        del records, expected
+
+    for size in args.sizes:
+        benchmark_size(size)
 
 
 if __name__ == "__main__":

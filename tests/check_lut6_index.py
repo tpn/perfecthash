@@ -11,7 +11,6 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-
 KNOWN = "--known-members-only"
 FILES = ["input.keys", "index.sv", "slots.txt"]
 TOP = "PerfectHashLut6Index"
@@ -121,7 +120,9 @@ def check_rejections(binary):
 
 
 def simulate(verilator, root, keys, slots):
-    vectors = "".join(f"{k:08x}{s:08x}\n" for k, s in zip(keys, slots))
+    vectors = "".join(
+        f"{key:08x}{slots[i]:08x}\n" for i, key in enumerate(keys)
+    )
     (root / "vectors.hex").write_text(vectors, encoding="ascii")
     bench = BENCH.replace("@COUNT@", str(len(keys)))
     (root / "tb.sv").write_text(bench, encoding="ascii")
@@ -168,7 +169,7 @@ def check_case(args, keys, *options):
             simulate(args.verilator, root, keys, slots)
         if args.yosys:
             synthesize(args.yosys, root)
-        return dict(zip(keys, slots))
+        return {key: slots[i] for i, key in enumerate(keys)}
 
 
 def main():

@@ -10,7 +10,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-
 PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED = 0x60040082
 create, bulk, hologram = map(Path, sys.argv[1:])
 
