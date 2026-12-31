@@ -13,9 +13,13 @@ Abstract:
     implements the InitCu() function.
 --*/
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include "stdafx.h"
 
-#ifdef PH_LINUX
+#ifndef PH_WINDOWS
 #include <dlfcn.h>
 #endif
 
@@ -29,26 +33,20 @@ extern LOAD_SYMBOLS LoadSymbols;
 #define PERFECT_HASH_CUDA_DLL_NAME "libPerfectHashCuda.so"
 #endif
 
-#ifdef PH_USE_CUDA
-
-#include "PilotMphf.h"
-#include "PerfectHashCuda/PilotMphfCuda.cuh"
-
 //
-// Resolve the Windows plugin beside the image containing this code.
-// A host can load PerfectHash from outside its application directory.
-// For a shared CUDA runtime, install it beside the plugin or register
-// its trusted directory with AddDllDirectory. Leave the independent
-// graph loader's search policy unchanged.
+// Helper to locate PerfectHashCuda beside the loaded PerfectHash host image
+// when the caller is hosted outside the SDK bin/lib directory (such as a
+// Python wheel loaded via ctypes or a relocated auditwheel library).
 //
+
+#ifdef PH_WINDOWS
 
 static
 HMODULE
-LoadPilotCudaModule(
+LoadSiblingPerfectHashCudaModule(
     VOID
     )
 {
-#ifdef PH_WINDOWS
     static const WCHAR Name[] = L"PerfectHashCuda.dll";
     const DWORD Capacity = 32768;
     HMODULE Host;
@@ -57,9 +55,11 @@ LoadPilotCudaModule(
     PWSTR File;
     DWORD Length;
 
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            Name, &Host)) {
+    if (!GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            (LPCWSTR)(ULONG_PTR)&LoadSiblingPerfectHashCudaModule,
+            &Host)) {
         return NULL;
     }
     Path = (PWSTR)malloc(Capacity * sizeof(*Path));
@@ -74,15 +74,97 @@ LoadPilotCudaModule(
         }
         if (File != Path && (File - Path) + ARRAYSIZE(Name) <= Capacity) {
             memcpy(File, Name, sizeof(Name));
-            Module = LoadLibraryExW(Path, NULL,
+            Module = LoadLibraryExW(Path,
+                                    NULL,
                                     LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR |
                                     LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
         }
     }
     free(Path);
     return Module;
+}
+
 #else
-    return LoadLibraryA(PERFECT_HASH_CUDA_DLL_NAME);
+
+static
+HMODULE
+LoadPerfectHashCudaModulePosix(
+    VOID
+    )
+{
+    PVOID Handle;
+    const char *FirstError;
+    char *SavedError = NULL;
+    Dl_info DlInfo;
+    const char *Slash;
+    SIZE_T DirLength;
+    SIZE_T NameLength;
+    char *SiblingPath;
+
+    Handle = dlopen(PERFECT_HASH_CUDA_DLL_NAME, RTLD_LAZY);
+    if (Handle != NULL) {
+        return (HMODULE)Handle;
+    }
+
+    FirstError = dlerror();
+    if (FirstError != NULL) {
+        SavedError = strdup(FirstError);
+    }
+
+    memset(&DlInfo, 0, sizeof(DlInfo));
+    if (dladdr((const void *)(ULONG_PTR)&LoadPerfectHashCudaModulePosix,
+               &DlInfo) != 0 &&
+        DlInfo.dli_fname != NULL) {
+        Slash = strrchr(DlInfo.dli_fname, '/');
+        if (Slash != NULL) {
+            DirLength = (SIZE_T)(Slash - DlInfo.dli_fname) + 1;
+            NameLength = strlen(PERFECT_HASH_CUDA_DLL_NAME);
+            SiblingPath = (char *)malloc(DirLength + NameLength + 1);
+            if (SiblingPath != NULL) {
+                memcpy(SiblingPath, DlInfo.dli_fname, DirLength);
+                memcpy(SiblingPath + DirLength,
+                       PERFECT_HASH_CUDA_DLL_NAME,
+                       NameLength + 1);
+                Handle = dlopen(SiblingPath, RTLD_LAZY);
+                free(SiblingPath);
+            }
+        }
+    }
+
+    if (Handle == NULL) {
+        if (SavedError != NULL) {
+            fprintf(stderr, "dlopen failed: %s\n", SavedError);
+        }
+        SetLastError(PH_E_SYSTEM_CALL_FAILED);
+    }
+
+    free(SavedError);
+    return (HMODULE)Handle;
+}
+
+#endif
+
+#ifdef PH_USE_CUDA
+
+#include "PilotMphf.h"
+#include "PerfectHashCuda/PilotMphfCuda.cuh"
+
+static
+HMODULE
+LoadPilotCudaModule(
+    VOID
+    )
+{
+#ifdef PH_WINDOWS
+    HMODULE Module;
+
+    Module = LoadSiblingPerfectHashCudaModule();
+    if (!IsValidHandle(Module)) {
+        Module = LoadLibraryA(PERFECT_HASH_CUDA_DLL_NAME);
+    }
+    return Module;
+#else
+    return LoadPerfectHashCudaModulePosix();
 #endif
 }
 
@@ -675,7 +757,14 @@ Return Value:
     );
     ASSERT(Cu->NumberOfPerfectHashCudaFunctions == NumberOfPerfectHashCudaNames);
 
+#ifdef PH_WINDOWS
     Module = LoadLibraryA(PERFECT_HASH_CUDA_DLL_NAME);
+    if (!IsValidHandle(Module)) {
+        Module = LoadSiblingPerfectHashCudaModule();
+    }
+#else
+    Module = LoadPerfectHashCudaModulePosix();
+#endif
     if (!IsValidHandle(Module)) {
         Result = PH_E_PERFECT_HASH_CUDA_DLL_LOAD_LIBRARY_FAILED;
         goto Error;

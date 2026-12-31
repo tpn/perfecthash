@@ -195,6 +195,12 @@ cmake_args=(
   "-DPERFECTHASH_USE_CUDA=${use_cuda}"
 )
 
+if [[ -n "${CMAKE_CUDA_COMPILER:-}" ]]; then
+  cmake_args+=("-DCMAKE_CUDA_COMPILER=${CMAKE_CUDA_COMPILER}")
+fi
+if [[ -n "${CUDAToolkit_ROOT:-}" ]]; then
+  cmake_args+=("-DCUDAToolkit_ROOT=${CUDAToolkit_ROOT}")
+fi
 if [[ -n "${CMAKE_CUDA_ARCHITECTURES:-}" ]]; then
   cmake_args+=("-DCMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES}")
 fi
@@ -210,11 +216,33 @@ if [[ "$skip_tests" != "1" ]]; then
   if [[ ! -f "${PH_ROOT_DIR}/keys/HologramWorld-31016.keys" ]]; then
     ph_die "missing keys/HologramWorld-31016.keys for tests"
   fi
-  ph_run ctest --test-dir "$build_dir" --output-on-failure --no-tests=error -C "$config" --timeout 300
+  case "${use_cuda}" in
+    1|ON|on|TRUE|true|YES|yes)
+      if [[ "${DRY_RUN:-0}" != "1" ]] && ! ph_has_cuda_device; then
+        ph_info "no visible CUDA GPU/driver; running non-GPU CTests plus driver-less CUDA plugin/CMake checks"
+        ph_run ctest --test-dir "$build_dir" --output-on-failure --no-tests=error -C "$config" -LE cuda --timeout 300
+        ph_run ctest --test-dir "$build_dir" --output-on-failure --no-tests=error -C "$config" \
+          -R '^perfecthash[.]cuda[.](pilot_loader|best-graph-ownership|link64[.]context|cmake[.])' --timeout 600
+      else
+        ph_run ctest --test-dir "$build_dir" --output-on-failure --no-tests=error -C "$config" --timeout 300
+      fi
+      ;;
+    *)
+      ph_run ctest --test-dir "$build_dir" --output-on-failure --no-tests=error -C "$config" --timeout 300
+      ;;
+  esac
 fi
 
 if [[ "$skip_install" != "1" ]]; then
   ph_run cmake --install "$build_dir" --config "$config"
+  case "${use_cuda}" in
+    1|ON|on|TRUE|true|YES|yes)
+      if [[ "${DRY_RUN:-0}" != "1" ]]; then
+        [[ -f "$install_dir/lib/libPerfectHashCuda.so" ]] ||
+          ph_die "expected $install_dir/lib/libPerfectHashCuda.so when USE_CUDA=${use_cuda}"
+      fi
+      ;;
+  esac
 fi
 
 if [[ "$skip_package" != "1" ]]; then

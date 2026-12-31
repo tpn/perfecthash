@@ -71,6 +71,8 @@ if(TARGET PerfectHashCudaAlgebraic)
     add_executable(perfecthash_cuda_algebraic AlgebraicCudaTest.cu)
     target_link_libraries(perfecthash_cuda_algebraic PRIVATE
         PerfectHashAlgebraic PerfectHashCuda CUDA::cudart)
+    target_compile_definitions(perfecthash_cuda_algebraic PRIVATE
+        "PH_TEST_STATIC_CUDART=$<BOOL:$<TARGET_PROPERTY:PerfectHashCuda,PERFECTHASH_CUDA_STATIC_RUNTIME>>")
     set_target_properties(perfecthash_cuda_algebraic PROPERTIES
         CUDA_RUNTIME_LIBRARY Shared
         CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
@@ -1011,7 +1013,8 @@ if(PERFECTHASH_HAS_CUDA)
         target_link_libraries(perfecthash_cuda_solve_failure_test PRIVATE
             PerfectHashOnlineCoreStatic CUDA::cudart)
         target_compile_definitions(perfecthash_cuda_solve_failure_test PRIVATE
-            _PERFECT_HASH_INTERNAL_BUILD)
+            _PERFECT_HASH_INTERNAL_BUILD
+            "PH_TEST_STATIC_CUDART=$<BOOL:$<TARGET_PROPERTY:PerfectHashCuda,PERFECTHASH_CUDA_STATIC_RUNTIME>>")
         target_include_directories(perfecthash_cuda_solve_failure_test PRIVATE
             "${PERFECTHASH_SRC_DIR}/PerfectHash")
         add_dependencies(perfecthash_cuda_solve_failure_test PerfectHashCuda)
@@ -1334,7 +1337,15 @@ with tempfile.TemporaryDirectory(dir=".") as directory:
         endif()
     endif()
 
-    if(CUDAToolkit_FOUND AND TARGET CUDA::nvrtc)
+    set(_ph_has_nvrtc_header FALSE)
+    foreach(_ph_cuda_inc IN LISTS CUDAToolkit_INCLUDE_DIRS)
+        if(EXISTS "${_ph_cuda_inc}/nvrtc.h")
+            set(_ph_has_nvrtc_header TRUE)
+            break()
+        endif()
+    endforeach()
+
+    if(CUDAToolkit_FOUND AND TARGET CUDA::nvrtc AND _ph_has_nvrtc_header)
         add_executable(perfecthash_online_jit_cuda_runtime_tests
             PerfectHashOnlineJitCudaRuntimeTests.cpp
             $<TARGET_OBJECTS:perfecthash_test_aot>

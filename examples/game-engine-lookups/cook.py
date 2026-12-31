@@ -207,9 +207,9 @@ def verify_solver(exe, env, library, root, cudart=None):
         if cudart is not None and not failed:
             runtimes = [path for path in initialized_paths(result.stderr)
                         if re.fullmatch(r"libcudart[.]so(?:[.][0-9]+)*", path.name)]
-            if len(runtimes) != 1:
+            if len(runtimes) > 1:
                 issues.append("cannot verify libcudart in the glibc loader trace")
-            else:
+            elif len(runtimes) == 1:
                 try:
                     if not runtimes[0].samefile(cudart):
                         issues.append(f"solver loaded {runtimes[0]}, expected {cudart}")

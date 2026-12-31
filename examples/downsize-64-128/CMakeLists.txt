@@ -35,14 +35,22 @@ if(WIDE_KEYS_CUDA)
     find_package(CUDAToolkit REQUIRED)
     get_target_property(solver_version PerfectHash::PerfectHashCuda
                         PERFECTHASH_CUDA_VERSION)
+    get_target_property(solver_static_cudart PerfectHash::PerfectHashCuda
+                        PERFECTHASH_CUDA_STATIC_RUNTIME)
     if(solver_version)
-        include(CheckCudaVersion.cmake)
+        if(NOT solver_static_cudart)
+            include(CheckCudaVersion.cmake)
+        endif()
         if(BUILD_TESTING)
-            # Exercise the actual SDK version, and a solver requiring
+            # Exercise the shared-runtime check, and a solver requiring
             # the next minor version of the selected toolkit.
             math(EXPR next_minor "${CUDAToolkit_VERSION_MINOR} + 1")
             set(newer "${CUDAToolkit_VERSION_MAJOR}.${next_minor}")
-            foreach(version IN ITEMS "${solver_version}" "${newer}")
+            set(checked_versions "${newer}")
+            if(NOT solver_static_cudart)
+                list(PREPEND checked_versions "${solver_version}")
+            endif()
+            foreach(version IN LISTS checked_versions)
                 add_test(NAME wide.cuda-version.${version}
                     COMMAND "${CMAKE_COMMAND}"
                         "-Dsolver_version=${version}"

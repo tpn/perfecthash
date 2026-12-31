@@ -57,6 +57,39 @@ if [ "$profile" != online-rawdog-jit ]; then
   cmake_args+=("-DLLVM_DIR=${PREFIX}/lib/cmake/llvm")
 fi
 
+case "${PERFECTHASH_USE_CUDA:-OFF}" in
+  1|ON|on|TRUE|true|YES|yes)
+    case "$(uname -m)" in
+      aarch64|arm64)
+        default_cuda_archs="75-real;80-real;86-real;87-real;89-real;90-real;100;110-real;120"
+        cuda_target_dir="${PREFIX}/targets/sbsa-linux"
+        ;;
+      *)
+        default_cuda_archs="75-real;80-real;86-real;89-real;90-real;100;120"
+        cuda_target_dir="${PREFIX}/targets/x86_64-linux"
+        ;;
+    esac
+    cuda_archs="${PERFECTHASH_CONDA_CUDA_ARCHS:-${default_cuda_archs}}"
+    echo "==> Enabling CUDA support (Static cudart, archs: ${cuda_archs})"
+    cmake_args+=(
+      "-DPERFECTHASH_USE_CUDA=ON"
+      "-DPERFECTHASH_STATIC_CUDART=ON"
+      "-DCMAKE_CUDA_ARCHITECTURES=${cuda_archs}"
+    )
+    if command -v nvcc >/dev/null 2>&1; then
+      cmake_args+=("-DCMAKE_CUDA_COMPILER=$(command -v nvcc)")
+    elif [ -n "${BUILD_PREFIX:-}" ] && [ -x "${BUILD_PREFIX}/bin/nvcc" ]; then
+      cmake_args+=("-DCMAKE_CUDA_COMPILER=${BUILD_PREFIX}/bin/nvcc")
+    fi
+    if [ -d "${cuda_target_dir}/include" ]; then
+      cmake_args+=("-DCUDAToolkit_ROOT=${cuda_target_dir}")
+    fi
+    ;;
+  *)
+    cmake_args+=("-DPERFECTHASH_USE_CUDA=OFF")
+    ;;
+esac
+
 cmake "${cmake_args[@]}"
 
 cmake --build "${build_dir}" --parallel "${CPU_COUNT:-1}"

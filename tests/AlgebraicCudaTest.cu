@@ -434,6 +434,11 @@ Return Value:
                                   DeviceIndexes,
                                   nullptr) == PhAlgebraicSuccess);
     }
+#if defined(PH_TEST_STATIC_CUDART) && PH_TEST_STATIC_CUDART
+    if (ErrorRecovery) {
+        CHECK(cudaGetLastError() == cudaErrorInvalidDevice);
+    }
+#endif
 
     CUDA_CHECK(cudaMemcpy(Indexes.data(),
                           DeviceIndexes,

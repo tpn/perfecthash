@@ -179,10 +179,10 @@ jobs:
           set -euo pipefail
           conda index conda/out
           for py in 3.12 3.13 3.14 3.15; do
-            conda create --dry-run -y -p "$RUNNER_TEMP/conda-solve-${py}" \
+            CONDA_OVERRIDE_CUDA="" conda create --dry-run -y -p "$RUNNER_TEMP/conda-solve-${py}" \
               --override-channels -c "file://$PWD/conda/out" -c conda-forge \
               "python=${py}" "perfecthash==${PERFECTHASH_CONDA_VERSION}" >/dev/null
-            echo "Verified Conda solve for Python ${py}: perfecthash==${PERFECTHASH_CONDA_VERSION}"
+            echo "Verified CPU-safe Conda solve for Python ${py}: perfecthash==${PERFECTHASH_CONDA_VERSION}"
           done
 
       - name: Upload package artifacts

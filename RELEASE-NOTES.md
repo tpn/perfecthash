@@ -154,10 +154,16 @@ and the target registry before relying on an unpinned version.
 | Rust | `cargo add perfecthash` | Safe bindings backed by `perfecthash-sys` |
 
 The Python wheels target Linux x86-64 and ARM64 (manylinux 2.28),
-macOS 14+ on Intel and Apple Silicon, and Windows x64. The Rust bindings
-build native code by default and need a C/C++ toolchain and CMake.
-For a CUDA build, follow the [build profiles](https://perfecthash.trent.me/install/#sec-install-profiles)
-and verify the CUDA backend on the target GPU.
+macOS 14+ on Intel and Apple Silicon, and Windows x64. On Linux and
+Windows, the Python wheels, `full` native SDK archives and Linux Conda
+`perfecthash` / `perfecthash-full` packages bundle `PerfectHashCuda`
+with a statically linked CUDA runtime: CPU paths run with no NVIDIA
+driver installed, and `Chm02`, GPU `CompactPilot` and CUDA device views
+activate when a compatible NVIDIA GPU and driver are present. The Rust
+bindings build native CPU code by default and need a C/C++ toolchain and
+CMake, or can link an installed `full` SDK via `PERFECTHASH_PREFIX`.
+For custom `CMAKE_CUDA_ARCHITECTURES` or minimal runtime footprints, see
+the [build profiles](https://perfecthash.trent.me/install/#sec-install-profiles).
 
 ### Standalone native tools and SDK
 

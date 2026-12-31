@@ -7,7 +7,13 @@ value from an array. If the key set changes, rebuild the table.
 ## Install
 
 Use Python 3.12 or later. The platform wheels include the native runtime,
-the offline code generators and the WebAssembly core.
+the offline code generators and the WebAssembly core. On Linux (`x86_64`
+and `aarch64`) and Windows (`x86_64`), the wheels also bundle the
+`PerfectHashCuda` plugin with a statically linked CUDA runtime: CPU paths
+run on machines without an NVIDIA driver, while GPU `Chm02`
+(`ph create --algorithm Chm02`) and GPU `CompactPilot`
+(`PERFECT_HASH_PILOT_CUDA=1`) activate automatically when a compatible
+NVIDIA GPU and driver are present.
 
 ```sh
 pip install tpn-perfecthash

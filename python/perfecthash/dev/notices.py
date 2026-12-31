@@ -29,7 +29,7 @@ NOTICES = ("LICENSE", "THIRD-PARTY-NOTICES.md")
 # explicitly, even when a repair tool adds a dependency transitively.
 _WHEEL_LIBRARY = re.compile(
     r"(?:"
-    r"(?:lib)?perfecthash(?:online(?:core)?|llvm|telemetry|hookagent|hookshim|icallpgo)?"
+    r"(?:lib)?perfecthash(?:online(?:core)?|llvm|cuda|telemetry|hookagent|hookshim|icallpgo)?"
     r"|functionhook|libllvm|libxml2|libzstd|libz|libffi|liblzma|libc\+\+"
     r"|msvcp140(?:_[12]|_atomic_wait|_codecvt_ids)?|vcruntime140(?:_1)?|concrt140"
     r")"

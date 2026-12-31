@@ -93,7 +93,9 @@ if(BATCH_NBUF_ENABLE_CUDA)
     find_package(CUDAToolkit REQUIRED)
     get_target_property(solver_version PerfectHash::PerfectHashCuda
                         PERFECTHASH_CUDA_VERSION)
-    if(solver_version)
+    get_target_property(solver_static_cudart PerfectHash::PerfectHashCuda
+                        PERFECTHASH_CUDA_STATIC_RUNTIME)
+    if(solver_version AND NOT solver_static_cudart)
         string(REGEX MATCH "^[0-9]+" solver_major "${solver_version}")
         if(NOT CUDAToolkit_VERSION_MAJOR EQUAL solver_major OR
            CUDAToolkit_VERSION VERSION_LESS solver_version)

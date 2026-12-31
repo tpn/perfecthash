@@ -2,6 +2,7 @@
 {% set version = environ.get("PERFECTHASH_CONDA_VERSION", "0.0.0") %}
 {% set source_url = environ.get("PERFECTHASH_CONDA_SOURCE_URL", "") | trim %}
 {% set source_sha256 = environ.get("PERFECTHASH_CONDA_SOURCE_SHA256", "") | trim %}
+{% set use_cuda = (cuda_compiler_version is defined) and (cuda_compiler_version != "None") %}
 
 package:
   name: {{ name }}-suite
@@ -153,8 +154,24 @@ outputs:
   - name: perfecthash-full
     build:
       skip: true  # [not linux]
+      {% if use_cuda %}
+      # PerfectHashCuda links libcudart_static + libcudadevrt and resolves
+      # libcuda.so.1 lazily via dlopen, so CPU-only environments must not
+      # inherit __cuda, cuda-cudart, or libcurand runtime constraints.
+      ignore_run_exports_from:
+        - {{ compiler('cuda') }}
+        - cuda-cudart-dev
+        - cuda-cudart-static
+        - libcurand-dev
+      ignore_run_exports:
+        - __cuda
+        - cuda-version
+        - cuda-cudart
+        - libcurand
+      {% endif %}
       script:
         - export PERFECTHASH_BUILD_PROFILE=full
+        - export PERFECTHASH_USE_CUDA={{ "ON" if use_cuda else "OFF" }}
         - export PERFECTHASH_VERSION_OVERRIDE={{ version }}
         - bash "${RECIPE_DIR}/build.sh"
     files:
@@ -170,6 +187,9 @@ outputs:
         - {{ stdlib("c") }}
         - {{ compiler('c') }}
         - {{ compiler('cxx') }}
+        {% if use_cuda %}
+        - {{ compiler('cuda') }}
+        {% endif %}
         - cmake >=3.20
         - python
         - ninja
@@ -179,6 +199,12 @@ outputs:
       host:
         - llvmdev >=15
         - llvm >=15  # Exports the linked libLLVM ABI pin.
+        {% if use_cuda %}
+        - cuda-version {{ cuda_compiler_version }}
+        - cuda-cudart-dev
+        - cuda-cudart-static
+        - libcurand-dev
+        {% endif %}
       run_constrained:
         - perfecthash-online-llvm-jit <0a0
         - perfecthash-online-rawdog-and-llvm-jit <0a0
@@ -188,8 +214,13 @@ outputs:
         - python
       commands:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
+        - test -f $PREFIX/include/PerfectHash/PerfectHashCudaDeviceView.cuh
+        - test -f $PREFIX/include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh
         - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
         - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
+        {% if use_cuda %}
+        - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashCuda.so"
+        {% endif %}
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
         - test -f $PREFIX/lib/cmake/PhString/PhStringConfig.cmake
         - test -f $PREFIX/lib/PhString/Release/libPhString.a

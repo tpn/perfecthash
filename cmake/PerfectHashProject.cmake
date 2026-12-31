@@ -24,6 +24,12 @@ if(DEFINED HookPenter AND NOT DEFINED PERFECTHASH_ENABLE_PENTER)
 endif()
 
 option(PERFECTHASH_USE_CUDA "Enable CUDA support if available" OFF)
+option(PERFECTHASH_STATIC_CUDART
+       "Link the CUDA runtime statically into PerfectHashCuda when available"
+       ON)
+option(PERFECTHASH_CUDA_COMPRESS_FATBIN
+       "Compress all device images in CUDA fatbinaries"
+       ON)
 option(PERFECTHASH_ENABLE_PENTER "Enable FunctionHook support" OFF)
 # Dependencies should build just the requested targets with portable flags.
 option(PERFECTHASH_ENABLE_NATIVE_ARCH "Default to -march=native unless -march or -mcpu is specified"

@@ -10,6 +10,8 @@ Param(
     [string]$InstallDir = $env:INSTALL_DIR,
     [string]$StageDir = $env:STAGE_DIR,
     [string]$DistDir = $env:DIST_DIR,
+    [string]$CudaArchitectures = $env:CMAKE_CUDA_ARCHITECTURES,
+    [switch]$UseCuda,
     [switch]$SkipTests,
     [switch]$SmokeTest,
     [switch]$SkipInstall,
@@ -35,6 +37,8 @@ Options:
   -InstallDir <dir>      Install directory
   -StageDir <dir>        Staging directory for the package folder
   -DistDir <dir>         Artifact output directory
+  -CudaArchitectures <a> CUDA architectures list (defaults to CMAKE_CUDA_ARCHITECTURES)
+  -UseCuda               Enable PERFECTHASH_USE_CUDA=ON (or set USE_CUDA/PERFECTHASH_USE_CUDA)
   -SkipTests             Skip ctest
   -SmokeTest             Run PerfectHashCreate from the full-profile ZIP
   -SkipInstall           Skip cmake --install
@@ -180,14 +184,30 @@ Write-Host "build dir: $BuildDir"
 Write-Host "install dir: $InstallDir"
 Write-Host "dist dir: $DistDir"
 
-Invoke-Run @("cmake", "-S", $rootDir, "-B", $BuildDir,
+$enableCuda = $UseCuda.IsPresent -or `
+    ($env:USE_CUDA -match '^(1|ON|TRUE|YES)$') -or `
+    ($env:PERFECTHASH_USE_CUDA -match '^(1|ON|TRUE|YES)$')
+$cudaOption = if ($enableCuda) { "ON" } else { "OFF" }
+
+$cmakeArgs = @("cmake", "-S", $rootDir, "-B", $BuildDir,
     "-G", $Generator,
     "-DCMAKE_INSTALL_PREFIX=$InstallDir",
     "-DCMAKE_BUILD_TYPE=$Configuration",
     "-DPERFECTHASH_VERSION_OVERRIDE=$version",
     "-DPERFECTHASH_BUILD_PROFILE=$BuildProfile",
+    "-DPERFECTHASH_USE_CUDA=$cudaOption",
     "-DPERFECTHASH_ENABLE_TESTS=ON",
     "-DBUILD_TESTING=ON")
+if ($env:CMAKE_CUDA_COMPILER) {
+    $cmakeArgs += "-DCMAKE_CUDA_COMPILER=$($env:CMAKE_CUDA_COMPILER)"
+}
+if ($env:CUDAToolkit_ROOT) {
+    $cmakeArgs += "-DCUDAToolkit_ROOT=$($env:CUDAToolkit_ROOT)"
+}
+if ($CudaArchitectures) {
+    $cmakeArgs += "-DCMAKE_CUDA_ARCHITECTURES=$CudaArchitectures"
+}
+Invoke-Run $cmakeArgs
 
 Invoke-Run @("cmake", "--build", $BuildDir, "--config", $Configuration, "--parallel")
 
@@ -196,11 +216,28 @@ if (-not $SkipTests) {
     if (-not (Test-Path $keys)) {
         throw "missing keys\HologramWorld-31016.keys for tests"
     }
-    Invoke-Run @("ctest", "--test-dir", $BuildDir, "--output-on-failure", "--no-tests=error", "-C", $Configuration, "--timeout", "300")
+    $hasCudaDevice = $false
+    if ($enableCuda -and -not $DryRun) {
+        & $python -c "import ctypes, sys; d = ctypes.WinDLL('nvcuda.dll'); c = ctypes.c_int(0); sys.exit(0 if d.cuInit(0) == 0 and d.cuDeviceGetCount(ctypes.byref(c)) == 0 and c.value > 0 else 1)" 2>$null
+        $hasCudaDevice = ($LASTEXITCODE -eq 0)
+    }
+    if ($enableCuda -and -not $DryRun -and -not $hasCudaDevice) {
+        Write-Host "no visible CUDA GPU/driver; running non-GPU CTests plus driver-less CUDA plugin/CMake checks"
+        Invoke-Run @("ctest", "--test-dir", $BuildDir, "--output-on-failure", "--no-tests=error", "-C", $Configuration, "-LE", "cuda", "--timeout", "300")
+        Invoke-Run @("ctest", "--test-dir", $BuildDir, "--output-on-failure", "--no-tests=error", "-C", $Configuration, "-R", "^perfecthash[.]cuda[.](pilot_loader|best-graph-ownership|link64[.]context|cmake[.])", "--timeout", "600")
+    } else {
+        Invoke-Run @("ctest", "--test-dir", $BuildDir, "--output-on-failure", "--no-tests=error", "-C", $Configuration, "--timeout", "300")
+    }
 }
 
 if (-not $SkipInstall) {
     Invoke-Run @("cmake", "--install", $BuildDir, "--config", $Configuration)
+    if ($enableCuda -and -not $DryRun) {
+        $cudaDll = Join-Path $InstallDir "bin\PerfectHashCuda.dll"
+        if (-not (Test-Path -LiteralPath $cudaDll)) {
+            throw "expected $cudaDll when PERFECTHASH_USE_CUDA=ON"
+        }
+    }
 }
 
 if (-not $SkipPackage) {

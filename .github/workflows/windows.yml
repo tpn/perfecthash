@@ -301,24 +301,8 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $base = 'https://developer.download.nvidia.com/compute/cuda/redist'
           $cuda = Join-Path $env:RUNNER_TEMP 'cuda'
-          New-Item -ItemType Directory -Path $cuda | Out-Null
-          $manifest = Join-Path $env:RUNNER_TEMP 'redistrib_13.5.1.json'
-          curl.exe --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$base/redistrib_13.5.1.json" -o $manifest
-          if ((Get-FileHash $manifest).Hash -ne '81F1329F2A63653BBC90CA8C4BDBB818490FAA2F44073E48085FB72FE8BFF443') {
-            throw 'Unexpected CUDA 13.5.1 manifest checksum'
-          }
-          $packages = Get-Content -Raw $manifest | ConvertFrom-Json
-          foreach ($name in 'cuda_nvcc', 'cuda_crt', 'cuda_cudart', 'cccl', 'libnvvm', 'libcurand') {
-            $package = $packages.$name.'windows-x86_64'
-            $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
-            curl.exe --proto '=https' --proto-redir '=https' -fsSL --retry 3 "$base/$($package.relative_path)" -o $archive
-            if ((Get-FileHash $archive).Hash -ne $package.sha256) {
-              throw "Unexpected checksum for $name"
-            }
-            tar.exe -xf $archive -C $cuda --strip-components 1
-          }
+          python ci/install-cuda-redist.py --dest $cuda
           "CUDA_PATH=$cuda" >> $env:GITHUB_ENV
           "$cuda\bin" >> $env:GITHUB_PATH
           "$cuda\bin\x64" >> $env:GITHUB_PATH

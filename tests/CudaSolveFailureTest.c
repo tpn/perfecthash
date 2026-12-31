@@ -139,6 +139,7 @@ CheckAssignmentFailures(
 
     if (PendingError) {
         cudaError_t Error;
+        BOOLEAN ErrorMatches;
 
         OriginalVerify = GraphCuInterface.Verify;
         GraphCuInterface.Verify = VerifyWithInvalidGrid;
@@ -150,10 +151,15 @@ CheckAssignmentFailures(
                                             &Table);
         GraphCuInterface.Verify = OriginalVerify;
         Error = cudaGetLastError();
+#if defined(PH_TEST_STATIC_CUDART) && PH_TEST_STATIC_CUDART
+        ErrorMatches = (Error == cudaSuccess);
+#else
+        ErrorMatches = (Error == cudaErrorInvalidConfiguration ||
+                        Error == cudaErrorInvalidValue);
+#endif
         if (OperationError != PH_E_CUDA_ERROR ||
             Result != PH_E_TABLE_VERIFICATION_FAILED || Table ||
-            (Error != cudaErrorInvalidConfiguration &&
-             Error != cudaErrorInvalidValue)) {
+            !ErrorMatches) {
             fprintf(stderr,
                     "Invalid CUDA grid: verify=0x%08x result=0x%08x "
                     "table=%p error=%d\n",
