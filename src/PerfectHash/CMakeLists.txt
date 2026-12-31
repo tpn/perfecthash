@@ -3455,6 +3455,19 @@ set_target_properties(
     OUTPUT_NAME PerfectHashOnlineCore
 )
 
+# C-only consumers cannot use the C++ linker for bsthreadpool.cpp.
+# Export the producer's runtime for C links, even with a different compiler.
+if(PERFECTHASH_IS_LINUX)
+    foreach(ph_runtime IN ITEMS stdc++ c++)
+        if(ph_runtime IN_LIST CMAKE_CXX_IMPLICIT_LINK_LIBRARIES)
+            foreach(ph_archive ${online_static_target} ${online_core_static_target})
+                target_link_libraries(${ph_archive} INTERFACE
+                    "$<$<LINK_LANGUAGE:C>:${ph_runtime}>")
+            endforeach()
+        endif()
+    endforeach()
+endif()
+
 set(llvm_target PerfectHashLLVM)
 
 if(PERFECTHASH_HAS_LLVM)

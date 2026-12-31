@@ -127,6 +127,29 @@ The script selects x86-64 or ARM64 and puts the SDK in
 `~/.local/bin`. Put the `export PATH` line in your shell's startup
 file to keep it on `PATH`.
 
+If your application selects the LLVM JIT, check which runtime the SDK plugin
+needs. For example, both Linux architectures in the 1.0.0rc1 native archives
+require `libLLVM.so.23.1`. The required library can change between releases.
+
+```bash
+sdk="$HOME/.local/share/perfecthash/1.0.0rc1"
+case "$(uname -s)" in
+  Linux)  ldd "$sdk/lib/libPerfectHashLLVM.so" ;;
+  Darwin) otool -L "$sdk/lib/libPerfectHashLLVM.dylib" ;;
+esac
+```
+
+If the loader cannot find a dependency,
+install the matching LLVM runtime for your architecture and make its library
+directory visible to the application. For example, on Linux with LLVM in
+`/opt/llvm/lib`, you can set the search path for a single invocation.
+
+```bash
+LD_LIBRARY_PATH="/opt/llvm/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./lookup
+```
+
+RawDog works without LLVM.
+
 If the **0.74.0 archive on Apple Silicon** reports
 `Library not loaded: @rpath/libc++.1.dylib`, try the system C++ runtime for
 that invocation alone. Leave the rest of your shell environment unchanged.
@@ -227,6 +250,11 @@ add_executable(lookup main.c)
 target_link_libraries(lookup PRIVATE PerfectHash::PerfectHashOnlineCore)
 ```
 
+To link the static core, use `PerfectHash::PerfectHashOnlineCoreStatic`.
+On Linux its thread pool uses C++. A C-only project can link the archive
+when the SDK exports the matching C++ runtime and the linker can find it.
+For older SDKs, keep `LANGUAGES C CXX` even if all your sources are C.
+
 Set `CMAKE_PREFIX_PATH` to the specific installed SDK directory. For example,
 after installing the final 1.0.0 archive on Linux or macOS, run
 
@@ -244,7 +272,10 @@ and run `.\build\Release\lookup.exe`. For source embedding, see the
 
 From a source checkout, choose the profile when configuring the **SDK**.
 The examples use CMake 3.20+, Ninja, Python 3 and C11/C++17 compilers. RawDog emits
-machine code on x86-64 or ARM64. For LLVM, use LLVM 15 or newer.
+machine code on x86-64 or ARM64. Both profiles with `llvm` in their name
+require development files for LLVM 15 or newer at configure time. Set
+`-DLLVM_DIR=/path/to/lib/cmake/llvm` if CMake cannot find `LLVMConfig.cmake`.
+The `full` profile can build without LLVM.
 
 ::: {.table-responsive}
 | `PERFECTHASH_BUILD_PROFILE` | Choose it for |
