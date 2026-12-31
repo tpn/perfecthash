@@ -937,7 +937,7 @@
       return `${btn}${subLine ? `<span class="phb-cell-sub">${esc(subLine)}</span>` : ""}`;
     }
 
-    function selectSotaCategory(category) {
+    function selectSotaCategory(category = data.sota_explorer.categories[0]?.id || "caller_id_100k") {
       const gpu = category === "gpu_50m_and_probe";
       state.sotaCategory = category;
       state.sotaMachine = "all";
@@ -966,19 +966,12 @@
       const h = (window.location.hash || "").replace(/^#/, "");
       state.focusHw = "";
       if (!h) return;
-      if (h.startsWith("tab-")) {
-        const cand = h.slice(4);
-        if (TABS.some((t) => t.id === cand)) state.tab = cand;
-        return;
-      }
-      const params = new URLSearchParams(h);
+      const params = new URLSearchParams(h.replace(/^tab-/, "tab="));
       const tab = params.get("tab");
       const t = tab === "use-cases" ? "usecases" : tab;
       if (t && TABS.some((x) => x.id === t)) state.tab = t;
-      const cat = params.get("cat");
-      if (cat && cat !== state.sotaCategory && data.sota_explorer.categories.some((c) => c.id === cat)) {
-        selectSotaCategory(cat);
-      }
+      const cat = data.sota_explorer.categories.find((c) => c.id === params.get("cat"));
+      if (t === "sota" || cat) selectSotaCategory(cat?.id);
       const hw = params.get("hw");
       if (hw && hwCatalog[hw]) focusHardware(hw);
     }
@@ -1001,7 +994,7 @@
       }
     }
 
-    selectSotaCategory(data.sota_explorer.categories[0]?.id || "caller_id_100k");
+    selectSotaCategory();
     syncFromHash();
 
     // ------------------------------------------------------------------------
@@ -2415,6 +2408,11 @@
         .map((r) => ({ ...r, hw_id: resolveSotaHwId(r.machine_id, hwCatalog, kind) }));
       const speeds = cat.columns.filter((c) => c.key !== "bpk" && rows.some((r) => r[c.key] != null && r.bpk != null));
       const speedCol = speeds.find((c) => c.key === state.sotaMetric) || speeds[0];
+      if (!rows.some((r) => r[state.sorts.sota.key] != null)) {
+        // Probe-only workloads have no build time. Solve-only rows lack space.
+        const metric = speedCol || cat.columns.find((c) => rows.some((r) => r[c.key] != null));
+        if (metric) state.sorts.sota = { key: metric.key, dir: metric.better === "higher" ? "desc" : "asc" };
+      }
       const scatterPts = rows
         .filter((r) => r.bpk != null && speedCol && r[speedCol.key] != null)
         .map((r) => {

@@ -1446,9 +1446,9 @@ def _archived_gpu_run(item: dict[str, Any]) -> dict[str, Any]:
     if protocol == "dictionary":
         if row["output"] == "index":
             boundary += ", unchecked index only, no key verification or row storage"
-        elif row["build_boundary"] == "setup":
+        elif row.get("build_boundary") == "setup":
             boundary += ", resident keys, ready at end of setup"
-        else:
+        elif row.get("build_boundary") == "device_input":
             boundary += ", resident keys, ready time separate"
     if row.get("query_device") == "CPU":
         boundary += ", CPU queries excluded"

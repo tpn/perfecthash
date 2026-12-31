@@ -131,6 +131,38 @@ test("SOTA category links reset hardware, workload and metric like the buttons",
   assert.equal(sortedColumn(), "batch_ns");
 });
 
+test("active and bare SOTA links restore the same defaults as a fresh visit", () => {
+  const { root, window, url } = benchmarkPage("#tab=sota");
+  const machine = root.querySelector("[data-sota-machine]");
+  machine.value = "apple-m1";
+  machine.emit("change");
+  assert.match(root.innerHTML, /value="apple-m1" selected/);
+  url.hash = "#tab=sota&cat=caller_id_100k";
+  window.emit("hashchange");
+  assert.match(root.innerHTML, /value="all" selected>All hardware/);
+  for (const fragment of ["#tab=sota", "#tab-sota"]) {
+    url.hash = "#tab=sota&cat=gpu_50m_and_probe";
+    window.emit("hashchange");
+    url.hash = fragment;
+    window.emit("hashchange");
+    assert.match(root.innerHTML, /value="batch_ns" selected/);
+  }
+});
+
+test("probe-only SOTA workloads rank by the available probe rate", () => {
+  const { root, data } = benchmarkPage("#tab=sota&cat=gpu_50m_and_probe");
+  const probes = data.sota_matrix.filter(r => r.machine_id === "nvidia-b200" && r.protocol === "options");
+  for (const [key, value] of [["machine", "nvidia-b200"], ["case", probes[0].case_label]]) {
+    const control = root.querySelector(`[data-sota-${key}]`);
+    control.value = value;
+    control.emit("change");
+  }
+  assert.match(root.innerHTML, /is-sorted" data-sort-table="sota" data-sort-key="probe_gprobes_s"/);
+  const rates = [...root.innerHTML.matchAll(/<td data-label="Probe rate [^>]+><span [^>]+>([\d.]+)/g)];
+  const expected = Array.from(probes, r => r.probe_gprobes_s.toFixed(2)).sort((a, b) => b - a);
+  assert.deepEqual(rates.map(m => m[1]), expected);
+});
+
 test("hardware links preserve compatible filters and reveal hidden targets", () => {
   const { root, window, url } = benchmarkPage("#tab=hardware");
   root.querySelector("[data-hw-kind]").emit("click");
