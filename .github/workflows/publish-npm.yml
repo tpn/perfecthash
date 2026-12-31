@@ -19,11 +19,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 1.0.0rc0 or 1.0.0; defaults to latest git tag)"
+        description: "Release version (for publish=true, must match an exact v* tag on HEAD)"
         required: false
         type: string
       publish:
-        description: "Publish to npm via OIDC Trusted Publishing"
+        description: "Publish to npm via OIDC Trusted Publishing (requires exact release tag on HEAD)"
         required: false
         default: false
         type: boolean
@@ -43,7 +43,7 @@ jobs:
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       npm_version: ${{ steps.resolve.outputs.npm_version }}
-      npm_tag: ${{ steps.resolve.outputs.npm_tag }}
+      is_prerelease: ${{ steps.resolve.outputs.is_prerelease }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -51,7 +51,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Resolve release version and dist-tag
+      - name: Resolve release version
         id: resolve
         env:
           DISPATCH_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
@@ -60,12 +60,19 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             requested="$GITHUB_REF_NAME"
+          elif [[ "$DISPATCH_PUBLISH" == true ]]; then
+            if [[ -n "$DISPATCH_VERSION" ]]; then
+              requested="$DISPATCH_VERSION"
+            else
+              if ! requested="$(git describe --tags --exact-match --match 'v[0-9]*' "$GITHUB_SHA" 2>/dev/null)"; then
+                echo "error: manual publish requires HEAD ($GITHUB_SHA) to carry an exact v* release tag" >&2
+                exit 1
+              fi
+            fi
           elif [[ -n "$DISPATCH_VERSION" ]]; then
             requested="$DISPATCH_VERSION"
-          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            requested="1.0.0rc0"
           else
-            requested="$(git describe --tags --exact-match --match 'v[0-9]*' 2>/dev/null || git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v1.0.0rc0)"
+            requested="$(git describe --tags --exact-match --match 'v[0-9]*' "$GITHUB_SHA" 2>/dev/null || echo v1.0.0rc0)"
           fi
           source ci/release-common.sh
           parse_release_version "$requested"
@@ -73,20 +80,18 @@ jobs:
             echo "error: npm versions cannot distinguish SemVer +build metadata ($semver); use X.Y.Z[rcN]" >&2
             exit 1
           fi
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$(git rev-parse --verify "refs/tags/v${version}^{commit}")" = "$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == push || "$DISPATCH_PUBLISH" == true ]]; then
+            if ! tag_commit="$(git rev-parse --verify "refs/tags/v${version}^{commit}" 2>/dev/null)" ||
+               [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+              echo "error: refs/tags/v${version} must exist and point to HEAD ($GITHUB_SHA)" >&2
+              exit 1
+            fi
             verify_release_ancestry "$version" "$GITHUB_SHA"
-          elif [[ "$DISPATCH_PUBLISH" == true ]]; then
-            verify_release_ancestry "$version" "$GITHUB_SHA"
-          fi
-          npm_tag="latest"
-          if [[ "$is_prerelease" == true ]]; then
-            npm_tag="next"
           fi
           {
             echo "version=$version"
             echo "npm_version=$semver"
-            echo "npm_tag=$npm_tag"
+            echo "is_prerelease=$is_prerelease"
           } >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
@@ -146,6 +151,9 @@ jobs:
     needs: verify
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-npm-registry
+      cancel-in-progress: false
     environment:
       name: npm
       url: https://www.npmjs.com/package/perfecthash
@@ -159,34 +167,75 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Re-verify release ancestry in protected environment
+      - name: Re-verify exact release tag and branch ancestry
         env:
           RELEASE_VERSION: ${{ needs.verify.outputs.version }}
         run: |
           set -euo pipefail
           source ci/release-common.sh
           parse_release_version "$RELEASE_VERSION"
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$(git rev-parse --verify "refs/tags/v${version}^{commit}")" = "$GITHUB_SHA"
-          fi
+          test "$(git rev-parse --verify "refs/tags/v${version}^{commit}")" = "$GITHUB_SHA"
           verify_release_ancestry "$version" "$GITHUB_SHA"
 
-      - name: Check whether version is already published on npm
+      - name: Check npm registry state and select dist-tag
         id: check
         env:
           NPM_VERSION: ${{ needs.verify.outputs.npm_version }}
+          IS_PRERELEASE: ${{ needs.verify.outputs.is_prerelease }}
         run: |
           set -euo pipefail
           status="$(curl -sS --proto '=https' --tlsv1.2 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/perfecthash/${NPM_VERSION}")"
           if [[ "$status" == 200 ]]; then
             echo "perfecthash@${NPM_VERSION} is already published on npm; skipping."
             echo "needs_publish=false" >> "$GITHUB_OUTPUT"
-          elif [[ "$status" == 404 ]]; then
-            echo "needs_publish=true" >> "$GITHUB_OUTPUT"
-          else
+            exit 0
+          elif [[ "$status" != 404 ]]; then
             echo "error: unexpected HTTP status $status querying registry.npmjs.org for perfecthash@${NPM_VERSION}" >&2
             exit 1
           fi
+
+          if [[ "$IS_PRERELEASE" == true ]]; then
+            npm_tag="next"
+          else
+            tags_file="$(mktemp)"
+            tags_status="$(curl -sS --proto '=https' --tlsv1.2 -o "$tags_file" -w '%{http_code}' "https://registry.npmjs.org/-/package/perfecthash/dist-tags")"
+            if [[ "$tags_status" == 404 ]]; then
+              npm_tag="latest"
+            elif [[ "$tags_status" == 200 ]]; then
+              npm_tag="$(python3 - "$NPM_VERSION" "$tags_file" <<'PY'
+          import json, pathlib, re, sys
+          cand = sys.argv[1]
+          data = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
+          cur = data.get("latest", "")
+          m_cand = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", cand)
+          m_cur = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", cur)
+          if not m_cand:
+              raise SystemExit(f"Expected stable SemVer candidate, got {cand!r}")
+          cand_t = tuple(int(x) for x in m_cand.groups())
+          if m_cur and tuple(int(x) for x in m_cur.groups()) > cand_t:
+              print(f"release-{cand_t[0]}.{cand_t[1]}")
+          else:
+              print("latest")
+          PY
+              )"
+            else
+              rm -f "$tags_file"
+              echo "error: unexpected HTTP status $tags_status querying npm dist-tags" >&2
+              exit 1
+            fi
+            rm -f "$tags_file"
+          fi
+          {
+            echo "needs_publish=true"
+            echo "npm_tag=$npm_tag"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Download verified npm tarball
+        if: steps.check.outputs.needs_publish == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-perfecthash-${{ needs.verify.outputs.version }}
+          path: ${{ runner.temp }}/verified-npm
 
       - name: Setup Node.js
         if: steps.check.outputs.needs_publish == 'true'
@@ -204,16 +253,20 @@ jobs:
           fi
           echo "Using node $(node --version), npm $(npm --version)"
 
-      - name: Publish to npm via OIDC Trusted Publishing
+      - name: Publish verified tarball to npm via OIDC Trusted Publishing
         if: steps.check.outputs.needs_publish == 'true'
         working-directory: npm
         env:
           NPM_VERSION: ${{ needs.verify.outputs.npm_version }}
-          NPM_TAG: ${{ needs.verify.outputs.npm_tag }}
+          NPM_TAG: ${{ steps.check.outputs.npm_tag }}
+          VERIFIED_TGZ: ${{ runner.temp }}/verified-npm/perfecthash-${{ needs.verify.outputs.npm_version }}.tgz
         run: |
           set -euo pipefail
           unset NODE_AUTH_TOKEN NPM_TOKEN
           rm -f "$HOME/.npmrc"
+          test -f "$VERIFIED_TGZ"
+          mkdir -p "$RUNNER_TEMP/fresh-npm"
           npm version "$NPM_VERSION" --no-git-tag-version --allow-same-version
-          npm run build
-          npm publish --provenance --access public --tag "$NPM_TAG"
+          npm pack --pack-destination "$RUNNER_TEMP/fresh-npm"
+          cmp -s "$VERIFIED_TGZ" "$RUNNER_TEMP/fresh-npm/perfecthash-${NPM_VERSION}.tgz"
+          npm publish "$VERIFIED_TGZ" --provenance --access public --tag "$NPM_TAG"

@@ -18,15 +18,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 1.0.0rc0 or 1.0.0; defaults to latest git tag)"
-        required: false
-        type: string
-      crate_version:
-        description: "Optional Cargo SemVer override (defaults to workspace version, with -rc.N on RCs)"
+        description: "Release version (for publish=true, must match an exact v* tag on HEAD)"
         required: false
         type: string
       publish:
-        description: "Publish to crates.io via OIDC Trusted Publishing"
+        description: "Publish to crates.io via OIDC Trusted Publishing (requires exact release tag on HEAD)"
         required: false
         default: false
         type: boolean
@@ -74,25 +70,33 @@ jobs:
         id: resolve
         env:
           DISPATCH_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
-          DISPATCH_CRATE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.crate_version || '' }}
           DISPATCH_PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'true' || 'false' }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             requested="$GITHUB_REF_NAME"
+          elif [[ "$DISPATCH_PUBLISH" == true ]]; then
+            if [[ -n "$DISPATCH_VERSION" ]]; then
+              requested="$DISPATCH_VERSION"
+            else
+              if ! requested="$(git describe --tags --exact-match --match 'v[0-9]*' "$GITHUB_SHA" 2>/dev/null)"; then
+                echo "error: manual publish requires HEAD ($GITHUB_SHA) to carry an exact v* release tag" >&2
+                exit 1
+              fi
+            fi
           elif [[ -n "$DISPATCH_VERSION" ]]; then
             requested="$DISPATCH_VERSION"
-          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            requested="1.0.0rc0"
           else
-            requested="$(git describe --tags --exact-match --match 'v[0-9]*' 2>/dev/null || git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v1.0.0rc0)"
+            requested="$(git describe --tags --exact-match --match 'v[0-9]*' "$GITHUB_SHA" 2>/dev/null || echo v1.0.0rc0)"
           fi
           source ci/release-common.sh
           parse_release_version "$requested"
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$(git rev-parse --verify "refs/tags/v${version}^{commit}")" = "$GITHUB_SHA"
-            verify_release_ancestry "$version" "$GITHUB_SHA"
-          elif [[ "$DISPATCH_PUBLISH" == true ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push || "$DISPATCH_PUBLISH" == true ]]; then
+            if ! tag_commit="$(git rev-parse --verify "refs/tags/v${version}^{commit}" 2>/dev/null)" ||
+               [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+              echo "error: refs/tags/v${version} must exist and point to HEAD ($GITHUB_SHA)" >&2
+              exit 1
+            fi
             verify_release_ancestry "$version" "$GITHUB_SHA"
           fi
           base_crate_version="$(python3 -c '
@@ -100,13 +104,7 @@ jobs:
           data = tomllib.loads(pathlib.Path("rust/Cargo.toml").read_text(encoding="utf-8"))
           print(data["workspace"]["package"]["version"])
           ')"
-          if [[ -n "$DISPATCH_CRATE_VERSION" ]]; then
-            if [[ ! "$DISPATCH_CRATE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
-              echo "error: invalid crate_version '$DISPATCH_CRATE_VERSION'" >&2
-              exit 1
-            fi
-            crate_version="$DISPATCH_CRATE_VERSION"
-          elif [[ "$is_prerelease" == true ]]; then
+          if [[ "$is_prerelease" == true ]]; then
             rc_num="${version##*rc}"
             crate_version="${base_crate_version%%-*}-rc.${rc_num}"
           else
@@ -165,32 +163,9 @@ jobs:
           test -f "$sys_dir/licenses/THIRD-PARTY.txt"
           test "$(tr -d '\n' < "$sys_dir/vendor/.perfecthash-source")" = "$(git rev-parse HEAD)"
 
-          python3 - "$safe_dir/Cargo.toml" "$sys_dir" <<'PY'
-          import pathlib, re, sys
-          manifest = pathlib.Path(sys.argv[1])
-          sys_dir = pathlib.Path(sys.argv[2]).as_posix()
-          text = manifest.read_text(encoding="utf-8")
-          patched, count = re.subn(
-              r'(^\[dependencies\.perfecthash-sys\]\n)',
-              rf'\1path = "{sys_dir}"\n',
-              text,
-              count=1,
-              flags=re.M,
-          )
-          if count != 1:
-              patched, count = re.subn(
-                  r'(perfecthash-sys\s*=\s*\{)',
-                  rf'\1 path = "{sys_dir}",',
-                  text,
-                  count=1,
-              )
-          if count != 1:
-              raise SystemExit(f"Failed to patch perfecthash-sys path in {manifest}")
-          manifest.write_text(patched, encoding="utf-8")
-          PY
-
-          cargo +stable test --manifest-path "$sys_dir/Cargo.toml" --offline
-          cargo +stable test --manifest-path "$safe_dir/Cargo.toml" --offline
+          patch_cfg="$(python3 -c 'import json, sys; print("patch.crates-io.perfecthash-sys.path=" + json.dumps(sys.argv[1]))' "$sys_dir")"
+          cargo +stable test --offline --manifest-path "$sys_dir/Cargo.toml" --config "$patch_cfg"
+          cargo +stable test --offline --manifest-path "$safe_dir/Cargo.toml" --config "$patch_cfg"
 
       - name: Upload verified .crate archives
         uses: actions/upload-artifact@v4
@@ -206,6 +181,9 @@ jobs:
     needs: verify
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-crates-registry
+      cancel-in-progress: false
     environment:
       name: crates-io
       url: https://crates.io/crates/perfecthash
@@ -224,16 +202,14 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Re-verify release ancestry in protected environment
+      - name: Re-verify exact release tag and branch ancestry
         env:
           RELEASE_VERSION: ${{ needs.verify.outputs.version }}
         run: |
           set -euo pipefail
           source ci/release-common.sh
           parse_release_version "$RELEASE_VERSION"
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            test "$(git rev-parse --verify "refs/tags/v${version}^{commit}")" = "$GITHUB_SHA"
-          fi
+          test "$(git rev-parse --verify "refs/tags/v${version}^{commit}")" = "$GITHUB_SHA"
           verify_release_ancestry "$version" "$GITHUB_SHA"
 
       - name: Check crates.io sparse index for existing versions
@@ -275,6 +251,18 @@ jobs:
           if [[ "$sys_published" == true && "$safe_published" == true ]]; then
             echo "perfecthash-sys@${CRATE_VERSION} and perfecthash@${CRATE_VERSION} are already published on crates.io; skipping."
             needs_publish=false
+          elif [[ "$sys_published" == true && "$safe_published" == false ]]; then
+            echo "Verifying published perfecthash-sys@${CRATE_VERSION} source revision matches HEAD ($GITHUB_SHA)..."
+            published_crate="$(mktemp)"
+            curl -fsSL --proto '=https' --tlsv1.2 \
+              -o "$published_crate" \
+              "https://static.crates.io/crates/perfecthash-sys/perfecthash-sys-${CRATE_VERSION}.crate"
+            published_rev="$(tar -xzOf "$published_crate" "perfecthash-sys-${CRATE_VERSION}/vendor/.perfecthash-source" | tr -d '\n')"
+            rm -f "$published_crate"
+            if [[ "$published_rev" != "$GITHUB_SHA" ]]; then
+              echo "error: published perfecthash-sys@${CRATE_VERSION} came from $published_rev, not HEAD ($GITHUB_SHA)" >&2
+              exit 1
+            fi
           fi
           {
             echo "sys_published=$sys_published"
@@ -334,13 +322,13 @@ jobs:
           if [[ "$SYS_PUBLISHED" != true ]]; then
             cargo +stable publish --manifest-path rust/Cargo.toml -p perfecthash-sys --allow-dirty
           else
-            echo "perfecthash-sys@${CRATE_VERSION} already published; skipping."
+            echo "perfecthash-sys@${CRATE_VERSION} already published from $GITHUB_SHA; skipping."
           fi
 
           if [[ "$SAFE_PUBLISHED" != true ]]; then
             echo "Waiting for perfecthash-sys@${CRATE_VERSION} in crates.io sparse index..."
             visible=false
-            for attempt in $(seq 1 30); do
+            for _ in $(seq 1 30); do
               if curl -fsSL --proto '=https' --tlsv1.2 "https://index.crates.io/pe/rf/perfecthash-sys" 2>/dev/null |
                  jq -e --arg v "$CRATE_VERSION" 'select(.vers == $v)' >/dev/null; then
                 visible=true
