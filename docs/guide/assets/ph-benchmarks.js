@@ -942,6 +942,30 @@
       return `${btn}${subLine ? `<span class="phb-cell-sub">${esc(subLine)}</span>` : ""}`;
     }
 
+    function selectSotaCategory(category) {
+      state.sotaCategory = category;
+      state.sotaMachine = "all";
+      state.sotaCase = "all";
+      state.sotaMetric = category === "gpu_50m_and_probe" ? "build_mkeys_s" : "batch_ns";
+      delete state.sorts.sota;
+    }
+
+    function matchesHardwareSearch(h) {
+      const q = state.hwSearch.trim().toLowerCase();
+      if (!q) return true;
+      const text = `${h.name} ${h.vendor} ${h.family} ${h.architecture} ${h.segment} ${h.cache_spec} ${h.isa_spec} ${h.narrative} ${h.release_year || ""}`;
+      return text.toLowerCase().includes(q);
+    }
+
+    function focusHardware(id) {
+      const target = hwCatalog[id];
+      state.tab = "hardware";
+      state.focusHw = id;
+      // Keep the current selection unless it hides the linked card.
+      if (state.hwKind !== target.kind) state.hwKind = "all";
+      if (!matchesHardwareSearch(target)) state.hwSearch = "";
+    }
+
     function syncFromHash() {
       const h = (window.location.hash || "").replace(/^#/, "");
       if (!h) return;
@@ -955,24 +979,25 @@
       const t = tab === "use-cases" ? "usecases" : tab;
       if (t && TABS.some((x) => x.id === t)) state.tab = t;
       const cat = params.get("cat");
-      if (cat && data.sota_explorer.categories.some((c) => c.id === cat)) state.sotaCategory = cat;
-      const hw = params.get("hw");
-      if (hw && hwCatalog[hw]) {
-        state.focusHw = hw;
-        state.tab = "hardware";
+      if (cat && cat !== state.sotaCategory && data.sota_explorer.categories.some((c) => c.id === cat)) {
+        selectSotaCategory(cat);
       }
+      const hw = params.get("hw");
+      if (hw && hwCatalog[hw]) focusHardware(hw);
     }
 
     function updateHash() {
       let next = "";
       if (state.tab === "hardware" && state.focusHw) {
         next = `#tab=hardware&hw=${encodeURIComponent(state.focusHw)}`;
+      } else if (state.tab === "sota") {
+        next = `#tab=sota&cat=${encodeURIComponent(state.sotaCategory)}`;
       } else if (state.tab !== "overview") {
         next = `#tab=${state.tab}`;
       }
       if (window.location.hash !== next) {
         try {
-          window.history.replaceState(null, "", next || window.location.pathname + window.location.search);
+          window.history.replaceState(window.history.state, "", next || window.location.pathname + window.location.search);
         } catch (_) {
           // ignore on file://
         }
@@ -2430,8 +2455,11 @@
         {
           key: "hardware",
           label: "Hardware",
-          render: (r) => hwNameCell(r.hw_id, r.hardware,
-            [r.environment, r.pinned === false ? "Unpinned" : "", r.source_commit?.slice(0, 8)].filter(Boolean).join(" · ")),
+          render: (r) => {
+            const revision = r.source_commit && [r.source_commit_scope, r.source_commit.slice(0, 8)].filter(Boolean).join(" ");
+            return hwNameCell(r.hw_id, r.hardware,
+              [r.environment, r.pinned === false ? "Unpinned" : "", revision].filter(Boolean).join(" · "));
+          },
         },
         { key: "case_label", label: "Workload" },
         ...(cat.columns || []).map((c) => ({
@@ -2691,17 +2719,9 @@
           ],
         }));
 
-      const q = state.hwSearch.trim().toLowerCase();
-      let items = hwList.filter((h) => {
-        if (state.hwKind !== "all" && h.kind !== state.hwKind) return false;
-        if (q) {
-          const hay = `${h.name} ${h.vendor} ${h.family} ${h.architecture} ${h.segment} ${h.cache_spec} ${h.isa_spec} ${h.narrative} ${h.release_year || ""}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      });
-
-      items = items.slice().sort((a, b) => {
+      const items = hwList.filter((h) =>
+        (state.hwKind === "all" || h.kind === state.hwKind) && matchesHardwareSearch(h)
+      ).sort((a, b) => {
         if (state.hwSort === "year_desc") return (b.release_year || 0) - (a.release_year || 0);
         if (state.hwSort === "year_asc") return (a.release_year || 9999) - (b.release_year || 9999);
         if (state.hwSort === "msrp_asc") return (a.msrp_usd || 1e9) - (b.msrp_usd || 1e9);
@@ -2939,10 +2959,7 @@
           event.stopPropagation();
           const targetHw = btn.getAttribute("data-hw-jump");
           if (targetHw && hwCatalog[targetHw]) {
-            state.tab = "hardware";
-            state.hwKind = "all";
-            state.hwSearch = "";
-            state.focusHw = targetHw;
+            focusHardware(targetHw);
             updateHash();
             render();
           }
@@ -3008,11 +3025,8 @@
 
       container.querySelectorAll("[data-sota-cat]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          state.sotaCategory = btn.getAttribute("data-sota-cat");
-          state.sotaMachine = "all";
-          state.sotaCase = "all";
-          state.sotaMetric = state.sotaCategory === "gpu_50m_and_probe" ? "build_mkeys_s" : "batch_ns";
-          delete state.sorts.sota;
+          selectSotaCategory(btn.getAttribute("data-sota-cat"));
+          updateHash();
           render();
         });
       });

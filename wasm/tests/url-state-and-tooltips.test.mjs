@@ -60,7 +60,7 @@ function page(search = "") {
     state: { saved: 1 },
     replaceState(state, _, href) {
       assert.equal(state, this.state);
-      url.href = href;
+      url.href = new URL(href, url).href;
     },
   };
   window.requestAnimationFrame = (callback) => callback();
@@ -77,6 +77,71 @@ function page(search = "") {
   }
   return { window, document, ids, url, context, load, ready };
 }
+
+function benchmarkPage(hash) {
+  const { document, window, url, context, load, ready } = page(hash);
+  const root = element();
+  document.include("[data-ph-benchmarks-hub]", root);
+  document.body = element();
+  document.documentElement = element();
+  Object.assign(context, {
+    URLSearchParams, CSS: { escape: String }, MutationObserver: class { observe() {} },
+  });
+  // Match the hub's replacement of its controls on every render.
+  let html;
+  Object.defineProperty(root, "innerHTML", {
+    get: () => html,
+    set(value) {
+      html = value;
+      for (const attr of ["sota-machine", "sota-case", "hw-search"]) {
+        const input = element();
+        input.focus = () => {};
+        root.include(`[data-${attr}]`, input);
+      }
+      root.include("[data-sota-cat]", element({ "data-sota-cat": "caller_id_100k" }));
+      root.include("[data-hw-kind]", element({ "data-hw-kind": "gpu" }));
+      root.include("[data-hw-jump]", element({ "data-hw-jump": "nvidia-gb300" }));
+    },
+  });
+  load("benchmarks-data", "ph-benchmarks");
+  ready();
+  return { root, window, url, data: context.PERFECTHASH_BENCHMARKS_DATA };
+}
+
+test("SOTA category links reset hardware, workload and metric like the buttons", () => {
+  const { root, window, url, data } = benchmarkPage("#tab=sota");
+  const cpu = data.sota_matrix.find(r => r.category_id === "caller_id_100k" && r.machine_id === "apple-m1");
+  for (const [key, value] of [["machine", cpu.machine_id], ["case", cpu.case_label]]) {
+    const control = root.querySelector(`[data-sota-${key}]`);
+    control.value = value;
+    control.emit("change");
+  }
+  assert.match(root.innerHTML, /value="apple-m1" selected/);
+  url.hash = "#tab=sota&cat=gpu_50m_and_probe";
+  window.emit("hashchange");
+  const gpuRows = data.sota_matrix.filter(r => r.category_id === "gpu_50m_and_probe");
+  assert.ok(root.innerHTML.includes(`${gpuRows.length} measurements`));
+  assert.match(root.innerHTML, /value="build_mkeys_s" selected/);
+  root.querySelector("[data-sota-cat]").emit("click");
+  assert.equal(url.hash, "#tab=sota&cat=caller_id_100k");
+  assert.match(root.innerHTML, /value="batch_ns" selected/);
+});
+
+test("hardware links preserve compatible filters and reveal hidden targets", () => {
+  const { root, window, url } = benchmarkPage("#tab=hardware");
+  root.querySelector("[data-hw-kind]").emit("click");
+  const search = root.querySelector("[data-hw-search]");
+  search.value = "GB300";
+  search.emit("input");
+  root.querySelector("[data-hw-jump]").emit("click");
+  assert.equal(url.hash, "#tab=hardware&hw=nvidia-gb300");
+  assert.match(root.innerHTML, /is-active" data-hw-kind="gpu"/);
+  assert.match(root.innerHTML, /value="GB300"/);
+  assert.match(root.innerHTML, /is-focused" id="hw-card-nvidia-gb300"/);
+  url.hash = "#tab=hardware&hw=apple-m1";
+  window.emit("hashchange");
+  assert.match(root.innerHTML, /is-focused" id="hw-card-apple-m1"/);
+});
 
 test("glossary covers every research key and registers in either script order", () => {
   for (const first of [true, false]) {

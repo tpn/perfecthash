@@ -1253,6 +1253,8 @@ def _group_measurements(cat: dict[str, Any], rows: list[dict[str, Any]]) -> None
         if not row["verified"]:
             raise ValueError(f"Unverified measurement for {row['machine_id']}")
         name = row["system"]
+        if row.get("hash") and row["hash"] not in name.split():
+            name += f" {row['hash']}"
         if row.get("requested_load") is not None:
             name += f" (load {row['requested_load']:g})"
         elif row.get("policy"):
@@ -1277,6 +1279,7 @@ def _group_measurements(cat: dict[str, Any], rows: list[dict[str, Any]]) -> None
                 "machine_id",
                 "machine_label",
                 "system_id",
+                "hash",
                 "protocol",
                 "case_label",
                 "source_commit",
@@ -1435,7 +1438,10 @@ def _archived_gpu_run(item: dict[str, Any]) -> dict[str, Any]:
     row["case_label"] = " · ".join(case)
     boundary = row.get("build_boundary", "probe only").replace("_", " ")
     if protocol == "dictionary":
-        boundary += ", resident keys, ready time separate"
+        if row["output"] == "index":
+            boundary += ", unchecked index only, no key verification or row storage"
+        else:
+            boundary += ", resident keys, ready time separate"
     if row.get("query_device") == "CPU":
         boundary += ", CPU queries excluded"
     row["notes"] = f"Archive · {boundary}"
@@ -1455,6 +1461,13 @@ def _add_gpu_measurements(cat: dict[str, Any], archive: dict[str, Any]) -> None:
         key: note.replace("Paper 2", "GPU study")
         for key, note in archive["protocols"].items()
     }
+    cat["protocols"]["dictionary_index"] = (
+        "Unchecked index only. Each probe returns a slot without key verification"
+        " or row storage. The 10M probes sample hits with replacement from resident"
+        " 62-bit synthetic integers in u64 words. Ready time equals build time."
+        " One construction, one warmup and median of seven synchronized wall times."
+        " Input uploads excluded."
+    )
     rows = []
     machines = {}
     for gpu in gpu_receipts():
