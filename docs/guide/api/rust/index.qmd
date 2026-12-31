@@ -72,9 +72,14 @@ By default `build.rs` compiles the static `online-rawdog-jit` profile from the r
 |---|---|---|
 | Linux | `x86_64`, `aarch64` | CI covers glibc. The bundled build uses `getentropy` (glibc 2.25 or later). |
 | macOS | `x86_64`, `aarch64` | Xcode command line tools and CMake |
-| Windows | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc` (experimental) | Use the matching MSVC Developer Command Prompt and Windows SDK. x64 also needs MASM. `crt-static` is rejected. Use a short target path. |
+| Windows | `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc` | Use the matching MSVC Developer Command Prompt and Windows SDK. x64 also needs MASM. `crt-static` is rejected. Use a short target path. |
 
 : Native build targets. `build.rs` stops with an error for any other target. {#tbl-rust-targets}
+
+For a native Windows ARM64 build, open the ARM64 Developer Command Prompt
+with Ninja on your PATH. Check that `rustc -vV` reports
+`host: aarch64-pc-windows-msvc`. Run `set CMAKE_GENERATOR=Ninja` before
+invoking Cargo to use the native ARM64 compiler.
 
 ### Prebuilt SDK overrides {#sec-rust-sdk}
 

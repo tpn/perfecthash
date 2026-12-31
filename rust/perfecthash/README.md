@@ -70,9 +70,9 @@ require no locking or allocation in Rust.
 
 ## Build
 
-Install Rust 1.85+ and CMake 3.20+ with C/C++ build tools. The bundled build needs neither
-LLVM nor CUDA. Linux and macOS support x86_64 and aarch64. Windows uses
-MSVC and the Windows SDK. Windows ARM64 support is experimental. See
+Install Rust 1.85+ and CMake 3.20+ with C/C++ build tools. The bundled
+build needs neither LLVM nor CUDA. Linux, macOS and Windows support
+x86_64 and aarch64. On Windows use MSVC and the Windows SDK. See
 [perfecthash-sys](https://crates.io/crates/perfecthash-sys) for SDK overrides.
 For Chm01 an external Unix SDK must handle worker creation failures
 without throwing or aborting. SDKs with the original C++ pool can abort
