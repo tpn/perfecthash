@@ -28,6 +28,7 @@ jobs:
   version:
     if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.validate.outputs.version }}
       cmake_version: ${{ steps.validate.outputs.cmake_version }}
@@ -76,6 +77,7 @@ jobs:
     needs: version
     name: linux-${{ matrix.arch }}-${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -143,6 +145,7 @@ jobs:
     needs: version
     name: macos-${{ matrix.arch }}-${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -220,6 +223,7 @@ jobs:
     needs: version
     name: windows-x86_64-${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     runs-on: windows-latest
+    timeout-minutes: 120
     env:
       RELEASE_VERSION: ${{ needs.version.outputs.version }}
       RELEASE_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
@@ -247,7 +251,20 @@ jobs:
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
-          vsversion: "2022"
+
+      - name: Check for NASM
+        id: nasm
+        shell: pwsh
+        run: |
+          if (!(Get-Command nasm.exe -ErrorAction SilentlyContinue)) {
+            'install=true' >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Install NASM
+        if: steps.nasm.outputs.install == 'true'
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+        with:
+          version: "2.16.01"
 
       - name: Build release and smoke-test the packaged CLI (full profile)
         shell: pwsh
@@ -288,7 +305,8 @@ jobs:
   publish_testpypi:
     name: publish-testpypi
     runs-on: ubuntu-24.04
-    needs: [linux, macos, windows]
+    timeout-minutes: 20
+    needs: [version, linux, macos, windows]
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.profile == 'full')
     environment:
       name: testpypi
@@ -297,6 +315,11 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
@@ -308,17 +331,12 @@ jobs:
           python-version: "3.12"
 
       - name: Collect Python wheels
+        env:
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
-          mkdir python-dist
-          while IFS= read -r -d '' wheel; do
-            cp "$wheel" python-dist/
-          done < <(find artifacts -type f -name '*.whl' -print0 | sort -z)
-          if ! compgen -G 'python-dist/*.whl' > /dev/null; then
-            echo "No PerfectHash wheels found in workflow artifacts." >&2
-            exit 1
-          fi
+          python3 ci/collect-wheels.py "$RELEASE_VERSION" artifacts python-dist
           ls -1 python-dist
 
       - name: Install Twine
@@ -337,7 +355,8 @@ jobs:
   publish_pypi:
     name: publish-pypi
     runs-on: ubuntu-24.04
-    needs: [publish_testpypi]
+    timeout-minutes: 20
+    needs: [version, publish_testpypi]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     environment:
       name: pypi
@@ -346,6 +365,11 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
@@ -357,17 +381,12 @@ jobs:
           python-version: "3.12"
 
       - name: Collect Python wheels
+        env:
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
-          mkdir python-dist
-          while IFS= read -r -d '' wheel; do
-            cp "$wheel" python-dist/
-          done < <(find artifacts -type f -name '*.whl' -print0 | sort -z)
-          if ! compgen -G 'python-dist/*.whl' > /dev/null; then
-            echo "No PerfectHash wheels found in workflow artifacts." >&2
-            exit 1
-          fi
+          python3 ci/collect-wheels.py "$RELEASE_VERSION" artifacts python-dist
           ls -1 python-dist
 
       - name: Install Twine
@@ -384,6 +403,7 @@ jobs:
   github_release:
     name: github-release
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     needs: [version, publish_pypi]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:

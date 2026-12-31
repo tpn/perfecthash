@@ -89,11 +89,40 @@ mkdir "$scratch/download"
 mv "$scratch"/example.tar.gz* "$scratch/download/"
 (cd "$scratch/download" && sha256sum --check example.tar.gz.sha256)
 
+# Exercise five-platform wheel collection and rejection paths.
+(
+  w_in="$scratch/wheels-in"
+  w_out="$scratch/wheels-out"
+  mkdir -p "$w_in/a" "$w_in/b"
+  for tag in \
+    py3-none-manylinux_2_28_x86_64 \
+    py3-none-manylinux_2_28_aarch64 \
+    py3-none-macosx_14_0_arm64 \
+    py3-none-macosx_14_0_x86_64 \
+    py3-none-win_amd64; do
+    touch "$w_in/a/tpn_perfecthash-1.0.0rc1-$tag.whl"
+  done
+  python3 ci/collect-wheels.py 1.0.0rc1 "$w_in" "$w_out"
+  [[ "$(find "$w_out" -maxdepth 1 -name '*.whl' | wc -l)" -eq 5 ]]
+
+  expect_failure python3 ci/collect-wheels.py 1.0.0rc0 "$w_in" "$scratch/w-bad-ver"
+  grep -q 'Unexpected wheel version' "$scratch/errors"
+
+  touch "$w_in/b/tpn_perfecthash-1.0.0rc1-py3-none-win_amd64.whl"
+  expect_failure python3 ci/collect-wheels.py 1.0.0rc1 "$w_in" "$scratch/w-dup"
+  grep -q 'Duplicate wheel filename' "$scratch/errors"
+  rm "$w_in/b/tpn_perfecthash-1.0.0rc1-py3-none-win_amd64.whl"
+
+  rm "$w_in/a/tpn_perfecthash-1.0.0rc1-py3-none-win_amd64.whl"
+  expect_failure python3 ci/collect-wheels.py 1.0.0rc1 "$w_in" "$scratch/w-missing"
+  grep -q "missing:.*'win_amd64'" "$scratch/errors"
+)
+
 git init -q --bare "$scratch/origin"
 git init -q -b main "$scratch/repo"
 mkdir "$scratch/repo/ci"
 cp ci/{cut-release,release-common,generate-release-notes,release-linux,release-macos}.sh \
-  ci/release-{windows.ps1,stage.py} "$scratch/repo/ci/"
+  ci/{collect-wheels,release-stage}.py ci/release-windows.ps1 "$scratch/repo/ci/"
 cd "$scratch/repo"
 printf 'set(PERFECTHASH_FALLBACK_VERSION "1.0.0")\n' > CMakeLists.txt
 (
@@ -262,3 +291,27 @@ printf '## Unreleased\nModern 1.0 notes\n' > RELEASE-NOTES.md
 ci/generate-release-notes.sh --tag v0.74.0 --output "$notes"
 grep -Fxq 'Retroactive 0.74.0 notes' "$notes"
 if grep -Fq 'Modern 1.0 notes' "$notes"; then ph_die 'leaked working-tree Unreleased into historical tag'; fi
+
+# Refuse empty curated notes when RELEASE-NOTES.md has neither the tag section nor Unreleased.
+printf '## v1.0.2\nOnly 1.0.2\n' > RELEASE-NOTES.md
+expect_failure ci/generate-release-notes.sh --version 1.0.3 --output "$notes"
+grep -q 'no curated release notes found' "$scratch/errors"
+git checkout -q -- RELEASE-NOTES.md
+
+# Allow historical tags that predate RELEASE-NOTES.md to render a commit summary.
+git checkout -q --orphan pre-notes
+git rm -rfq .
+printf 'legacy\n' > README.txt
+git add README.txt
+git commit -qm "legacy release before RELEASE-NOTES.md"
+git tag v0.57.0
+git checkout -q main
+ci/generate-release-notes.sh --tag v0.57.0 --output "$notes"
+grep -Fxq '# PerfectHash v0.57.0' "$notes"
+
+# Refuse tagging a stale ancestor commit behind the remote branch tip unless --allow-non-tip is passed.
+git checkout -q HEAD~1
+expect_failure ci/cut-release.sh --notes-output "$notes" --version 1.0.3 --branch release/1.0.x
+grep -q 'behind origin/release/1.0.x tip' "$scratch/errors"
+ci/cut-release.sh --notes-output "$notes" --version 1.0.3 --branch release/1.0.x --allow-non-tip --dry-run > /dev/null
+git checkout -q main

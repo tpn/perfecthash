@@ -492,19 +492,19 @@ names. A checkout can have more than one tag pointing at the same commit.
    git fetch origin 1.0.x --tags
    git status --short --branch
    git rev-parse HEAD origin/1.0.x
-   ci/cut-release.sh --version 1.0.0rc0 --dry-run
+   ci/cut-release.sh --version 1.0.0rc0 --branch 1.0.x --dry-run
    ci/generate-release-notes.sh --version 1.0.0rc0 --output candidate.md
    ```
 
    Inspect the rendered body, then move `candidate.md` out of the
    checkout. Keep the cumulative comparison against `v0.74.0`. Verify the
-   complete curated sections appear and the body stays below 125,000
-   characters. If the preview includes the full commit history, update
+   complete curated sections appear and the body stays below 60,000
+   bytes. If the preview includes the full commit history, update
    the release helper before tagging. For this release it should include
    a commit count and comparison link instead.
 
 2. **Tag and qualify.** Once approved, run
-   `ci/cut-release.sh --version 1.0.0rc0 --push`. Verify the annotated
+   `ci/cut-release.sh --version 1.0.0rc0 --branch 1.0.x --push`. Verify the annotated
    tag resolves to the reviewed commit. Check the GitHub prerelease
    flag and confirm the stable download still selects the prior final.
    Download the `full` archives and checksums. Test the

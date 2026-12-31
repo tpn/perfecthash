@@ -7,17 +7,20 @@
     param(
         [string]$Version = $env:PERFECTHASH_VERSION,
         [string]$Prefix = $env:PERFECTHASH_INSTALL_DIR,
+        [string]$Arch = $env:PERFECTHASH_ARCH,
         [switch]$DryRun,
         [switch]$Uninstall
     )
 
     $ErrorActionPreference = 'Stop'
     if ($env:OS -ne 'Windows_NT') { throw 'Use install.sh on Linux or macOS.' }
-    $arch = $env:PROCESSOR_ARCHITEW6432
+    $archRequested = [bool]$Arch
+    $arch = $Arch
+    if (!$arch) { $arch = $env:PROCESSOR_ARCHITEW6432 }
     if (!$arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
     switch ($arch) {
-        'AMD64' { $arch = 'x86_64' }
-        'ARM64' { $arch = 'arm64' }
+        { $_ -in 'AMD64', 'x86_64' } { $arch = 'x86_64' }
+        { $_ -in 'ARM64', 'arm64' } { $arch = 'arm64' }
         default { throw 'Expected x86_64 or arm64.' }
     }
 
@@ -38,7 +41,12 @@
 
     function Invoke-ReleaseDownload {
         curl.exe --disable --proto '=https' --proto-redir '=https' -fsS @args
-        if ($LASTEXITCODE) { throw "Download failed (curl exit $LASTEXITCODE)." }
+        if ($LASTEXITCODE) {
+            if ($arch -eq 'arm64') {
+                throw "Download failed (curl exit $LASTEXITCODE). If this release has no windows-arm64 archive at $base, set PERFECTHASH_ARCH=x86_64 (or pass -Arch x86_64) to install the x64 SDK under Windows ARM64 emulation."
+            }
+            throw "Download failed (curl exit $LASTEXITCODE). Check $base for published assets."
+        }
     }
 
     # Use command files so that launching the actual EXE loads the DLLs
@@ -86,6 +94,10 @@
         if ($DryRun) { return }
         if (!(Test-Path -LiteralPath $marker -PathType Leaf)) {
             throw "No managed install at $target."
+        }
+        $installed = [IO.File]::ReadAllText($marker)
+        if ($archRequested -and $installed -ne "windows-$arch") {
+            throw "Platform mismatch at $target (installed $installed, requested windows-$arch)."
         }
         foreach ($tool in $tools) {
             if ((Get-LauncherVersion $tool) -eq $Version) {
@@ -149,5 +161,6 @@
             Remove-Item -LiteralPath $file
         }
     }
-    Write-Host "Add $bin to PATH. For the Python ph CLI and Scope Studio, run uv tool install tpn-perfecthash"
+    $pyPkg = if ($Version -like '*rc*') { "tpn-perfecthash==$Version" } else { 'tpn-perfecthash' }
+    Write-Host "Add $bin to PATH. For the Python ph CLI and Scope Studio, run uv tool install `"$pyPkg`""
 } @args

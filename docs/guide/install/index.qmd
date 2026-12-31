@@ -51,7 +51,7 @@ ph --version
 If the versions differ, check which Python environment owns `ph`. Use
 `python -m perfecthash --version` to run the CLI with the same interpreter.
 To test a published release candidate in an isolated environment, pin its
-full version, for example `uvx --from 'tpn-perfecthash==1.0.0rc0' ph --version`.
+full version, for example `uvx --from 'tpn-perfecthash==1.0.0rc1' ph --version`.
 
 Continue to the [five-minute quickstart](../quickstart/index.qmd). For 32-bit
 keys, `ph create` and Python's `build_table()` in 1.0 default to CPU
@@ -75,7 +75,7 @@ Release candidates use a separate channel label. The publisher selects
 `/label/rc` in the channel name and pin the version in a new environment.
 
 ```bash
-mamba create -n ph-rc -c perfecthash/label/rc -c conda-forge perfecthash=1.0.0rc0
+mamba create -n ph-rc -c perfecthash/label/rc -c conda-forge perfecthash=1.0.0rc1
 mamba run -n ph-rc ph --version
 ```
 
@@ -97,9 +97,9 @@ to compare them.
 
 - Run `npm install perfecthash` in your JavaScript project for the
   [WebAssembly SDK](../api/wasm/index.qmd). It can build tables in a browser or load
-  a `.phwasm1` bundle from `ph wasm pack`. npm uses `next` for candidates,
-  with versions such as `1.0.0-rc.0`. Try the [live demo](../demo/index.qmd)
-  without installing a package.
+  a `.phwasm1` bundle from `ph wasm pack`. npm uses `next` for candidates
+  (`npm install perfecthash@next`), with versions such as `1.0.0-rc.1`. Try the
+  [live demo](../demo/index.qmd) without installing a package.
 - Run `cargo add perfecthash` in your Rust crate. The
   [Rust bindings](../api/rust/index.qmd) have their own version, `0.1.0` for SDK
   `1.0.0`. The default `perfecthash-sys` build compiles the bundled RawDog
@@ -142,12 +142,12 @@ For a published candidate, preview the paths, then install the same version.
 curl -fsSL --proto '=https' --proto-redir '=https' \
   https://perfecthash.trent.me/install.sh -o install.sh
 less install.sh
-bash install.sh --version 1.0.0rc0 --dry-run
-bash install.sh --version 1.0.0rc0
+bash install.sh --version 1.0.0rc1 --dry-run
+bash install.sh --version 1.0.0rc1
 ```
 
 Use `--prefix DIR` to change the parent directory of the version folders.
-To remove just this candidate, run `bash install.sh --version 1.0.0rc0 --uninstall`
+To remove just this candidate, run `bash install.sh --version 1.0.0rc1 --uninstall`
 with the same path settings.
 
 ### Windows
@@ -178,12 +178,12 @@ and leave the execution policy unchanged.
 
 ```powershell
 $install = [scriptblock]::Create($source)
-& $install -Version 1.0.0rc0 -DryRun
-& $install -Version 1.0.0rc0
+& $install -Version 1.0.0rc1 -DryRun
+& $install -Version 1.0.0rc1
 ```
 
 Use `-Prefix DIR` to choose the parent directory. Run
-`& $install -Version 1.0.0rc0 -Uninstall` with the same path settings
+`& $install -Version 1.0.0rc1 -Uninstall` with the same path settings
 to remove the candidate. If scripts are restricted, download the archive
 and checksum directly from the [release assets](https://github.com/tpn/perfecthash/releases).
 
@@ -206,7 +206,7 @@ directory at `<prefix>\bin` if the prefix contains non-ASCII characters.
 ::: {.table-responsive}
 | Environment variable | Meaning |
 |---|---|
-| `PERFECTHASH_VERSION` | Release to install, for example `1.0.0rc0` or `v1.0.0rc0` |
+| `PERFECTHASH_VERSION` | Release to install, for example `1.0.0rc1` or `v1.0.0rc1` |
 | `PERFECTHASH_INSTALL_DIR` | Parent of version directories |
 | `PERFECTHASH_BIN_DIR` | Directory for links or Windows launchers |
 | `PERFECTHASH_BASE_URL` | HTTPS mirror of `https://github.com/tpn/perfecthash/releases`, including the `latest` redirect and `download/` tree |

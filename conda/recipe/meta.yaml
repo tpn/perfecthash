@@ -197,7 +197,7 @@ outputs:
 
   - name: perfecthash-python
     build:
-      skip: true  # [not linux]
+      skip: true  # [not linux or py<312]
       script:
         - export PERFECTHASH_VERSION_OVERRIDE={{ version }}
         - bash "${RECIPE_DIR}/build-python.sh"
@@ -209,12 +209,12 @@ outputs:
       - lib/python*/site-packages/tpn_perfecthash-*.dist-info/**
     requirements:
       host:
-        - python >=3.12
+        - python
         - pip
         - hatchling >=1.27
       run:
         - {{ pin_subpackage('perfecthash-full', exact=True) }}
-        - python >=3.12
+        - python
         - pydantic >=2.11
         - typer >=0.19
     test:
@@ -234,9 +234,12 @@ outputs:
 
   - name: perfecthash
     build:
-      skip: true  # [not linux]
+      skip: true  # [not linux or py<312]
     requirements:
+      host:
+        - python
       run:
+        - python
         - {{ pin_subpackage('perfecthash-full', exact=True) }}
         - {{ pin_subpackage('perfecthash-python', exact=True) }}
     test:

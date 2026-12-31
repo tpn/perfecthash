@@ -177,7 +177,7 @@ The [Bash](https://perfecthash.trent.me/install.sh) and
 [PowerShell](https://perfecthash.trent.me/install.ps1) scripts follow
 the latest stable GitHub release. They verify the `full` archive against
 its SHA-256 sidecar before extracting it. Set `PERFECTHASH_VERSION` to
-an exact version such as `1.0.0rc0` to test a published candidate.
+an exact version such as `1.0.0rc1` to test a published candidate.
 The scripts keep each SDK in its own directory so that its binaries
 can find the matching libraries.
 
@@ -202,7 +202,9 @@ target_link_libraries(lookup PRIVATE PerfectHash::PerfectHashOnlineCore)
 ```
 
 Use the [quickstart program](https://perfecthash.trent.me/quickstart/)
-as `main.c`. Keep the full SDK directory intact when relocating it.
+as `main.c`. On Linux and macOS, static targets such as
+`PerfectHash::PerfectHashOnlineCoreStatic` include the C++ thread pool and
+require `LANGUAGES C CXX`. Keep the full SDK directory intact when relocating it.
 
  ## Upgrading from 0.74.0
 
@@ -344,8 +346,6 @@ for the branch and compatibility policy.
   Verify that the installed SDK includes the CUDA targets you use.
   Measure host-to-device transfers separately when comparing a GPU
   kernel with an in-process CPU lookup.
-
-[Full comparison since v0.74.0 on main](https://github.com/tpn/perfecthash/compare/v0.74.0...main)
 
 ## Earlier releases
 

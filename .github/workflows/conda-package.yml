@@ -52,6 +52,7 @@ jobs:
   build-linux:
     needs: lint
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     env:
       DISPATCH_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
     steps:
@@ -172,6 +173,18 @@ jobs:
         shell: bash -l {0}
         run: PYTHONPATH=python python -m perfecthash.dev.notices --conda conda/out
 
+      - name: Verify local Conda channel solves across supported Python minors
+        shell: bash -l {0}
+        run: |
+          set -euo pipefail
+          conda index conda/out
+          for py in 3.12 3.13 3.14 3.15; do
+            conda create --dry-run -y -p "$RUNNER_TEMP/conda-solve-${py}" \
+              --override-channels -c "file://$PWD/conda/out" -c conda-forge \
+              "python=${py}" "perfecthash==${PERFECTHASH_CONDA_VERSION}" >/dev/null
+            echo "Verified Conda solve for Python ${py}: perfecthash==${PERFECTHASH_CONDA_VERSION}"
+          done
+
       - name: Upload package artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -189,6 +202,11 @@ jobs:
         run: |
           set -euo pipefail
           : "${ANACONDA_API_TOKEN:?ANACONDA_API_TOKEN is required for tag pushes}"
+          unset BINSTAR_API_TOKEN
+          if ! ANACONDA_API_TOKEN="$ANACONDA_API_TOKEN" anaconda whoami >/dev/null; then
+            echo "error: Anaconda.org identity check failed (verify ANACONDA_API_TOKEN and service status); upload the verified conda-${PERFECTHASH_CONDA_VERSION}-linux-multi-output artifact after resolving." >&2
+            exit 1
+          fi
           skills/perfecthash-conda-packaging/scripts/conda-cycle.sh \
             --skip-build --skip-local-test --upload \
             --version "${PERFECTHASH_CONDA_VERSION}" --label "${CONDA_UPLOAD_LABEL}"
