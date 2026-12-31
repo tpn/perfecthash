@@ -14,6 +14,11 @@ constexpr unsigned slot_bytes = 2048;
 constexpr unsigned max_entries = 60;
 constexpr unsigned socket_batch = 64;
 constexpr unsigned batch_size = 128;
+#ifdef PH_INGEST_WITH_IBVERBS
+constexpr unsigned route_batch_size = 256;
+#else
+constexpr unsigned route_batch_size = batch_size;
+#endif
 constexpr unsigned ud_ring_size = 4096;
 constexpr unsigned ring_size = 1024;
 constexpr uint32_t book_miss = UINT32_MAX;

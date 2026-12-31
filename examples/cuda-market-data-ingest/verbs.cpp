@@ -104,6 +104,10 @@ class Ud final : public Transport {
     const bool async_echo;
     SendWindow sends;
 
+    unsigned batch_limit() const {
+        return async_echo ? route_batch_size : batch_size;
+    }
+
     void wait_until(unsigned limit) {
         if (sends.pending() <= limit) return;
         progress();
@@ -212,8 +216,8 @@ class Ud final : public Transport {
     }
 
     void post(unsigned first, unsigned count) {
-        ibv_sge sge[batch_size];
-        ibv_recv_wr wr[batch_size], *bad = nullptr;
+        ibv_sge sge[route_batch_size];
+        ibv_recv_wr wr[route_batch_size], *bad = nullptr;
         for (unsigned i = 0; i < count; ++i) {
             const unsigned at = first + i;
             const auto base = reinterpret_cast<uintptr_t>(receive_mr->addr);
@@ -229,7 +233,7 @@ public:
         pd.reset(ibv_alloc_pd(ctx.get()));
         if (!pd) check(errno ? errno : EIO, "ibv_alloc_pd");
         register_ring(gpu_rx);
-        const unsigned tx_slots = batch_size * (async_echo ? SendWindow::echo_banks : 1);
+        const unsigned tx_slots = batch_limit() * (async_echo ? SendWindow::echo_banks : 1);
         staging.reset(new Slot[tx_slots]);
         // Fault in every bank before the first timed burst.
         for (unsigned i = 0; i < tx_slots; ++i) {
@@ -267,8 +271,8 @@ public:
         check(ibv_modify_qp(qp.get(), &attr, IBV_QP_STATE), "UD RTR");
         attr.qp_state = IBV_QPS_RTS;
         check(ibv_modify_qp(qp.get(), &attr, IBV_QP_STATE | IBV_QP_SQ_PSN), "UD RTS");
-        for (unsigned i = 0; i < ud_ring_size; i += batch_size) {
-            post(i, std::min(batch_size, ud_ring_size - i));
+        for (unsigned i = 0; i < ud_ring_size; i += batch_limit()) {
+            post(i, std::min(batch_limit(), ud_ring_size - i));
         }
     }
 
@@ -296,8 +300,8 @@ public:
     }
 
     unsigned poll(Descriptor* desc, unsigned limit) override {
-        ibv_wc wc[batch_size];
-        limit = std::min({limit, batch_size, ud_ring_size - head});
+        ibv_wc wc[route_batch_size];
+        limit = std::min({limit, batch_limit(), ud_ring_size - head});
         if (!limit) return 0;
         const int n = completions(rx.get(), limit, wc);
         if (!n) return 0;
@@ -336,14 +340,14 @@ public:
 
     void send(const Slot* packets, unsigned count, unsigned bytes) override {
         if (!count) return;
-        if (count > batch_size || bytes > slot_bytes - grh ||
+        if (count > batch_limit() || bytes > slot_bytes - grh ||
             bytes + grh > std::min(mtu, peer_mtu)) {
             throw std::invalid_argument("UD batch exceeds capacity or active MTU");
         }
         wait_until(SendWindow::echo_banks - 1);
-        auto* bank = staging.get() + (async_echo ? sends.bank() * batch_size : 0);
-        ibv_sge sge[batch_size];
-        ibv_send_wr wr[batch_size], *bad = nullptr;
+        auto* bank = staging.get() + (async_echo ? sends.bank() * route_batch_size : 0);
+        ibv_sge sge[route_batch_size];
+        ibv_send_wr wr[route_batch_size], *bad = nullptr;
         for (unsigned i = 0; i < count; ++i) {
             std::memcpy(&bank[i], &packets[i], bytes);
             sge[i] = {reinterpret_cast<uintptr_t>(&bank[i]), bytes, send_mr->lkey};
