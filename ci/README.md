@@ -55,6 +55,12 @@ step fails, rerun the failed job to reuse the published build's artifacts.
 A manual `full` run can publish to TestPyPI. Manual runs never publish to
 production PyPI or create a GitHub Release.
 
+Manual runs of `online-llvm-jit` and `online-rawdog-and-llvm-jit` require
+LLVM 15 or newer development files on every runner. The Windows x64 job
+does not provision an LLVM SDK. If CMake cannot find one, configuration
+stops before an incomplete archive can be produced. Use `online-rawdog-jit`
+for a runtime without LLVM. LLVM remains optional for `full`.
+
 Use `## v1.0.0rc0`, `## v1.0.0 - YYYY-MM-DD` or `## 1.0.0` headings for
 curated notes. Missing sections fall back to `## Unreleased`. The first RC
 and final compare against the previous stable release. Later candidates

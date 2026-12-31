@@ -23,6 +23,11 @@ On Linux/macOS, build-time rpaths are set for local runs.
 - CMake 3.20+
 - C++17 compiler
 - Internet access for default FetchContent mode
+- LLVM 15 or newer development files for the default dual-backend build
+
+For a RawDog-only build, replace the profile argument in the commands below
+with `-DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit` and run with
+`--backend rawdog-jit`.
 
 Optional fallback:
 
