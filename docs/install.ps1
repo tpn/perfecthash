@@ -14,8 +14,6 @@
 
     $ErrorActionPreference = 'Stop'
     if ($env:OS -ne 'Windows_NT') { throw 'Use install.sh on Linux or macOS.' }
-    $archRequested = [bool]$Arch
-    $arch = $Arch
     if (!$arch) { $arch = $env:PROCESSOR_ARCHITEW6432 }
     if (!$arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
     switch ($arch) {
@@ -89,16 +87,19 @@
     $name = "perfecthash-$Version-full-windows-$arch"
     $url = "$base/download/v$Version/$name.zip"
 
+    $managed = Test-Path -LiteralPath $marker -PathType Leaf
+    if ($managed) {
+        $installed = [IO.File]::ReadAllText($marker)
+        if ($installed -cne "windows-$arch") {
+            throw "Platform mismatch at $target (installed $installed, requested windows-$arch). Use the original -Arch to uninstall or -Prefix for a separate SDK."
+        }
+    } elseif ($Uninstall) {
+        throw "No managed install at $target."
+    }
+
     if ($Uninstall) {
         Write-Host "Uninstall $target and its launchers in $bin"
         if ($DryRun) { return }
-        if (!(Test-Path -LiteralPath $marker -PathType Leaf)) {
-            throw "No managed install at $target."
-        }
-        $installed = [IO.File]::ReadAllText($marker)
-        if ($archRequested -and $installed -ne "windows-$arch") {
-            throw "Platform mismatch at $target (installed $installed, requested windows-$arch)."
-        }
         foreach ($tool in $tools) {
             if ((Get-LauncherVersion $tool) -eq $Version) {
                 Remove-Item -LiteralPath (Join-Path $bin "$tool.cmd")
@@ -108,6 +109,10 @@
         return
     }
 
+    $separator = [IO.Path]::DirectorySeparatorChar
+    if ("$bin$separator".StartsWith("$target$separator", [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Choose a separate directory for launchers outside $target."
+    }
     Write-Host "Install $url`nSDK: $target`nCommands: $bin"
     if ($DryRun) { return }
     foreach ($tool in $tools) {
@@ -117,10 +122,7 @@
         }
     }
 
-    if (Test-Path -LiteralPath $marker -PathType Leaf) {
-        if ([IO.File]::ReadAllText($marker) -ne "windows-$arch") {
-            throw "Platform mismatch at $target. Use -Prefix for a separate SDK."
-        }
+    if ($managed) {
         if (!(Test-Path -LiteralPath (Join-Path $target 'bin\PerfectHashCreate.exe') -PathType Leaf)) {
             throw "Incomplete install at $target. Uninstall this version first."
         }

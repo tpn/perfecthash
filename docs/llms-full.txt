@@ -293,7 +293,8 @@ that invocation alone. Leave the rest of your shell environment unchanged.
 DYLD_FALLBACK_LIBRARY_PATH=/usr/lib PerfectHashCreate
 ```
 
-To inspect the script before running it, download it separately.
+Run the script with Bash. It refuses to run when sourced into your shell.
+To inspect it before running it, download it separately.
 For a published candidate, preview the paths, then install the same version.
 
 ```bash
@@ -342,8 +343,12 @@ $install = [scriptblock]::Create($source)
 
 Use `-Prefix DIR` to choose the parent directory. Run
 `& $install -Version 1.0.0rc1 -Uninstall` with the same path settings
-to remove the candidate. If scripts are restricted, download the archive
-and checksum directly from the [release assets](https://github.com/tpn/perfecthash/releases).
+to remove the candidate. If you selected an architecture explicitly, use
+that same architecture for removal. For example, to remove an x64 SDK
+installed on Windows ARM64, run
+`& $install -Version 1.0.0rc1 -Arch x86_64 -Uninstall`.
+
+If scripts are restricted, download the archive and checksum directly from the [release assets](https://github.com/tpn/perfecthash/releases).
 
 The default follows GitHub's latest stable release. A version pin selects
 that tag directly. Each script checks the archive against its `.sha256`
@@ -355,14 +360,18 @@ The launchers expose `PerfectHashCreate`, `PerfectHashBulkCreate` and,
 where included, `PerfectHashLut6` and `PerfectHashR11`. Older releases
 can have fewer tools. To switch back, rerun the installer with the previous
 version and the same path settings. An existing managed copy is reused.
-If you share a home directory across architectures, use separate SDK and
-command directories for each platform. On Windows, keep the command
-directory at `<prefix>\bin` if the prefix contains non-ASCII characters.
+
+Keep the command directory outside the versioned SDK. On Windows, use
+`<prefix>\bin` if the prefix contains non-ASCII characters. If you share a
+home directory across platforms, choose separate SDK and command directories
+for each. Both installers check the recorded OS and architecture before
+reusing or removing a version.
 
 | Environment variable | Meaning |
 |---|---|
 | `PERFECTHASH_VERSION` | Release to install, for example `1.0.0rc1` or `v1.0.0rc1` |
 | `PERFECTHASH_INSTALL_DIR` | Parent of version directories |
+| `PERFECTHASH_ARCH` | Windows architecture override for installation and removal, `x86_64` or `arm64` (also available as `-Arch`) |
 | `PERFECTHASH_BIN_DIR` | Directory for links or Windows launchers |
 | `PERFECTHASH_BASE_URL` | HTTPS mirror of `https://github.com/tpn/perfecthash/releases`, including the `latest` redirect and `download/` tree |
 
@@ -24018,6 +24027,7 @@ To build without CUDA on a machine that has the toolkit installed, set `CMAKE_CU
 | Everything | CTest | `ctest --test-dir build -C Release --output-on-failure --timeout 300` | All of the above plus solver, parity and benchmark smoke tests. |
 | CUDA | CTest label `cuda` | `ctest --test-dir build-cuda -C Release -L cuda` | See [CUDA tests](https://perfecthash.trent.me/developer-guide/cuda-internals/#sec-cuda-tests). Tests hold a resource lock and skip with exit code 77 when no device is present. |
 | Python | pytest | `env -u PYTHONPATH uv run pytest -q python/tests` | The CLI wrappers, `build_table`, online bindings, advisor, docs tools. |
+| SDK installers | pytest | `uv run pytest -q docs/tests/test_installers.py` | Offline installs, checksums, launcher ownership and platform checks. Run on Linux or macOS with Bash and `pwsh` to exercise both scripts. |
 | WebAssembly | Node test runner | `uv run ph dev build-wasm` | Parity across the three WebAssembly lookup paths, then `wasm/tests/wasm-sdk.test.mjs`. |
 | Rust | Cargo | `cargo +stable test --workspace` in `rust/` | `perfecthash-sys` and `perfecthash`. CI also runs `fmt --check`, `clippy -D warnings` and `doc`. |
 | UI | Playwright | `npm run test:e2e` in `ui/` | The table-creation web UI. |
