@@ -1,0 +1,374 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
+name: publish-crates
+
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+    branches: [main, '[0-9]+.[0-9]+.x', 'release/**']
+    paths:
+      - ".github/workflows/publish-crates.yml"
+      - "ci/release-common.sh"
+      - "rust/**"
+      - "LICENSE"
+      - "THIRD-PARTY-NOTICES.md"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (for publish=true, must match an exact v* tag on HEAD)"
+        required: false
+        type: string
+      publish:
+        description: "Publish to crates.io via OIDC Trusted Publishing (requires exact release tag on HEAD)"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: publish-crates-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name != 'push' || !github.event.deleted
+    name: verify-crates
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      base_crate_version: ${{ steps.resolve.outputs.base_crate_version }}
+      crate_version: ${{ steps.resolve.outputs.crate_version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - name: Ensure NASM is installed
+        run: |
+          set -euo pipefail
+          if ! command -v nasm >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y nasm
+          fi
+
+      - name: Resolve release and crate versions
+        id: resolve
+        env:
+          DISPATCH_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
+          DISPATCH_PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ -n "$DISPATCH_VERSION" && "v${DISPATCH_VERSION#v}" != "$GITHUB_REF_NAME" ]]; then
+              echo "error: version input '$DISPATCH_VERSION' conflicts with tag ref '$GITHUB_REF_NAME'" >&2
+              exit 1
+            fi
+            requested="$GITHUB_REF_NAME"
+          elif [[ "$DISPATCH_PUBLISH" == true ]]; then
+            if [[ -n "$DISPATCH_VERSION" ]]; then
+              requested="$DISPATCH_VERSION"
+            else
+              mapfile -t head_tags < <(git tag --points-at "$GITHUB_SHA" 'v[0-9]*')
+              if [[ "${#head_tags[@]}" -eq 0 ]]; then
+                echo "error: manual publish requires HEAD ($GITHUB_SHA) to carry an exact v* release tag" >&2
+                exit 1
+              elif [[ "${#head_tags[@]}" -gt 1 ]]; then
+                echo "error: multiple release tags point to HEAD (${head_tags[*]}); specify inputs.version explicitly" >&2
+                exit 1
+              fi
+              requested="${head_tags[0]}"
+            fi
+          elif [[ -n "$DISPATCH_VERSION" ]]; then
+            requested="$DISPATCH_VERSION"
+          else
+            requested="$(git describe --tags --exact-match --match 'v[0-9]*' "$GITHUB_SHA" 2>/dev/null || echo v1.0.0rc0)"
+          fi
+          source ci/release-common.sh
+          parse_release_version "$requested"
+          if [[ "$GITHUB_EVENT_NAME" == push || "$DISPATCH_PUBLISH" == true ]]; then
+            if ! tag_commit="$(git rev-parse --verify "refs/tags/v${version}^{commit}" 2>/dev/null)" ||
+               [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+              echo "error: refs/tags/v${version} must exist and point to HEAD ($GITHUB_SHA)" >&2
+              exit 1
+            fi
+            verify_release_ancestry "$version" "$GITHUB_SHA"
+          fi
+          base_crate_version="$(python3 -c '
+          import pathlib, tomllib
+          data = tomllib.loads(pathlib.Path("rust/Cargo.toml").read_text(encoding="utf-8"))
+          print(data["workspace"]["package"]["version"])
+          ')"
+          if [[ "$is_prerelease" == true ]]; then
+            rc_num="${version##*rc}"
+            crate_version="${base_crate_version%%-*}-rc.${rc_num}"
+          else
+            crate_version="$base_crate_version"
+          fi
+          {
+            echo "version=$version"
+            echo "base_crate_version=$base_crate_version"
+            echo "crate_version=$crate_version"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Stage vendored sources, stamp crate version, and verify extracted .crate archives
+        env:
+          BASE_CRATE_VERSION: ${{ steps.resolve.outputs.base_crate_version }}
+          CRATE_VERSION: ${{ steps.resolve.outputs.crate_version }}
+        run: |
+          set -euo pipefail
+          if [[ "$CRATE_VERSION" == "$BASE_CRATE_VERSION" ]]; then
+            python3 rust/scripts/stage-vendor.py --package
+          else
+            python3 rust/scripts/stage-vendor.py
+            python3 - "$BASE_CRATE_VERSION" "$CRATE_VERSION" <<'PY'
+          import pathlib, sys
+          base, target = sys.argv[1], sys.argv[2]
+          ws_path = pathlib.Path("rust/Cargo.toml")
+          ws_text = ws_path.read_text(encoding="utf-8")
+          needle_ws = f'version = "{base}"'
+          if ws_text.count(needle_ws) != 1:
+              raise SystemExit(f"Expected exactly one {needle_ws!r} in {ws_path}")
+          ws_path.write_text(ws_text.replace(needle_ws, f'version = "{target}"', 1), encoding="utf-8")
+
+          safe_path = pathlib.Path("rust/perfecthash/Cargo.toml")
+          safe_text = safe_path.read_text(encoding="utf-8")
+          needle_safe = f'version = "={base}"'
+          if safe_text.count(needle_safe) != 1:
+              raise SystemExit(f"Expected exactly one {needle_safe!r} in {safe_path}")
+          safe_path.write_text(safe_text.replace(needle_safe, f'version = "={target}"', 1), encoding="utf-8")
+          PY
+            cargo +stable package --manifest-path rust/Cargo.toml --workspace --allow-dirty
+          fi
+
+          test "$(tr -d '\n' < rust/perfecthash-sys/vendor/.perfecthash-source)" = "$(git rev-parse HEAD)"
+          sys_crate="rust/target/package/perfecthash-sys-${CRATE_VERSION}.crate"
+          safe_crate="rust/target/package/perfecthash-${CRATE_VERSION}.crate"
+          test -f "$sys_crate"
+          test -f "$safe_crate"
+
+          verify_dir="$RUNNER_TEMP/crates-verify"
+          mkdir -p "$verify_dir"
+          tar -xzf "$sys_crate" -C "$verify_dir"
+          tar -xzf "$safe_crate" -C "$verify_dir"
+          sys_dir="$verify_dir/perfecthash-sys-${CRATE_VERSION}"
+          safe_dir="$verify_dir/perfecthash-${CRATE_VERSION}"
+          cmp -s LICENSE "$sys_dir/LICENSE"
+          cmp -s LICENSE "$safe_dir/LICENSE"
+          test -f "$sys_dir/licenses/THIRD-PARTY.txt"
+          test "$(tr -d '\n' < "$sys_dir/vendor/.perfecthash-source")" = "$(git rev-parse HEAD)"
+
+          patch_cfg="$(python3 -c 'import json, sys; print("patch.crates-io.perfecthash-sys.path=" + json.dumps(sys.argv[1]))' "$sys_dir")"
+          cargo +stable test --offline --manifest-path "$sys_dir/Cargo.toml" --config "$patch_cfg"
+          cargo +stable test --offline --manifest-path "$safe_dir/Cargo.toml" --config "$patch_cfg"
+
+      - name: Upload verified .crate archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: crates-${{ steps.resolve.outputs.version }}
+          path: |
+            rust/target/package/perfecthash-sys-${{ steps.resolve.outputs.crate_version }}.crate
+            rust/target/package/perfecthash-${{ steps.resolve.outputs.crate_version }}.crate
+          if-no-files-found: error
+
+  publish:
+    name: publish-crates
+    needs: verify
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-crates-registry
+      cancel-in-progress: false
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/perfecthash
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Re-verify exact release tag and branch ancestry
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          source ci/release-common.sh
+          parse_release_version "$RELEASE_VERSION"
+          test "$(git rev-parse --verify "refs/tags/v${version}^{commit}")" = "$GITHUB_SHA"
+          verify_release_ancestry "$version" "$GITHUB_SHA"
+
+      - name: Check crates.io sparse index for existing versions
+        id: check
+        env:
+          CRATE_VERSION: ${{ needs.verify.outputs.crate_version }}
+        run: |
+          set -euo pipefail
+          python3 - "$CRATE_VERSION" "$GITHUB_SHA" "$GITHUB_OUTPUT" <<'PY'
+          import io, json, pathlib, sys, tarfile, urllib.error, urllib.request
+
+          crate_version, github_sha, github_output = sys.argv[1], sys.argv[2], sys.argv[3]
+
+          def is_published(crate: str) -> bool:
+              req = urllib.request.Request(
+                  f"https://index.crates.io/pe/rf/{crate}",
+                  headers={"User-Agent": "perfecthash-publish-crates/1.0"},
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      if resp.status != 200:
+                          raise SystemExit(f"Unexpected HTTP {resp.status} for {crate}")
+                      body = resp.read().decode("utf-8")
+              except urllib.error.HTTPError as exc:
+                  if exc.code == 404:
+                      return False
+                  raise SystemExit(f"HTTP error {exc.code} querying index.crates.io for {crate}") from exc
+
+              found = False
+              lines = [ln for ln in body.splitlines() if ln.strip()]
+              if not lines:
+                  raise SystemExit(f"Empty sparse-index payload for existing crate {crate}")
+              for line in lines:
+                  entry = json.loads(line)
+                  if entry.get("vers") == crate_version:
+                      found = True
+              return found
+
+          sys_pub = is_published("perfecthash-sys")
+          safe_pub = is_published("perfecthash")
+          needs_pub = not (sys_pub and safe_pub)
+
+          if not needs_pub:
+              print(f"perfecthash-sys@{crate_version} and perfecthash@{crate_version} are already published on crates.io; skipping.")
+          elif sys_pub and not safe_pub:
+              print(f"Verifying published perfecthash-sys@{crate_version} source revision matches HEAD ({github_sha})...")
+              url = f"https://static.crates.io/crates/perfecthash-sys/perfecthash-sys-{crate_version}.crate"
+              req = urllib.request.Request(url, headers={"User-Agent": "perfecthash-publish-crates/1.0"})
+              with urllib.request.urlopen(req, timeout=60) as resp:
+                  data = resp.read()
+              member = f"perfecthash-sys-{crate_version}/vendor/.perfecthash-source"
+              with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+                  extracted = tf.extractfile(member)
+                  if extracted is None:
+                      raise SystemExit(f"Missing {member} in published crate archive")
+                  published_rev = extracted.read().decode("ascii").strip()
+              if published_rev != github_sha:
+                  raise SystemExit(
+                      f"Published perfecthash-sys@{crate_version} came from {published_rev}, not HEAD ({github_sha})"
+                  )
+
+          with pathlib.Path(github_output).open("a", encoding="utf-8") as out:
+              out.write(f"sys_published={'true' if sys_pub else 'false'}\n")
+              out.write(f"safe_published={'true' if safe_pub else 'false'}\n")
+              out.write(f"needs_publish={'true' if needs_pub else 'false'}\n")
+          PY
+
+      - name: Setup Rust
+        if: steps.check.outputs.needs_publish == 'true'
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - name: Ensure NASM is installed
+        if: steps.check.outputs.needs_publish == 'true'
+        run: |
+          set -euo pipefail
+          if ! command -v nasm >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y nasm
+          fi
+
+      - name: Authenticate with crates.io via OIDC Trusted Publishing
+        if: steps.check.outputs.needs_publish == 'true'
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Stage vendored sources and publish crates in topological order
+        if: steps.check.outputs.needs_publish == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          BASE_CRATE_VERSION: ${{ needs.verify.outputs.base_crate_version }}
+          CRATE_VERSION: ${{ needs.verify.outputs.crate_version }}
+          SYS_PUBLISHED: ${{ steps.check.outputs.sys_published }}
+          SAFE_PUBLISHED: ${{ steps.check.outputs.safe_published }}
+        run: |
+          set -euo pipefail
+          python3 rust/scripts/stage-vendor.py
+          if [[ "$CRATE_VERSION" != "$BASE_CRATE_VERSION" ]]; then
+            python3 - "$BASE_CRATE_VERSION" "$CRATE_VERSION" <<'PY'
+          import pathlib, sys
+          base, target = sys.argv[1], sys.argv[2]
+          ws_path = pathlib.Path("rust/Cargo.toml")
+          ws_text = ws_path.read_text(encoding="utf-8")
+          needle_ws = f'version = "{base}"'
+          if ws_text.count(needle_ws) != 1:
+              raise SystemExit(f"Expected exactly one {needle_ws!r} in {ws_path}")
+          ws_path.write_text(ws_text.replace(needle_ws, f'version = "{target}"', 1), encoding="utf-8")
+
+          safe_path = pathlib.Path("rust/perfecthash/Cargo.toml")
+          safe_text = safe_path.read_text(encoding="utf-8")
+          needle_safe = f'version = "={base}"'
+          if safe_text.count(needle_safe) != 1:
+              raise SystemExit(f"Expected exactly one {needle_safe!r} in {safe_path}")
+          safe_path.write_text(safe_text.replace(needle_safe, f'version = "={target}"', 1), encoding="utf-8")
+          PY
+          fi
+
+          if [[ "$SYS_PUBLISHED" != true ]]; then
+            cargo +stable publish --manifest-path rust/Cargo.toml -p perfecthash-sys --allow-dirty
+          else
+            echo "perfecthash-sys@${CRATE_VERSION} already published from $GITHUB_SHA; skipping."
+          fi
+
+          if [[ "$SAFE_PUBLISHED" != true ]]; then
+            echo "Waiting for perfecthash-sys@${CRATE_VERSION} in crates.io sparse index..."
+            python3 - "$CRATE_VERSION" <<'PY'
+          import json, sys, time, urllib.error, urllib.request
+
+          target = sys.argv[1]
+          url = "https://index.crates.io/pe/rf/perfecthash-sys"
+          for _ in range(30):
+              req = urllib.request.Request(url, headers={"User-Agent": "perfecthash-publish-crates/1.0"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      if resp.status == 200:
+                          lines = [ln for ln in resp.read().decode("utf-8").splitlines() if ln.strip()]
+                          entries = [json.loads(ln) for ln in lines]
+                          if any(e.get("vers") == target for e in entries):
+                              sys.exit(0)
+              except urllib.error.HTTPError as exc:
+                  if exc.code != 404:
+                      raise
+              time.sleep(4)
+          raise SystemExit(f"Timed out waiting for perfecthash-sys@{target} in index.crates.io")
+          PY
+            find "${CARGO_HOME:-$HOME/.cargo}/registry/index" -path '*/pe/rf/perfecthash-sys' -delete 2>/dev/null || true
+            cargo +stable publish --manifest-path rust/Cargo.toml -p perfecthash --allow-dirty
+          else
+            echo "perfecthash@${CRATE_VERSION} already published; skipping."
+          fi

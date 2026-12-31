@@ -1,0 +1,292 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
+name: publish-npm
+
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+    branches: [main, '[0-9]+.[0-9]+.x', 'release/**']
+    paths:
+      - ".github/workflows/publish-npm.yml"
+      - "ci/release-common.sh"
+      - "npm/**"
+      - "wasm/js/**"
+      - "LICENSE"
+      - "THIRD-PARTY-NOTICES.md"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (for publish=true, must match an exact v* tag on HEAD)"
+        required: false
+        type: string
+      publish:
+        description: "Publish to npm via OIDC Trusted Publishing (requires exact release tag on HEAD)"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: publish-npm-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name != 'push' || !github.event.deleted
+    name: verify-npm-package
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      npm_version: ${{ steps.resolve.outputs.npm_version }}
+      is_prerelease: ${{ steps.resolve.outputs.is_prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve release version
+        id: resolve
+        env:
+          DISPATCH_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
+          DISPATCH_PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ -n "$DISPATCH_VERSION" && "v${DISPATCH_VERSION#v}" != "$GITHUB_REF_NAME" ]]; then
+              echo "error: version input '$DISPATCH_VERSION' conflicts with tag ref '$GITHUB_REF_NAME'" >&2
+              exit 1
+            fi
+            requested="$GITHUB_REF_NAME"
+          elif [[ "$DISPATCH_PUBLISH" == true ]]; then
+            if [[ -n "$DISPATCH_VERSION" ]]; then
+              requested="$DISPATCH_VERSION"
+            else
+              mapfile -t head_tags < <(git tag --points-at "$GITHUB_SHA" 'v[0-9]*')
+              if [[ "${#head_tags[@]}" -eq 0 ]]; then
+                echo "error: manual publish requires HEAD ($GITHUB_SHA) to carry an exact v* release tag" >&2
+                exit 1
+              elif [[ "${#head_tags[@]}" -gt 1 ]]; then
+                echo "error: multiple release tags point to HEAD (${head_tags[*]}); specify inputs.version explicitly" >&2
+                exit 1
+              fi
+              requested="${head_tags[0]}"
+            fi
+          elif [[ -n "$DISPATCH_VERSION" ]]; then
+            requested="$DISPATCH_VERSION"
+          else
+            requested="$(git describe --tags --exact-match --match 'v[0-9]*' "$GITHUB_SHA" 2>/dev/null || echo v1.0.0rc0)"
+          fi
+          source ci/release-common.sh
+          parse_release_version "$requested"
+          if [[ "$semver" == *+* ]]; then
+            echo "error: npm versions cannot distinguish SemVer +build metadata ($semver); use X.Y.Z[rcN]" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == push || "$DISPATCH_PUBLISH" == true ]]; then
+            if ! tag_commit="$(git rev-parse --verify "refs/tags/v${version}^{commit}" 2>/dev/null)" ||
+               [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+              echo "error: refs/tags/v${version} must exist and point to HEAD ($GITHUB_SHA)" >&2
+              exit 1
+            fi
+            verify_release_ancestry "$version" "$GITHUB_SHA"
+          fi
+          {
+            echo "version=$version"
+            echo "npm_version=$semver"
+            echo "is_prerelease=$is_prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        run: |
+          set -euo pipefail
+          npm_ver="$(npm --version)"
+          if ! node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit((a>11 || (a===11 && (b>5 || (b===5 && c>=1)))) ? 0 : 1);' "$npm_ver"; then
+            npm install -g "npm@^11.9.0"
+          fi
+          echo "Using node $(node --version), npm $(npm --version)"
+
+      - name: Run baseline npm package tests
+        run: npm --prefix npm test
+
+      - name: Stamp version, pack, and smoke-test consumer tarball
+        env:
+          NPM_VERSION: ${{ steps.resolve.outputs.npm_version }}
+        run: |
+          set -euo pipefail
+          npm --prefix npm version "$NPM_VERSION" --no-git-tag-version --allow-same-version
+          pack_dir="$RUNNER_TEMP/npm-dist"
+          consumer_dir="$RUNNER_TEMP/npm-consumer"
+          mkdir -p "$pack_dir" "$consumer_dir"
+          (cd npm && npm pack --pack-destination "$pack_dir")
+          tarball="$pack_dir/perfecthash-${NPM_VERSION}.tgz"
+          test -f "$tarball"
+          cp -R npm/tests/consumer/. "$consumer_dir/"
+          printf '{"private":true,"type":"module"}\n' > "$consumer_dir/package.json"
+          npm --prefix "$consumer_dir" install --offline --no-audit --ignore-scripts "$tarball"
+          installed="$consumer_dir/node_modules/perfecthash"
+          cmp -s LICENSE "$installed/LICENSE"
+          cmp -s THIRD-PARTY-NOTICES.md "$installed/THIRD-PARTY-NOTICES.md"
+          cmp -s npm/prebuilt/perfecthash-core.wasm "$installed/dist/perfecthash-core.wasm"
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (pkg.name !== "perfecthash" || pkg.version !== process.argv[2]) {
+              throw new Error(`Unexpected package metadata: ${pkg.name}@${pkg.version}`);
+            }
+          ' "$installed/package.json" "$NPM_VERSION"
+          node --test "$consumer_dir/consumer.test.mjs"
+
+      - name: Upload verified npm tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-perfecthash-${{ steps.resolve.outputs.version }}
+          path: ${{ runner.temp }}/npm-dist/perfecthash-${{ steps.resolve.outputs.npm_version }}.tgz
+          if-no-files-found: error
+
+  publish:
+    name: publish-npm
+    needs: verify
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-npm-registry
+      cancel-in-progress: false
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/perfecthash
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Re-verify exact release tag and branch ancestry
+        env:
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          source ci/release-common.sh
+          parse_release_version "$RELEASE_VERSION"
+          test "$(git rev-parse --verify "refs/tags/v${version}^{commit}")" = "$GITHUB_SHA"
+          verify_release_ancestry "$version" "$GITHUB_SHA"
+
+      - name: Check npm registry state and select dist-tag
+        id: check
+        env:
+          NPM_VERSION: ${{ needs.verify.outputs.npm_version }}
+          IS_PRERELEASE: ${{ needs.verify.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          status="$(curl -sS --proto '=https' --tlsv1.2 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/perfecthash/${NPM_VERSION}")"
+          if [[ "$status" == 200 ]]; then
+            echo "perfecthash@${NPM_VERSION} is already published on npm; skipping."
+            echo "needs_publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif [[ "$status" != 404 ]]; then
+            echo "error: unexpected HTTP status $status querying registry.npmjs.org for perfecthash@${NPM_VERSION}" >&2
+            exit 1
+          fi
+
+          tags_file="$(mktemp)"
+          tags_status="$(curl -sS --proto '=https' --tlsv1.2 -o "$tags_file" -w '%{http_code}' "https://registry.npmjs.org/-/package/perfecthash/dist-tags")"
+          if [[ "$tags_status" != 200 && "$tags_status" != 404 ]]; then
+            rm -f "$tags_file"
+            echo "error: unexpected HTTP status $tags_status querying npm dist-tags" >&2
+            exit 1
+          fi
+          npm_tag="$(python3 - "$NPM_VERSION" "$IS_PRERELEASE" "$tags_status" "$tags_file" <<'PY'
+          import json, pathlib, re, sys
+
+          cand, is_pre, status, path = sys.argv[1], sys.argv[2] == "true", sys.argv[3], sys.argv[4]
+          data = {} if status == "404" else json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+
+          def parse_ver(v):
+              m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?", v)
+              if not m:
+                  return None
+              maj, min_, pat, rc = m.groups()
+              return (int(maj), int(min_), int(pat), 1 if rc is None else 0, 0 if rc is None else int(rc))
+
+          cand_key = parse_ver(cand)
+          if cand_key is None:
+              raise SystemExit(f"Unsupported npm SemVer candidate: {cand!r}")
+
+          if is_pre:
+              tag = "next"
+          else:
+              cur_latest = parse_ver(data.get("latest", ""))
+              if cur_latest is not None and cur_latest[3] == 1 and cur_latest[:3] > cand_key[:3]:
+                  tag = f"release-{cand_key[0]}.{cand_key[1]}"
+              else:
+                  tag = "latest"
+
+          cur_target = parse_ver(data.get(tag, ""))
+          if cur_target is not None and cur_target > cand_key:
+              raise SystemExit(
+                  f"Refusing to move npm dist-tag {tag!r} backwards from {data[tag]!r} to {cand!r}"
+              )
+          print(tag)
+          PY
+          )"
+          rm -f "$tags_file"
+          {
+            echo "needs_publish=true"
+            echo "npm_tag=$npm_tag"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Download verified npm tarball
+        if: steps.check.outputs.needs_publish == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-perfecthash-${{ needs.verify.outputs.version }}
+          path: ${{ runner.temp }}/verified-npm
+
+      - name: Setup Node.js
+        if: steps.check.outputs.needs_publish == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
+        if: steps.check.outputs.needs_publish == 'true'
+        run: |
+          set -euo pipefail
+          npm_ver="$(npm --version)"
+          if ! node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit((a>11 || (a===11 && (b>5 || (b===5 && c>=1)))) ? 0 : 1);' "$npm_ver"; then
+            npm install -g "npm@^11.9.0"
+          fi
+          echo "Using node $(node --version), npm $(npm --version)"
+
+      - name: Publish verified tarball to npm via OIDC Trusted Publishing
+        if: steps.check.outputs.needs_publish == 'true'
+        working-directory: npm
+        env:
+          NPM_VERSION: ${{ needs.verify.outputs.npm_version }}
+          NPM_TAG: ${{ steps.check.outputs.npm_tag }}
+          VERIFIED_TGZ: ${{ runner.temp }}/verified-npm/perfecthash-${{ needs.verify.outputs.npm_version }}.tgz
+        run: |
+          set -euo pipefail
+          unset NODE_AUTH_TOKEN NPM_TOKEN
+          rm -f "$HOME/.npmrc"
+          test -f "$VERIFIED_TGZ"
+          mkdir -p "$RUNNER_TEMP/fresh-npm"
+          npm version "$NPM_VERSION" --no-git-tag-version --allow-same-version
+          npm pack --pack-destination "$RUNNER_TEMP/fresh-npm"
+          cmp -s "$VERIFIED_TGZ" "$RUNNER_TEMP/fresh-npm/perfecthash-${NPM_VERSION}.tgz"
+          npm publish "$VERIFIED_TGZ" --provenance --access public --tag "$NPM_TAG"
