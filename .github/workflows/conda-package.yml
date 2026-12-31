@@ -203,7 +203,7 @@ jobs:
           set -euo pipefail
           : "${ANACONDA_API_TOKEN:?ANACONDA_API_TOKEN is required for tag pushes}"
           unset BINSTAR_API_TOKEN
-          if ! ANACONDA_API_TOKEN="$ANACONDA_API_TOKEN" anaconda whoami >/dev/null; then
+          if ! python -c 'import os; from binstar_client.utils import get_server_api; u = get_server_api(token=os.environ["ANACONDA_API_TOKEN"]).user(); print("Authenticated Anaconda.org identity:", u["login"])'; then
             echo "error: Anaconda.org identity check failed (verify ANACONDA_API_TOKEN and service status); upload the verified conda-${PERFECTHASH_CONDA_VERSION}-linux-multi-output artifact after resolving." >&2
             exit 1
           fi
