@@ -315,6 +315,11 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
@@ -331,49 +336,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir python-dist
-          python3 - "$RELEASE_VERSION" <<'PY'
-          import pathlib, shutil, sys
-
-          version = sys.argv[1]
-          prefix = f"tpn_perfecthash-{version}-"
-          expected_tags = {
-              "manylinux_2_28_x86_64",
-              "manylinux_2_28_aarch64",
-              "arm64",
-              "x86_64",
-              "win_amd64",
-          }
-          wheels = sorted(pathlib.Path("artifacts").rglob("*.whl"))
-          seen_names: set[str] = set()
-          matched_platforms: set[str] = set()
-          for wheel in wheels:
-              name = wheel.name
-              if name in seen_names:
-                  raise SystemExit(f"Duplicate wheel filename in artifacts: {name}")
-              if not name.startswith(prefix):
-                  raise SystemExit(f"Unexpected wheel version in artifacts: {name} (expected prefix {prefix})")
-              seen_names.add(name)
-              if "manylinux_2_28_x86_64" in name:
-                  matched_platforms.add("manylinux_2_28_x86_64")
-              elif "manylinux_2_28_aarch64" in name:
-                  matched_platforms.add("manylinux_2_28_aarch64")
-              elif "macosx_" in name and name.endswith("_arm64.whl"):
-                  matched_platforms.add("arm64")
-              elif "macosx_" in name and name.endswith("_x86_64.whl"):
-                  matched_platforms.add("x86_64")
-              elif name.endswith("-win_amd64.whl"):
-                  matched_platforms.add("win_amd64")
-              else:
-                  raise SystemExit(f"Unrecognized wheel platform tag: {name}")
-              shutil.copy2(wheel, pathlib.Path("python-dist") / name)
-
-          missing = sorted(expected_tags - matched_platforms)
-          if missing or len(seen_names) != 5:
-              raise SystemExit(
-                  f"Expected 5 distinct platform wheels for {version}, got {len(seen_names)} (missing: {missing})"
-              )
-          PY
+          python3 ci/collect-wheels.py "$RELEASE_VERSION" artifacts python-dist
           ls -1 python-dist
 
       - name: Install Twine
@@ -402,6 +365,11 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
@@ -418,49 +386,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir python-dist
-          python3 - "$RELEASE_VERSION" <<'PY'
-          import pathlib, shutil, sys
-
-          version = sys.argv[1]
-          prefix = f"tpn_perfecthash-{version}-"
-          expected_tags = {
-              "manylinux_2_28_x86_64",
-              "manylinux_2_28_aarch64",
-              "arm64",
-              "x86_64",
-              "win_amd64",
-          }
-          wheels = sorted(pathlib.Path("artifacts").rglob("*.whl"))
-          seen_names: set[str] = set()
-          matched_platforms: set[str] = set()
-          for wheel in wheels:
-              name = wheel.name
-              if name in seen_names:
-                  raise SystemExit(f"Duplicate wheel filename in artifacts: {name}")
-              if not name.startswith(prefix):
-                  raise SystemExit(f"Unexpected wheel version in artifacts: {name} (expected prefix {prefix})")
-              seen_names.add(name)
-              if "manylinux_2_28_x86_64" in name:
-                  matched_platforms.add("manylinux_2_28_x86_64")
-              elif "manylinux_2_28_aarch64" in name:
-                  matched_platforms.add("manylinux_2_28_aarch64")
-              elif "macosx_" in name and name.endswith("_arm64.whl"):
-                  matched_platforms.add("arm64")
-              elif "macosx_" in name and name.endswith("_x86_64.whl"):
-                  matched_platforms.add("x86_64")
-              elif name.endswith("-win_amd64.whl"):
-                  matched_platforms.add("win_amd64")
-              else:
-                  raise SystemExit(f"Unrecognized wheel platform tag: {name}")
-              shutil.copy2(wheel, pathlib.Path("python-dist") / name)
-
-          missing = sorted(expected_tags - matched_platforms)
-          if missing or len(seen_names) != 5:
-              raise SystemExit(
-                  f"Expected 5 distinct platform wheels for {version}, got {len(seen_names)} (missing: {missing})"
-              )
-          PY
+          python3 ci/collect-wheels.py "$RELEASE_VERSION" artifacts python-dist
           ls -1 python-dist
 
       - name: Install Twine

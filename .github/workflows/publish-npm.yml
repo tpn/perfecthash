@@ -222,6 +222,10 @@ jobs:
               req = urllib.request.Request(tarball_url, headers={"User-Agent": "perfecthash-publish-npm/1.0"})
               with urllib.request.urlopen(req, timeout=60) as resp:
                   reg_bytes = resp.read()
+              if hashlib.sha1(reg_bytes, usedforsecurity=False).hexdigest() != actual_sha1:
+                  raise SystemExit(
+                      f"Downloaded npm tarball did not match advertised dist.shasum {actual_sha1!r}"
+                  )
               expected_tar = hashlib.sha256(gzip.decompress(verified_bytes)).hexdigest()
               actual_tar = hashlib.sha256(gzip.decompress(reg_bytes)).hexdigest()
               if actual_tar != expected_tar:

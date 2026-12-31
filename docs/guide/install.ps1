@@ -94,6 +94,10 @@
         if (!(Test-Path -LiteralPath $marker -PathType Leaf)) {
             throw "No managed install at $target."
         }
+        $installed = [IO.File]::ReadAllText($marker)
+        if ($Arch -and $installed -ne "windows-$arch") {
+            throw "Platform mismatch at $target (installed $installed, requested windows-$arch)."
+        }
         foreach ($tool in $tools) {
             if ((Get-LauncherVersion $tool) -eq $Version) {
                 Remove-Item -LiteralPath (Join-Path $bin "$tool.cmd")
