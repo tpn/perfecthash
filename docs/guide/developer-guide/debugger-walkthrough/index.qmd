@@ -589,9 +589,13 @@ PH_JIT_DUMP=/tmp/msr build/bin/Release/perfecthash_benchmarks --jit-backend=llvm
 llvm-mca -mcpu=znver4 -iterations=1000 -timeline /tmp/msr.s
 ```
 
-For RawDog code, dump the disassembly from the debugger (`x/24i` with GDB's `set disassembly-flavor intel`, or `disassemble` in LLDB), save it to a `.s` file, and wrap the kernel in `# LLVM-MCA-BEGIN` and `# LLVM-MCA-END` comments.
+For this x86-64 Linux example, use the [RawDog scalar kernel above](#sec-dbg-rawdog-read) or capture its Intel-syntax disassembly in GDB or LLDB. Prepare `dump.intel.s` in the repository root.
 
-`scripts/llvm_mca_driver.py` inserts the markers and saves the report. This x86-64 Linux example assumes that `dump.intel.s` contains the label `Index32:` and a `# -- End function` comment after the function body.
+1. Start the file with `.intel_syntax noprefix` and put `Index32:` on the next line.
+2. Copy the instructions through `ret`. Strip the address column, debugger annotations and any comments beginning with a semicolon.
+3. Add `# -- End function` on its own line after `ret`.
+
+`scripts/llvm_mca_driver.py` uses the label and end comment to insert `# LLVM-MCA-BEGIN` and `# LLVM-MCA-END` around the kernel. Run it from the repository root.
 
 ```sh
 python scripts/llvm_mca_driver.py --input dump.intel.s --function Index32 \
@@ -600,7 +604,9 @@ python scripts/llvm_mca_driver.py --input dump.intel.s --function Index32 \
 
 Open `mca-out/Index32.mca.txt` to see the report and timeline. The driver searches for `llvm-mca` or `llvm-mca.exe` in the directory passed to `--llvm-bin`, then in `LLVM_BIN`, then on `PATH`. On Windows it also checks `C:\Program Files\LLVM\bin\llvm-mca.exe` as a last resort.
 
-With `--input`, the driver selects the host target on x86-64 and ARM64 systems running Linux, macOS or Windows. With `--preset`, it defaults to `x86_64-pc-windows-msvc` and reads a dump you supply in `build/jit-dumps/`. Use `--mtriple` to override either default when the assembly targets another platform.
+With `--input`, the driver selects the host target on x86-64 and ARM64 systems running Linux, macOS or Windows. With `--preset`, it defaults to `x86_64-pc-windows-msvc`. Use `--mtriple` to override either default when the assembly targets another platform.
+
+Each preset expects a specific file and function label. For example, `--preset msr-avx2-x8` looks for `PerfectHashJitIndex32x8Vector:` in `build/jit-dumps/msr_avx2_x8.intel.s`. Supply that dump before running the preset.
 
 Read two numbers from the report: `Block RThroughput`, the [reciprocal throughput]{.ph-term-tip data-ph-tip="reciprocal-throughput"} in cycles per iteration when iterations are independent, and the length of the [dependent chain]{.ph-term-tip data-ph-tip="dependent-chain"} in the timeline, which bounds latency when each lookup's key depends on the previous result.
 
