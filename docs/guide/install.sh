@@ -78,9 +78,6 @@ main() {
     printf 'Install %s\nSDK: %s\nCommands: %s\n' "$url" "$target" "$bin"
     $dry_run && return 0
 
-    mkdir -p "$bin"
-    [[ ! $bin -ef "$target/bin" ]] || fail "Choose a separate directory for links."
-
     # Only replace links to other versions installed under this prefix.
     for tool in "${tools[@]}"; do
         link="$bin/$tool"
@@ -123,6 +120,8 @@ main() {
         mv "$1" "$target"
     fi
 
+    mkdir -p "$bin"
+    [[ ! $bin -ef "$target/bin" ]] || fail "Choose a separate directory for links."
     for tool in "${tools[@]}"; do
         if [[ -x "$target/bin/$tool" ]]; then
             ln -sfn "$target/bin/$tool" "$bin/$tool"

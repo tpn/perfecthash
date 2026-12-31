@@ -239,7 +239,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - "$CRATE_VERSION" "$GITHUB_SHA" "$VERIFIED_DIR" "$GITHUB_OUTPUT" <<'PY'
-          import hashlib, io, json, pathlib, sys, tarfile, urllib.error, urllib.request
+          import gzip, hashlib, io, json, pathlib, sys, tarfile, urllib.error, urllib.request
 
           crate_version, github_sha, verified_dir, github_output = (
               sys.argv[1],
@@ -252,7 +252,8 @@ jobs:
               verified_file = verified_dir / f"{crate}-{crate_version}.crate"
               if not verified_file.is_file():
                   raise SystemExit(f"Missing verified crate archive: {verified_file}")
-              expected_sha = hashlib.sha256(verified_file.read_bytes()).hexdigest()
+              verified_bytes = verified_file.read_bytes()
+              expected_sha = hashlib.sha256(verified_bytes).hexdigest()
               req = urllib.request.Request(
                   f"https://index.crates.io/pe/rf/{crate}",
                   headers={"User-Agent": "perfecthash-publish-crates/1.0"},
@@ -279,9 +280,22 @@ jobs:
                           )
                       cksum = entry.get("cksum")
                       if cksum != expected_sha:
-                          raise SystemExit(
-                              f"{crate}@{crate_version} checksum mismatch: index={cksum!r} != verified={expected_sha!r}"
+                          dl_url = f"https://static.crates.io/crates/{crate}/{crate}-{crate_version}.crate"
+                          dl_req = urllib.request.Request(
+                              dl_url, headers={"User-Agent": "perfecthash-publish-crates/1.0"}
                           )
+                          with urllib.request.urlopen(dl_req, timeout=60) as dl_resp:
+                              reg_bytes = dl_resp.read()
+                          if hashlib.sha256(reg_bytes).hexdigest() != cksum:
+                              raise SystemExit(
+                                  f"{crate}@{crate_version} download did not match sparse-index cksum {cksum!r}"
+                              )
+                          expected_tar = hashlib.sha256(gzip.decompress(verified_bytes)).hexdigest()
+                          actual_tar = hashlib.sha256(gzip.decompress(reg_bytes)).hexdigest()
+                          if actual_tar != expected_tar:
+                              raise SystemExit(
+                                  f"{crate}@{crate_version} tar payload mismatch: registry={actual_tar!r} != verified={expected_tar!r}"
+                              )
                       return True, expected_sha
               return False, expected_sha
 

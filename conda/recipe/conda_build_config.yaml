@@ -1,4 +1,5 @@
 # Supply the Linux sysroot and Python variants normally provided by conda-forge-pinning.
+# conda-forge ships CPython 3.12 through 3.15 (Miniforge3 defaults to 3.15).
 c_stdlib:
   - sysroot  # [linux]
 c_stdlib_version:
