@@ -165,10 +165,8 @@ class RoundTrip(unittest.TestCase):
                     raise OSError("second link failed")
                 link(source, dest)
 
-            with (
-                patch("columnar.os.link", side_effect=fail_last),
-                self.assertRaisesRegex(OSError, "second link failed"),
-            ):
+            with patch("columnar.os.link", side_effect=fail_last), \
+                    self.assertRaisesRegex(OSError, "second link failed"):
                 publish(tool, keys, path)
             self.assertFalse(path.exists())
             self.assertFalse(sidecar(path).exists())
@@ -186,10 +184,8 @@ class RoundTrip(unittest.TestCase):
                     if dest == target:
                         raise KeyboardInterrupt
 
-                with (
-                    patch("columnar.os.link", side_effect=interrupt_after),
-                    self.assertRaises(KeyboardInterrupt),
-                ):
+                with patch("columnar.os.link", side_effect=interrupt_after), \
+                        self.assertRaises(KeyboardInterrupt):
                     publish(tool, keys, path)
                 if target == path:
                     self.assertEqual(resolve(path), sidecar(path))
@@ -290,10 +286,8 @@ class RoundTrip(unittest.TestCase):
             path = Path(temp) / "invalid.arrow"
             table = pa.table({"key": pa.array([1, None], pa.uint64())},
                              metadata={DIGEST: b"0" * 64, ORDER: b"0" * 64})
-            with (
-                path.open("wb") as stream,
-                ipc.new_file(stream, table.schema) as writer,
-            ):
+            with path.open("wb") as stream, \
+                    ipc.new_file(stream, table.schema) as writer:
                 writer.write_table(table)
             try:
                 resolve(path)

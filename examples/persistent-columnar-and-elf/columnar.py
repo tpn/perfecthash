@@ -134,10 +134,8 @@ def publish(tool, keys, path):
                 codes = pa.array(range(len(snapshot)), type=pa.int32())
                 column = pa.DictionaryArray.from_arrays(codes, snapshot)
                 table = pa.table({"key": column}, metadata=metadata)
-                with (
-                    staged.open("wb") as output,
-                    ipc.new_file(output, table.schema) as writer,
-                ):
+                with staged.open("wb") as output, \
+                        ipc.new_file(output, table.schema) as writer:
                     writer.write_table(table)
             else:
                 table = pa.table({"key": snapshot}, metadata=metadata)

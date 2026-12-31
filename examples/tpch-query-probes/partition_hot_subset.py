@@ -35,11 +35,9 @@ def partition_probe_stream(
 ):
     hot_count = 0
     cold_count = 0
-    with (
-        probe_path.open("rb") as src,
-        hot_out.open("wb") as hot_f,
-        cold_out.open("wb") as cold_f,
-    ):
+    with probe_path.open("rb") as src, \
+            hot_out.open("wb") as hot_f, \
+            cold_out.open("wb") as cold_f:
         while True:
             chunk = src.read(8 * 100_000)
             if not chunk:
