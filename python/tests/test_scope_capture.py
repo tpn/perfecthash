@@ -307,7 +307,7 @@ def test_module_changes_do_not_affect_queued_windows(
     table.modules = [ModuleRecord(old.start, 4096, "old", "1")]
     table.functions = [FunctionRecord(0x5010, 32, 0, "old")]
     index = Mock()
-    index.lookup_batch.return_value = [0]
+    index.resolve_containing_batch.return_value = [0]
     assert capture._resolve(table, index, before) == {0: 1}
     assert capture._resolve(table, index, after) == {}
 

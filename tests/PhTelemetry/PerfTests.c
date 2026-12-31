@@ -13,9 +13,10 @@ Abstract:
 
 --*/
 
-#include <PerfectHash/PhTelemetry.h>
+#include "../../src/PhTelemetry/PhTelemetryInternal.h"
 #include <linux/perf_event.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifndef PERF_SAMPLE_BRANCH_HW_INDEX
@@ -31,6 +32,8 @@ Abstract:
     } while (0)
 
 #define PH_TEST_FILE "PhTelemetryTest.data"
+#define PH_TEST_REPEATS 513
+#define PH_TEST_RECORDS (4 * PH_TEST_REPEATS)
 
 typedef const struct perf_event_attr *PCPERF_EVENT_ATTR;
 
@@ -281,6 +284,116 @@ WriteCapture(
     return 0;
 }
 
+//
+// Exercise a live poll without perf privileges. The first record crosses
+// the ring boundary. Subsequent records cover padding, an interior PC,
+// an expired inner function and its exact entry, in that order.
+//
+
+static
+int
+TestPoll(
+    void
+    )
+{
+    uint64_t Entries[] = { 0x1000, 0x1ffc, 0x2002 };
+    uint32_t Sizes[] = { 16, 0x2000, 16 };
+    uint64_t Pcs[] = { 0x1010, 0x1001, 0x2012, 0x2002 };
+    uint64_t Vas[PH_TEST_RECORDS];
+    PH_TELEMETRY_SYMBOLS Symbols = { 0 };
+    PPH_TELEMETRY_INDEX Index;
+    PPH_TELEMETRY_SESSION Session;
+    PPH_TELEMETRY_CAPTURE Capture;
+    struct perf_event_mmap_page *Page;
+    struct perf_event_header Header = { 0 };
+    PH_SCOPE_EPOCH_META Meta;
+    uint32_t Counts[3];
+    uint64_t Events;
+    uint8_t *Data;
+    uint32_t Lane;
+    struct perf_event_attr Attr = { 0 };
+    PPH_TELEMETRY_EDGE Edges;
+    FILE *File;
+
+    Symbols.NumberOfFunctions = 3;
+    Symbols.ByteSizes = Sizes;
+    CHECK(!PhTelemetryCreateIndex64(Entries, &Symbols, &Index));
+    CHECK(!PhTelemetrySessionCreate(Index, 2, 100, 0, &Session));
+    Capture = calloc(1, sizeof(*Capture) + sizeof(PH_PERF_RING));
+    CHECK(Capture);
+    Capture->Session = Session;
+    Capture->PageSize = 4096;
+    Capture->SampleType = PERF_SAMPLE_IP;
+    Capture->Count = 1;
+    Page = calloc(1 + PH_PERF_PAGES, Capture->PageSize);
+    CHECK(Page);
+    Capture->Rings[0].Page = Page;
+    Header.type = PERF_RECORD_SAMPLE;
+    Header.size = sizeof(Header) + sizeof(*Pcs);
+    Data = (uint8_t *)Page + Capture->PageSize;
+    Page->data_tail = PH_PERF_PAGES * Capture->PageSize - sizeof(Header);
+    memcpy(Data + Page->data_tail, &Header, sizeof(Header));
+    memcpy(Data, Pcs, sizeof(*Pcs));
+    Page->data_head = Page->data_tail + Header.size;
+    CHECK(PhTelemetryPollLinuxPerfCapture(NULL, &Events) ==
+          PH_TELEMETRY_INVALID_ARGUMENT);
+    CHECK(PhTelemetryPollLinuxPerfCapture(Capture, NULL) ==
+          PH_TELEMETRY_INVALID_ARGUMENT);
+    CHECK(!PhTelemetryPollLinuxPerfCapture(Capture, &Events));
+    CHECK(!Events && Page->data_tail == Page->data_head);
+
+    //
+    // Mix sampled PCs with the same VAs through the entry-only ring.
+    // Cross both a full ring and a partial final sample batch.
+    //
+
+    Data += sizeof(*Pcs);
+    for (Lane = 0; Lane < PH_TEST_RECORDS; Lane++) {
+        Vas[Lane] = Pcs[Lane % 4];
+        memcpy(Data + Lane * Header.size, &Header, sizeof(Header));
+        memcpy(Data + Lane * Header.size + sizeof(Header), Vas + Lane,
+               sizeof(*Vas));
+    }
+    Page->data_head += PH_TEST_RECORDS * Header.size;
+    CHECK(!PhTelemetrySessionPushBatch64(Session, Vas, PH_TEST_RECORDS));
+    CHECK(!PhTelemetryPollLinuxPerfCapture(Capture, &Events));
+    CHECK(Events == 3 * PH_TEST_REPEATS);
+    CHECK(Page->data_tail == Page->data_head);
+    CHECK(!PhTelemetrySessionRotateEpoch(Session, 0, 100, 0));
+    CHECK(!PhTelemetrySessionPollEpoch(Session, 0, &Meta, Counts, 3));
+    CHECK(Meta.TotalEvents == PH_TEST_RECORDS);
+    CHECK(Counts[0] == PH_TEST_REPEATS && Counts[1] == PH_TEST_REPEATS);
+    CHECK(Counts[2] == 2 * PH_TEST_REPEATS);
+
+    //
+    // Replay the same untimed records. Only an explicit rotation
+    // publishes the new epoch, even with a nonzero session period.
+    //
+
+    Attr.size = sizeof(Attr);
+    Attr.sample_type = Capture->SampleType;
+    File = fopen(PH_TEST_FILE, "wb");
+    CHECK(File);
+    CHECK(!WriteHeader(File, &Attr, PH_TEST_RECORDS * Header.size));
+    CHECK(fwrite(Data, Header.size, PH_TEST_RECORDS, File) == PH_TEST_RECORDS);
+    CHECK(!fclose(File));
+    CHECK(!PhTelemetryIngestPerfDataFile(Session, PH_TEST_FILE, NULL, 3,
+                                         &Edges, &Events));
+    CHECK(!Edges && !Events);
+    CHECK(PhTelemetrySessionPollEpoch(Session, 1, &Meta, Counts, 3) ==
+          PH_TELEMETRY_NO_EPOCH);
+    CHECK(!PhTelemetrySessionRotateEpoch(Session, 100, 100, 0));
+    CHECK(!PhTelemetrySessionPollEpoch(Session, 1, &Meta, Counts, 3));
+    CHECK(Meta.TotalEvents == 3 * PH_TEST_REPEATS);
+    CHECK(Counts[0] == PH_TEST_REPEATS && Counts[1] == PH_TEST_REPEATS);
+    CHECK(Counts[2] == PH_TEST_REPEATS);
+    free(Page);
+    free(Capture);
+    PhTelemetrySessionClose(Session);
+    PhTelemetryCloseIndex(Index);
+    return 0;
+}
+
 int
 main(
     void
@@ -347,6 +460,7 @@ main(
     CHECK(Meta.StartNs == 200 && Meta.TotalEvents == 100 && Counts[2] == 100);
     PhTelemetrySessionClose(Session);
     PhTelemetryCloseIndex(Index);
+    CHECK(!TestPoll());
     CHECK(!remove(PH_TEST_FILE));
     return 0;
 }

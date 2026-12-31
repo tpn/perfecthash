@@ -475,7 +475,7 @@ def test_mixed_snapshot_uses_process_arch(
     target.snapshot.return_value = (app.start + 0x1000,)
     monkeypatch.setattr(windows, "open_process", lambda pid: nullcontext(target))
     index = Mock()
-    index.lookup_batch.side_effect = lambda pcs: (0,) * len(pcs)
+    index.resolve_containing_batch.side_effect = lambda pcs: [0] * len(pcs)
     monkeypatch.setattr(
         symbols.Symbols, "normalized_index", lambda self: nullcontext(index)
     )
@@ -539,7 +539,7 @@ def test_studio_reuses_symbols_across_captures(
     target.snapshot.return_value = (app.start + 0x1000,)
     monkeypatch.setattr(windows, "open_process", lambda pid: nullcontext(target))
     index = Mock()
-    index.lookup_batch.side_effect = lambda pcs: (0,) * len(pcs)
+    index.resolve_containing_batch.side_effect = lambda pcs: [0] * len(pcs)
     monkeypatch.setattr(
         symbols.Symbols, "normalized_index", lambda self: nullcontext(index)
     )
