@@ -86,10 +86,12 @@ jobs:
             runner: ubuntu-24.04
             env_file: conda/environments/dev-linux_os-linux_arch-x86_64_py-313_cuda-none_compiler-llvm.yaml
             env_name: dev-linux_os-linux_arch-x86_64_py-313_cuda-none_compiler-llvm
+            cuda_archs: "75-real;80-real;86-real;89-real;90-real;100;120"
           - arch: arm64
             runner: ubuntu-24.04-arm
             env_file: conda/environments/dev-linux-arm64_os-linux_arch-aarch64_py-313_cuda-none_compiler-llvm.yaml
             env_name: dev-linux-arm64_os-linux_arch-aarch64_py-313_cuda-none_compiler-llvm
+            cuda_archs: "75-real;80-real;86-real;87-real;89-real;90-real;100;110-real;120"
     env:
       PERFECTHASH_ENABLE_NATIVE_ARCH: "OFF"
       RELEASE_VERSION: ${{ needs.version.outputs.version }}
@@ -110,6 +112,18 @@ jobs:
           cache-environment: true
           cache-environment-key: release-${{ matrix.arch }}
 
+      - name: Install CUDA 13.5.1 build redistributables (full profile)
+        if: env.RELEASE_PROFILE == 'full'
+        run: |
+          set -euo pipefail
+          python3 ci/install-cuda-redist.py --dest "$RUNNER_TEMP/cuda"
+          {
+            echo "USE_CUDA=ON"
+            echo "CUDAToolkit_ROOT=$RUNNER_TEMP/cuda"
+            echo "CMAKE_CUDA_COMPILER=$RUNNER_TEMP/cuda/bin/nvcc"
+            echo "CMAKE_CUDA_ARCHITECTURES=${{ matrix.cuda_archs }}"
+          } >> "$GITHUB_ENV"
+
       - name: Build release
         shell: bash -l {0}
         run: |
@@ -125,6 +139,9 @@ jobs:
           dist="out/release/$version/full/linux-${{ matrix.arch }}/dist"
           mkdir -p "$RUNNER_TEMP/wheel" "$dist"
           docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
+            -v "$RUNNER_TEMP/cuda:/cuda:ro" \
+            -e PERFECTHASH_MANYLINUX_CUDA_ROOT=/cuda \
+            -e CMAKE_CUDA_ARCHITECTURES="${{ matrix.cuda_archs }}" \
             -v "$RUNNER_TEMP/wheel:/work" \
             "quay.io/pypa/manylinux_2_28_$(uname -m)" \
             ci/build-manylinux-wheel.sh "$version" /work
@@ -265,6 +282,21 @@ jobs:
         uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
         with:
           version: "2.16.01"
+
+      - name: Install CUDA 13.5.1 build redistributables (full profile)
+        if: env.RELEASE_PROFILE == 'full'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cuda = Join-Path $env:RUNNER_TEMP 'cuda'
+          python ci/install-cuda-redist.py --dest $cuda
+          "CUDA_PATH=$cuda" >> $env:GITHUB_ENV
+          "CUDAToolkit_ROOT=$cuda" >> $env:GITHUB_ENV
+          "CMAKE_CUDA_COMPILER=$cuda/bin/nvcc.exe" >> $env:GITHUB_ENV
+          "PERFECTHASH_USE_CUDA=ON" >> $env:GITHUB_ENV
+          "CMAKE_CUDA_ARCHITECTURES=75-real;80-real;86-real;89-real;90-real;100;120" >> $env:GITHUB_ENV
+          "$cuda\bin" >> $env:GITHUB_PATH
+          "$cuda\bin\x64" >> $env:GITHUB_PATH
 
       - name: Build release and smoke-test the packaged CLI (full profile)
         shell: pwsh

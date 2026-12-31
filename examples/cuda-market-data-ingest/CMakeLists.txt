@@ -23,10 +23,13 @@ if(PH_INGEST_CUDA)
     enable_language(CUDA)
     find_package(CUDAToolkit 11.3 REQUIRED)
     get_target_property(sdk_cuda PerfectHash::PerfectHashCuda PERFECTHASH_CUDA_VERSION)
+    get_target_property(sdk_static_cudart PerfectHash::PerfectHashCuda
+                        PERFECTHASH_CUDA_STATIC_RUNTIME)
     string(REGEX MATCH "^[0-9]+" sdk_major "${sdk_cuda}")
     if(NOT sdk_cuda OR sdk_cuda VERSION_LESS 11.2 OR
-       NOT sdk_major STREQUAL "${CUDAToolkit_VERSION_MAJOR}" OR
-       CUDAToolkit_VERSION VERSION_LESS sdk_cuda)
+       (NOT sdk_static_cudart AND
+        (NOT sdk_major STREQUAL "${CUDAToolkit_VERSION_MAJOR}" OR
+         CUDAToolkit_VERSION VERSION_LESS sdk_cuda)))
         message(FATAL_ERROR "Use an SDK built with CUDA >= 11.2 and a matching toolkit "
             "(same major, at least the SDK minor). SDK=${sdk_cuda}, toolkit=${CUDAToolkit_VERSION}")
     endif()

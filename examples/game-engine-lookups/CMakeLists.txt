@@ -257,15 +257,24 @@ if(GAME_CUDA)
         }
     ]=] CUDA::cudart)
     get_target_property(sdk_cuda PerfectHash::PerfectHashCuda PERFECTHASH_CUDA_VERSION)
-    # The SDK's default device allocator calls cudaMallocAsync.
-    # A newer client toolkit cannot enable it in a pre-11.2 SDK.
-    if(sdk_cuda VERSION_LESS 11.2)
-        message(FATAL_ERROR "The SDK allocator requires CUDA 11.2 or newer")
+    get_target_property(sdk_static_cudart PerfectHash::PerfectHashCuda
+                        PERFECTHASH_CUDA_STATIC_RUNTIME)
+    # Both the SDK's default device allocator and the game clients call
+    # cudaMallocAsync and cudaFreeAsync.
+    if(sdk_cuda VERSION_LESS 11.2 OR CUDAToolkit_VERSION VERSION_LESS 11.2)
+        message(FATAL_ERROR
+            "The game clients and SDK allocator require CUDA 11.2 or newer")
     endif()
-    string(REGEX MATCH "^[0-9]+" sdk_major "${sdk_cuda}")
-    if(NOT sdk_major STREQUAL "${CUDAToolkit_VERSION_MAJOR}" OR
-       CUDAToolkit_VERSION VERSION_LESS sdk_cuda)
-        message(FATAL_ERROR "Use a compatible CUDA toolkit for SDK ${sdk_cuda}")
+    if(sdk_static_cudart)
+        set(client_cuda
+            "${CUDAToolkit_VERSION_MAJOR}.${CUDAToolkit_VERSION_MINOR}")
+    else()
+        string(REGEX MATCH "^[0-9]+" sdk_major "${sdk_cuda}")
+        if(NOT sdk_major STREQUAL "${CUDAToolkit_VERSION_MAJOR}" OR
+           CUDAToolkit_VERSION VERSION_LESS sdk_cuda)
+            message(FATAL_ERROR "Use a compatible CUDA toolkit for SDK ${sdk_cuda}")
+        endif()
+        set(client_cuda "${sdk_cuda}")
     endif()
     function(configure_cuda_client target expected_runtime)
         target_link_libraries(${target} PRIVATE
@@ -280,7 +289,7 @@ if(GAME_CUDA)
             target_compile_definitions(${target} PRIVATE
                 GAME_CUDA_PATH="${expected_runtime}"
                 GAME_CUDART_PATH="$<TARGET_FILE:CUDA::cudart>")
-            if(sdk_cuda VERSION_GREATER_EQUAL 12.8)
+            if(client_cuda VERSION_GREATER_EQUAL 12.8)
                 target_compile_definitions(${target} PRIVATE GAME_STREAM_GET_DEVICE)
             endif()
             target_link_libraries(${target} PRIVATE ${CMAKE_DL_LIBS})
@@ -308,7 +317,7 @@ if(GAME_CUDA)
             target_compile_options(game-spatial PRIVATE -Xcompiler=/Zc:preprocessor)
             target_compile_options(game-shader-cuda PRIVATE -Xcompiler=/Zc:preprocessor)
         endif()
-        game_cuda_exports("${sdk_cuda}" game_runtime_symbols)
+        game_cuda_exports("${client_cuda}" game_runtime_symbols)
         set(GAME_CUDART_OVERRIDE "" CACHE FILEPATH "CUDA runtime for the game clients")
         if(GAME_CUDART_DLL AND NOT GAME_CUDART_OVERRIDE)
             message(STATUS "Ignoring old GAME_CUDART_DLL discovery cache. "
@@ -417,6 +426,9 @@ if(GAME_CUDA)
             "${CMAKE_CURRENT_SOURCE_DIR}/test_cpu.py"
             "$<TARGET_FILE:game-shader-cuda>" --cuda)
         set(test_args "")
+        if(sdk_static_cudart)
+            list(APPEND test_args --static-cudart)
+        endif()
         if(CUCO_ROOT)
             list(APPEND test_args --cuco)
         endif()
@@ -448,7 +460,7 @@ if(GAME_CUDA)
             test_shader_override(CUDA cudaRuntimeGetVersion)
             test_shader_override(CUDA cudaMallocAsync)
             test_shader_override(CUDA cudaFreeAsync)
-            if(sdk_cuda VERSION_GREATER_EQUAL 12.8)
+            if(client_cuda VERSION_GREATER_EQUAL 12.8)
                 test_shader_override(CUDA cudaStreamGetDevice)
             endif()
 

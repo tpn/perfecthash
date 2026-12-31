@@ -18,6 +18,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 PACKAGE_DISTRIBUTION_NAME = "tpn-perfecthash"
+PYPI_MAX_WHEEL_BYTES = 100_000_000
 _VERSION_PATTERN = re.compile(
     r"^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$"
 )
@@ -124,6 +125,12 @@ def repair_wheel(wheel: Path, dist_dir: Path, version: str) -> Path:
         ]
     if not repaired.name.endswith(f"-{expected}.whl") or tags != [expected]:
         raise RuntimeError(f"Expected {expected}, got {repaired.name} with tags {tags}")
+    wheel_bytes = repaired.stat().st_size
+    if wheel_bytes > PYPI_MAX_WHEEL_BYTES:
+        raise RuntimeError(
+            f"Wheel {repaired.name} is {wheel_bytes:,} bytes, exceeding PyPI's "
+            f"{PYPI_MAX_WHEEL_BYTES:,}-byte per-wheel limit"
+        )
 
     if sys.platform == "linux":
         run(["auditwheel", "show", str(repaired)])
@@ -139,7 +146,13 @@ def repair_wheel(wheel: Path, dist_dir: Path, version: str) -> Path:
 
 
 def smoke_test_wheel(
-    *, wheel: Path, version: str, root_dir: Path, pytest: bool, expect_llvm: bool
+    *,
+    wheel: Path,
+    version: str,
+    root_dir: Path,
+    pytest: bool,
+    expect_llvm: bool,
+    expect_cuda: bool,
 ) -> None:
     with tempfile.TemporaryDirectory(prefix="perfecthash-wheel-smoke-") as temporary:
         venv_dir = Path(temporary) / "venv"
@@ -162,6 +175,7 @@ def smoke_test_wheel(
             for key, value in os.environ.items()
             if key not in excluded and not key.startswith(("PERFECTHASH_", "DYLD_"))
         }
+        smoke_env["PERFECT_HASH_PILOT_CUDA"] = "0"
 
         def smoke(*args: str | Path) -> None:
             run([str(arg) for arg in args], env=smoke_env)
@@ -241,9 +255,90 @@ if sys.argv[1] == "1":
     with build_table(keys, backend="llvm_jit", vector_width=1) as table:
         assert table.library_path.is_relative_to(package_native_root())
         assert table.index_many([1]) == [table.index(1)]
+if sys.argv[3] == "1":
+    import ctypes
+    import os
+    from perfecthash.online import jit as jit_mod
+    cuda_plugins = [
+        p for p in package_native_root().glob("*/*PerfectHashCuda.*")
+        if p.suffix.lower() in {".dll", ".so", ".dylib"}
+    ]
+    assert cuda_plugins, f"Missing PerfectHashCuda plugin under {package_native_root()}"
+    # PerfectHashCuda must load cleanly and export all required V3 graph
+    # and CompactPilot entry points even on machines with no NVIDIA driver.
+    plugin = ctypes.CDLL(str(cuda_plugins[0]))
+    for symbol in (
+        "PhCudaBuildPilotMphf",
+        "GraphCuAddKeysV3",
+        "GraphCuIsAcyclicV3",
+        "GraphCuAssignV3",
+        "GraphCuVerifyV3",
+        "GraphCuAssignedCoverageV3",
+    ):
+        assert getattr(plugin, symbol, None) is not None, (
+            f"Missing {symbol} in {cuda_plugins[0]}"
+        )
+    with build_table(keys, algorithm="pilot_mphf") as pilot_cpu:
+        assert len(set(pilot_cpu.index_many(keys))) == len(keys)
+    # Verify online CUDA dispatch is compiled in and returns either S_OK
+    # (when a compatible GPU is visible) or an explicit missing-driver /
+    # driver-API status (never PH_E_NOT_IMPLEMENTED or a plugin load error).
+    lib, _ = jit_mod._load_jit_library()
+    ctx = jit_mod._ContextPointer()
+    tbl = jit_mod._TablePointer()
+    assert lib.PhOnlineJitOpen(ctypes.byref(ctx)) == 0
+    try:
+        raw_keys = (ctypes.c_uint32 * 4)(1, 3, 7, 15)
+        hr_cuda = lib.PhOnlineJitCreateTable32Ex(
+            ctx, 1, raw_keys, 4, 1 << 8, ctypes.byref(tbl)
+        )
+        if tbl.value:
+            lib.PhOnlineJitReleaseTable(tbl)
+            tbl = jit_mod._TablePointer()
+        assert (hr_cuda & 0xFFFFFFFF) in {
+            0x00000000,
+            0xE0040396,
+            0xE0040398,
+        }, hex(hr_cuda & 0xFFFFFFFF)
+    finally:
+        lib.PhOnlineJitClose(ctx)
+    probe_env = os.environ.copy()
+    probe_env["PERFECT_HASH_PILOT_CUDA"] = "1"
+    probe_env["CUDA_VISIBLE_DEVICES"] = "-1"
+    import tempfile
+    with tempfile.TemporaryDirectory() as competing_dir:
+        # Place an invalid competing PerfectHashCuda file on the dynamic
+        # search path to verify the wheel prefers its sibling plugin.
+        (Path(competing_dir) / cuda_plugins[0].name).write_bytes(b"stale")
+        if sys.platform == "win32":
+            probe_env["PATH"] = (
+                competing_dir + os.pathsep + probe_env.get("PATH", "")
+            )
+        else:
+            probe_env["LD_LIBRARY_PATH"] = competing_dir
+        probe_code = chr(10).join(
+            (
+                "from perfecthash import build_table",
+                "try:",
+                "    build_table([1, 3, 7, 15], algorithm='pilot_mphf')",
+                "except RuntimeError as exc:",
+                "    msg = str(exc)",
+                "    codes = ('0xE0040398', '0xE0040396', '0xE00403FE')",
+                "    assert any(c in msg for c in codes), exc",
+                "else:",
+                "    raise AssertionError('Expected CUDA driver/device error')",
+            )
+        )
+        subprocess.run(
+            [sys.executable, "-c", probe_code],
+            env=probe_env,
+            check=True,
+            timeout=30,
+        )
 """,
             "1" if expect_llvm else "0",
             expected_core,
+            "1" if expect_cuda else "0",
         )
         if sys.platform == "linux":
             # Exercise the CLI's guard-paged CSV buffers in the wheel.
@@ -362,6 +457,10 @@ def main() -> int:
         path.suffix.lower() in {".dll", ".so", ".dylib"}
         for path in args.native_root.glob("*/*PerfectHashLLVM.*")
     )
+    expect_cuda = args.native_root is not None and any(
+        path.suffix.lower() in {".dll", ".so", ".dylib"}
+        for path in args.native_root.glob("*/*PerfectHashCuda.*")
+    )
 
     # Keep intermediate host-tagged wheels out of artifact upload globs.
     with tempfile.TemporaryDirectory(prefix="perfecthash-wheel-") as temporary:
@@ -388,6 +487,7 @@ def main() -> int:
             root_dir=root_dir,
             pytest=args.pytest_wheel,
             expect_llvm=expect_llvm,
+            expect_cuda=expect_cuda,
         )
 
     return 0

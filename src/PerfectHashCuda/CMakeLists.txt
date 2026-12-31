@@ -46,6 +46,30 @@ if(WIN32)
     )
 endif()
 
+set(_ph_cuda_static_runtime FALSE)
+set(_ph_cuda_runtime_library Shared)
+set(_ph_nvcc_cudart_mode shared)
+if(PERFECTHASH_STATIC_CUDART AND TARGET CUDA::cudart_static)
+    set(_ph_cuda_static_runtime TRUE)
+    set(_ph_cuda_runtime_library Static)
+    set(_ph_nvcc_cudart_mode static)
+endif()
+
+set(_ph_cuda_fatbin_compile_options)
+set(_ph_cuda_fatbin_link_options)
+if(PERFECTHASH_CUDA_COMPRESS_FATBIN AND CMAKE_CUDA_COMPILER_ID MATCHES "NVIDIA")
+    list(APPEND _ph_cuda_fatbin_compile_options
+        "$<$<COMPILE_LANGUAGE:CUDA>:-Xfatbin=-compress-all>")
+    list(APPEND _ph_cuda_fatbin_link_options
+        "$<DEVICE_LINK:-Xfatbin=-compress-all>")
+    if(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL "12.8")
+        list(APPEND _ph_cuda_fatbin_compile_options
+            "$<$<COMPILE_LANGUAGE:CUDA>:-Xfatbin=-compress-mode=size>")
+        list(APPEND _ph_cuda_fatbin_link_options
+            "$<DEVICE_LINK:-Xfatbin=-compress-mode=size>")
+    endif()
+endif()
+
 # The graph kernels need relocatable device code for dynamic parallelism.
 # Keep the self-contained pilot kernels in their own device image so a
 # pilot-only build does not initialize the graph device runtime.
@@ -57,6 +81,7 @@ if(PERFECTHASH_IS_LINUX)
         _PERFECT_HASH_CUDA_INTERNAL_BUILD)
 endif()
 set_target_properties(PerfectHashCudaPilot PROPERTIES
+    CUDA_RUNTIME_LIBRARY "${_ph_cuda_runtime_library}"
     CUDA_SEPARABLE_COMPILATION OFF
     CUDA_STANDARD 17
     CUDA_STANDARD_REQUIRED YES
@@ -66,6 +91,7 @@ if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
     target_compile_options(PerfectHashCudaPilot PRIVATE
         $<$<CONFIG:Debug>:-G>
         $<$<NOT:$<CONFIG:Debug>>:-lineinfo>
+        ${_ph_cuda_fatbin_compile_options}
     )
 endif()
 
@@ -78,6 +104,7 @@ target_compile_definitions(
     "_PERFECT_HASH_INTERNAL_BUILD"
 )
 set_target_properties(PerfectHashCudaContraction PROPERTIES
+    CUDA_RUNTIME_LIBRARY "${_ph_cuda_runtime_library}"
     CUDA_SEPARABLE_COMPILATION OFF
     CUDA_STANDARD 17
     CUDA_STANDARD_REQUIRED YES
@@ -87,6 +114,7 @@ if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
     target_compile_options(PerfectHashCudaContraction PRIVATE
         $<$<CONFIG:Debug>:-G>
         $<$<NOT:$<CONFIG:Debug>>:-lineinfo>
+        ${_ph_cuda_fatbin_compile_options}
     )
 endif()
 
@@ -101,6 +129,7 @@ add_library(PerfectHashCudaLink64 OBJECT
     Link64.cu Link64Contraction.cu Link64Extra.cu)
 perfecthash_apply_cuda_settings(PerfectHashCudaLink64)
 set_target_properties(PerfectHashCudaLink64 PROPERTIES
+    CUDA_RUNTIME_LIBRARY "${_ph_cuda_runtime_library}"
     CUDA_SEPARABLE_COMPILATION OFF
     CUDA_STANDARD 17
     CUDA_STANDARD_REQUIRED YES
@@ -119,6 +148,7 @@ if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
         --restrict
         --ptxas-options=-v
         $<$<CONFIG:Debug>:-G>
+        ${_ph_cuda_fatbin_compile_options}
     )
 endif()
 
@@ -149,6 +179,7 @@ perfecthash_apply_cuda_settings(PerfectHashCudaAlgebraic)
 target_compile_definitions(PerfectHashCudaAlgebraic PRIVATE
     _PERFECT_HASH_CUDA_INTERNAL_BUILD _PERFECT_HASH_INTERNAL_BUILD)
 set_target_properties(PerfectHashCudaAlgebraic PROPERTIES
+    CUDA_RUNTIME_LIBRARY "${_ph_cuda_runtime_library}"
     CUDA_SEPARABLE_COMPILATION OFF
     CUDA_STANDARD 17
     CUDA_STANDARD_REQUIRED YES
@@ -159,6 +190,7 @@ if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
         -maxrregcount=32
         $<$<CONFIG:Debug>:-G>
         $<$<NOT:$<CONFIG:Debug>>:-lineinfo>
+        ${_ph_cuda_fatbin_compile_options}
     )
 endif()
 target_sources(${target} PRIVATE $<TARGET_OBJECTS:PerfectHashCudaAlgebraic>)
@@ -188,10 +220,13 @@ endforeach()
 # exports even when the library name matches.
 set_property(TARGET ${target} PROPERTY PERFECTHASH_CUDA_VERSION
     "${CUDAToolkit_VERSION_MAJOR}.${CUDAToolkit_VERSION_MINOR}")
+set_property(TARGET ${target} PROPERTY PERFECTHASH_CUDA_STATIC_RUNTIME
+    "${_ph_cuda_static_runtime}")
 set_property(TARGET ${target} APPEND PROPERTY EXPORT_PROPERTIES
-    PERFECTHASH_CUDA_VERSION)
+    PERFECTHASH_CUDA_VERSION PERFECTHASH_CUDA_STATIC_RUNTIME)
 
-if(WIN32 AND CUDAToolkit_BIN_DIR AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+if(WIN32 AND (NOT _ph_cuda_static_runtime OR PERFECTHASH_ENABLE_TESTS)
+   AND CUDAToolkit_BIN_DIR AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     # The Windows plugin loader resolves dependencies beside the DLL.
     # Stage the matching shared runtime in the build tree for clients
     # that do not import CUDA. Installed clients supply their own runtime.
@@ -226,11 +261,17 @@ if(WIN32 AND CUDAToolkit_BIN_DIR AND CMAKE_SIZEOF_VOID_P EQUAL 8)
         endif()
     endforeach()
 elseif(PERFECTHASH_IS_LINUX)
-    # CMake can drop the CUDA compiler's implicit link directories.
-    # Resolve the runtime even when the caller has no CUDA dependencies.
-    set_property(TARGET ${target} APPEND PROPERTY INSTALL_RPATH
-        "$<TARGET_FILE_DIR:CUDA::cudart>")
-    set_property(TARGET ${target} PROPERTY BUILD_WITH_INSTALL_RPATH TRUE)
+    if(_ph_cuda_static_runtime)
+        set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH "$ORIGIN")
+        set_property(TARGET ${target} PROPERTY INSTALL_RPATH "$ORIGIN")
+        target_link_options(${target} PRIVATE "LINKER:--exclude-libs,ALL")
+    else()
+        # CMake can drop the CUDA compiler's implicit link directories.
+        # Resolve the runtime even when the caller has no CUDA dependencies.
+        set_property(TARGET ${target} APPEND PROPERTY INSTALL_RPATH
+            "$<TARGET_FILE_DIR:CUDA::cudart>")
+        set_property(TARGET ${target} PROPERTY BUILD_WITH_INSTALL_RPATH TRUE)
+    endif()
 
     # With a static archive, dlopen runs from the consuming binary. Only
     # an imported plugin requires the package namespace.
@@ -243,6 +284,7 @@ endif()
 
 set_target_properties(${target}
    PROPERTIES
+       CUDA_RUNTIME_LIBRARY "${_ph_cuda_runtime_library}"
        CUDA_SEPARABLE_COMPILATION ON
        CUDA_RESOLVE_DEVICE_SYMBOLS ON
 )
@@ -295,13 +337,21 @@ if(CMAKE_CUDA_COMPILER_ID MATCHES NVIDIA)
         -Wno-deprecated-gpu-targets
         -v
         -rdc=true
-        -cudart shared
+        -cudart ${_ph_nvcc_cudart_mode}
         -maxrregcount=0
         --restrict
         --ptxas-options=-v
         --machine 64
         --forward-unknown-opts
+        ${_ph_cuda_fatbin_compile_options}
     )
+    if(_ph_cuda_fatbin_link_options)
+        target_link_options(
+            ${target}
+            PRIVATE
+            ${_ph_cuda_fatbin_link_options}
+        )
+    endif()
     target_compile_options(
         ${target}
         PRIVATE
@@ -321,7 +371,11 @@ endif()
 # Dependencies
 ################################################################################
 if(CUDAToolkit_FOUND)
-    target_link_libraries(${target} PRIVATE CUDA::cudart)
+    if(_ph_cuda_static_runtime)
+        target_link_libraries(${target} PRIVATE CUDA::cudart_static)
+    else()
+        target_link_libraries(${target} PRIVATE CUDA::cudart)
+    endif()
     if(TARGET CUDA::cudadevrt)
         target_link_libraries(${target} PRIVATE CUDA::cudadevrt)
     endif()

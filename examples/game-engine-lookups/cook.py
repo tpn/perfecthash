@@ -151,6 +151,51 @@ def solver_command(exe, path, out, mode="first", vertices=None):
     return args
 
 
+def _elf_imports_cudart(so_path):
+    raw = so_path.read_bytes()
+    if len(raw) < 64 or raw[:6] != b"\x7fELF\x02\x01":
+        raise ValueError(f"expected 64-bit little-endian ELF shared object: {so_path}")
+    e_phoff = struct.unpack_from("<Q", raw, 32)[0]
+    e_phentsize, e_phnum = struct.unpack_from("<HH", raw, 54)
+    loads = []
+    dyn_off = dyn_sz = 0
+    for i in range(e_phnum):
+        p_type, _, p_offset, p_vaddr, _, p_filesz, _, _ = struct.unpack_from(
+            "<IIQQQQQQ", raw, e_phoff + i * e_phentsize
+        )
+        if p_type == 1:
+            loads.append((p_vaddr, p_offset, p_filesz))
+        elif p_type == 2:
+            dyn_off, dyn_sz = p_offset, p_filesz
+    if not dyn_off:
+        return False
+    needed = []
+    strtab_va = strsz = 0
+    for pos in range(dyn_off, dyn_off + dyn_sz, 16):
+        d_tag, d_val = struct.unpack_from("<qQ", raw, pos)
+        if d_tag == 0:
+            break
+        if d_tag == 1:
+            needed.append(d_val)
+        elif d_tag == 5:
+            strtab_va = d_val
+        elif d_tag == 10:
+            strsz = d_val
+    for vaddr, offset, filesz in loads:
+        if vaddr <= strtab_va < vaddr + filesz:
+            str_off = offset + (strtab_va - vaddr)
+            table = raw[str_off:str_off + strsz]
+            for off in needed:
+                end = table.find(b"\0", off)
+                name = table[off:end if end != -1 else len(table)].decode(
+                    "latin-1"
+                )
+                if re.fullmatch(r"libcudart[.]so(?:[.][0-9]+)*", name):
+                    return True
+            break
+    return False
+
+
 def initialized_paths(trace):
     # glibc reports attempted paths too. Only accept an actual initializer.
     lines = re.findall(rb"^[ \t]*[0-9]+:[ \t]+calling init: (.+)$", trace, re.M)
@@ -164,7 +209,7 @@ def initialized_library(trace, name):
     return matches[0]
 
 
-def verify_solver(exe, env, library, root, cudart=None):
+def verify_solver(exe, env, library, root, cudart=None, *, static_cudart=None):
     # Chm02 opens the CUDA module with dlopen after startup. Trace one
     # untimed solve to include that module and any inherited DT_RPATH.
     probe = env.copy()
@@ -204,10 +249,20 @@ def verify_solver(exe, env, library, root, cudart=None):
                 if not matches:
                     issues.append(f"solver loaded {actual}, "
                                   f"expected {library / name}")
-        if cudart is not None and not failed:
+        expect_static = static_cudart
+        if expect_static is None and cudart is not None:
+            cuda_so = library / "libPerfectHashCuda.so"
+            if cuda_so.is_file():
+                expect_static = not _elf_imports_cudart(cuda_so)
+        if (cudart is not None or expect_static is True) and not failed:
             runtimes = [path for path in initialized_paths(result.stderr)
                         if re.fullmatch(r"libcudart[.]so(?:[.][0-9]+)*", path.name)]
-            if len(runtimes) != 1:
+            if expect_static:
+                if runtimes:
+                    issues.append(
+                        f"static-cudart solver loaded unexpected {runtimes[0]}"
+                    )
+            elif len(runtimes) != 1:
                 issues.append("cannot verify libcudart in the glibc loader trace")
             else:
                 try:
@@ -295,8 +350,10 @@ def endpoint_metrics(keys, half, seed, occupancy):
     return (total + np.unique(pairs[last:]).size) / (len(starts) + 1), blind
 
 
-def cook(root, exe, dim, library_dir=None, *, create=False, cudart=None):
-    cook_keys(root, exe, dim, None, library_dir, create=create, cudart=cudart)
+def cook(root, exe, dim, library_dir=None, *, create=False, cudart=None,
+         static_cudart=None):
+    cook_keys(root, exe, dim, None, library_dir, create=create, cudart=cudart,
+              static_cudart=static_cudart)
 
 
 # The current solver checks the first character for replay and forced
@@ -373,7 +430,8 @@ def stage_linux_runtime(runtime_dir, cudart):
                     link.symlink_to(selected)
 
 
-def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False, cudart=None):
+def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False,
+              cudart=None, static_cudart=None):
     check_environment()
     exe = exe.resolve(strict=True)
     if not exe.is_file() or not os.access(exe, os.X_OK):
@@ -389,7 +447,8 @@ def cook_keys(root, exe, dim, keys, library_dir=None, *, create=False, cudart=No
             runtime_dir = Path(stack.enter_context(tempfile.TemporaryDirectory()))
             stage_linux_runtime(runtime_dir, cudart)
         env, library = solver_environment(exe, library_dir, runtime_dir)
-        verify_solver(exe, env, library, root, cudart)
+        verify_solver(exe, env, library, root, cudart,
+                      static_cudart=static_cudart)
         write_scene(root, exe, dim, keys, env, create)
 
 
@@ -456,6 +515,22 @@ if __name__ == "__main__":
     parser.add_argument("--library-dir", type=Path, help="Linux SDK libraries")
     parser.add_argument("--cudart", type=Path,
                         help="use this Linux or Windows CUDA runtime during the solve")
+    runtime_group = parser.add_mutually_exclusive_group()
+    runtime_group.add_argument(
+        "--static-cudart",
+        dest="static_cudart",
+        action="store_const",
+        const=True,
+        default=None,
+        help="require PerfectHashCuda to link cudart statically",
+    )
+    runtime_group.add_argument(
+        "--shared-cudart",
+        dest="static_cudart",
+        action="store_const",
+        const=False,
+        help="require PerfectHashCuda to load the shared --cudart library",
+    )
     args = parser.parse_args()
     cook(args.output, args.exe, args.dimension, args.library_dir,
-         create=True, cudart=args.cudart)
+         create=True, cudart=args.cudart, static_cudart=args.static_cudart)

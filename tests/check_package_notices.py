@@ -74,6 +74,25 @@ add_subdirectory("${PERFECTHASH_SOURCE}" perfecthash)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("extra.tar.xz", result.stderr)
 
+    def test_allowed_cuda_plugin_in_wheel(self):
+        checker = ROOT / "python/perfecthash/dev/notices.py"
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("libPerfectHashCuda.so", "PerfectHashCuda.dll"):
+                with self.subTest(name=name):
+                    wheel = Path(directory) / "release.whl"
+                    with zipfile.ZipFile(wheel, "w") as archive:
+                        for notice in ("LICENSE", "THIRD-PARTY-NOTICES.md"):
+                            archive.write(
+                                ROOT / notice, f"ph.dist-info/licenses/{notice}"
+                            )
+                        archive.writestr(f"perfecthash/_native/lib/{name}", b"test")
+                    result = subprocess.run(
+                        [sys.executable, str(checker), directory],
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_unexpected_wheel_runtime(self):
         checker = ROOT / "python/perfecthash/dev/notices.py"
         with tempfile.TemporaryDirectory() as directory:

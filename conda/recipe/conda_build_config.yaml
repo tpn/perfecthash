@@ -1,9 +1,13 @@
-# Supply the Linux sysroot and Python variants normally provided by conda-forge-pinning.
+# Supply the Linux sysroot, CUDA, and Python variants normally provided by conda-forge-pinning.
 # conda-forge ships CPython 3.12 through 3.15 (Miniforge3 defaults to 3.15).
 c_stdlib:
   - sysroot  # [linux]
 c_stdlib_version:
   - "2.28"  # [linux]
+cuda_compiler:
+  - cuda-nvcc  # [linux]
+cuda_compiler_version:
+  - "13.1"  # [linux]
 python:
   - "3.12"
   - "3.13"

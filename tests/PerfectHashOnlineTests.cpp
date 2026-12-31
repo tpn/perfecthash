@@ -6980,7 +6980,8 @@ TEST_F(PerfectHashOnlineTests, Chm02FileSaveLoadAndIndexAssigned16And32) {
         context, static_cast<ULONG>(argva.size()), argva.data());
 #endif
     context->Vtbl->Release(context);
-    if (create_hr == PH_E_CUDA_DRIVER_API_CALL_FAILED ||
+    if (create_hr == PH_E_NVCUDA_DLL_LOAD_LIBRARY_FAILED ||
+        create_hr == PH_E_CUDA_DRIVER_API_CALL_FAILED ||
         create_hr == PH_E_CUDA_ERROR) {
       cuda_available = false;
       break;
@@ -7160,7 +7161,8 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
       "--Quiet",
       "--DisableCsvOutputFile",
   });
-  if (highbit_hr == PH_E_CUDA_DRIVER_API_CALL_FAILED ||
+  if (highbit_hr == PH_E_NVCUDA_DLL_LOAD_LIBRARY_FAILED ||
+      highbit_hr == PH_E_CUDA_DRIVER_API_CALL_FAILED ||
       highbit_hr == PH_E_CUDA_ERROR) {
     GTEST_SKIP() << "No usable CUDA device available for Chm02 contraction test.";
   }

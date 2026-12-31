@@ -43,7 +43,10 @@ The full version goes to the CMake override so native metadata retains the RC.
 [release.yml](../.github/workflows/release.yml) verifies the tag commit
 against the published branches and prepares the notes before publication.
 A tag push builds the `full` profile across Linux, macOS and Windows.
-The [Python wheels](https://perfecthash.trent.me/developer-guide/testing-and-release/#sec-testing-wheels) are repaired
+On Linux (`x86_64` and `arm64`) and Windows (`x86_64`), `full`-profile
+release jobs install pinned CUDA 13.5.1 build redistributables via
+`ci/install-cuda-redist.py` and build with `PERFECTHASH_USE_CUDA=ON` and
+`PERFECTHASH_STATIC_CUDART=ON`. The [Python wheels](https://perfecthash.trent.me/developer-guide/testing-and-release/#sec-testing-wheels) are repaired
 and tested separately. Linux builds manylinux 2.28 wheels and an x86_64
 source distribution. All three platforms extract their full native archives
 and run a small solve with the packaged CLI.
@@ -135,8 +138,12 @@ pwsh -File ci/release-windows.ps1 -BuildProfile full -Clean -SmokeTest
 Linux and macOS default to `PERFECTHASH_ENABLE_NATIVE_ARCH=OFF`. Linux
 packaging requires `patchelf`. Both platforms remove host runtime search
 paths from the staged copies, keeping the install tree available for wheel
-repair. Dynamic LLVM and optional CUDA builds require compatible runtimes
-on the target system’s library search path.
+repair. Dynamic LLVM builds require a compatible `libLLVM` on the target
+system's library search path unless repaired into a wheel. CUDA-enabled
+`full` archives and wheels link `cudart_static` into `PerfectHashCuda` and
+load the NVIDIA driver (`libcuda.so.1` / `nvcuda.dll`) lazily at run time,
+so CPU paths run without a GPU driver while GPU features require a
+compatible NVIDIA driver and GPU.
 
 The release drivers use Python 3 to check staging paths. Pass a dedicated
 staging directory with `--stage-dir` or `-StageDir`, separate from the build,

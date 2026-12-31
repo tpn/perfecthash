@@ -195,6 +195,25 @@ ph_copy_docs() {
   done
 }
 
+# Return 0 when an NVIDIA CUDA driver and at least one visible GPU are usable.
+ph_has_cuda_device() {
+  python3 -c '
+import ctypes, os, sys
+name = "nvcuda.dll" if os.name == "nt" else "libcuda.so.1"
+try:
+    drv = ctypes.WinDLL(name) if os.name == "nt" else ctypes.CDLL(name)
+    count = ctypes.c_int(0)
+    ok = (
+        drv.cuInit(0) == 0
+        and drv.cuDeviceGetCount(ctypes.byref(count)) == 0
+        and count.value > 0
+    )
+except OSError:
+    ok = False
+sys.exit(0 if ok else 1)
+' >/dev/null 2>&1
+}
+
 # Exercise the staged runtime paths in a fresh extraction, outside the build.
 ph_smoke_test_archive() (
   local tarball="$1" smoke_dir

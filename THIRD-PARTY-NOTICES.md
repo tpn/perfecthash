@@ -33,14 +33,22 @@ directory. Include [LICENSE](LICENSE) with the files you redistribute.
 ## Bundled binary wheel and SDK runtime libraries
 
 Prebuilt `full`-profile Python wheels can include the optional
-`PerfectHashLLVM` plugin for online JIT compilation. When the plugin
-links to a shared runtime such as `libLLVM`, wheel repair can copy LLVM,
-libxml2 and their dependencies into the wheel and rewrite library names
-and load paths.
+`PerfectHashLLVM` plugin for online JIT compilation and, on Linux
+(`x86_64` and `aarch64`) and Windows (`x86_64`), the optional
+`PerfectHashCuda` plugin (`libPerfectHashCuda.so` / `PerfectHashCuda.dll`)
+plus CUDA-enabled `PerfectHashR11`. When a plugin links to a shared
+runtime such as `libLLVM`, wheel repair can copy LLVM, libxml2 and their
+dependencies into the wheel and rewrite library names and load paths.
+When `PerfectHashCuda` and `PerfectHashR11` link statically against the
+NVIDIA CUDA Runtime (`libcudart_static` and `libcudadevrt`), no shared
+`libcudart` or `libnvrtc` library is bundled and the NVIDIA CUDA Driver
+(`libcuda.so.1` / `nvcuda.dll`) is resolved lazily at run time.
 
-Native SDKs can also include LLVM code linked into the plugin or ship
-shared runtimes alongside it. An SDK that links to a separately installed
-library can omit that library from its archive.
+Native SDKs and Conda `perfecthash-full` packages can likewise include
+LLVM code linked into the plugin, ship shared runtimes alongside it, and
+include `PerfectHashCuda` linked statically against the CUDA Runtime.
+An SDK that links to a separately installed library can omit that library
+from its archive.
 
 The examples below describe the [Linux](https://github.com/tpn/perfecthash/actions/runs/52573223451),
 [macOS](https://github.com/tpn/perfecthash/actions/runs/52573223351)
@@ -73,9 +81,19 @@ See the [runtime notices](#runtime-license-texts-and-notices) for
 
 - `src/PerfectHash/Cu.h` declares [CUDA Driver API](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__TYPES.html)
   types and result codes. `src/PerfectHash/CuDeviceAttributes.h` maps
-  device attribute identifiers. The optional CUDA solver uses cuRAND
-  from the installed toolkit. See NVIDIA Corporation's
-  [CUDA Toolkit terms](https://docs.nvidia.com/cuda/eula/index.html).
+  device attribute identifiers.
+- When built with `PERFECTHASH_USE_CUDA=ON` (including prebuilt Linux
+  `x86_64`/`aarch64` and Windows `x86_64` `full`-profile wheels, native
+  SDK archives and Linux Conda `perfecthash-full` packages),
+  `PerfectHashCuda` and `PerfectHashR11` compile device kernels with the
+  NVIDIA CUDA Toolkit (`curand_kernel.h` Philox device routines and
+  [NVIDIA CUDA C++ Core Libraries (CCCL)](https://github.com/NVIDIA/cccl),
+  licensed under `Apache-2.0 WITH LLVM-exception`) and, when
+  `PERFECTHASH_STATIC_CUDART=ON`, link statically against NVIDIA CUDA
+  Runtime redistributables (`libcudart_static` and `libcudadevrt`).
+  Redistribution of those CUDA Runtime components is subject to
+  Attachment A of NVIDIA Corporation's
+  [CUDA Toolkit Supplement to Software License Agreement](https://docs.nvidia.com/cuda/eula/index.html).
 
 ## Other source and examples
 
