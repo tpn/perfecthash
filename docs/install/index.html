@@ -79,8 +79,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-57036c40c9443663a294b26e802093d7.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-b4d499954515046962f2a6e97a41e8b8.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-eb09d2d366d080787fdd7f1bd7fb8ee7.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-4c5f90f8b21bef3d66c911eb47d5a2af.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-8c2d0f7427dfa0c0aded4c7ed0aa6111.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -504,7 +504,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <td><code>find_package(PerfectHash CONFIG REQUIRED COMPONENTS OnlineCore)</code></td>
 </tr>
 <tr class="odd">
-<td><a href="#sec-install-profiles">Enable CUDA or choose a smaller runtime</a></td>
+<td><a href="#sec-install-profiles">Customize CUDA targets or choose a smaller runtime</a></td>
 <td>Configure a source build with CMake</td>
 </tr>
 </tbody>
@@ -512,12 +512,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 <section id="sec-install-python" class="level2">
 <h2 class="anchored" data-anchor-id="sec-install-python">Python and <code>ph</code></h2>
-<p>Use Python 3.12 or later. The platform wheels bundle native libraries and executables, so building a table in memory or generating source needs no separate compiler. Compiling that source does require a toolchain.</p>
+<p>Use Python 3.12 or later. The platform wheels bundle native libraries and executables, so building a table in memory or generating source needs no separate compiler. Compiling that source does require a toolchain. On Linux (<code>x86_64</code> and <code>aarch64</code>) and Windows (<code>x86_64</code>), the wheels also include <code>PerfectHashCuda</code> linked statically against the CUDA runtime: all CPU paths run without an NVIDIA driver installed, and GPU <code>Chm02</code> or GPU <code>CompactPilot</code> (<code>PERFECT_HASH_PILOT_CUDA=1</code>) activates when a compatible NVIDIA GPU and driver are available.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pip install tpn-perfecthash</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-c</span> <span class="st">"import perfecthash; print(perfecthash.__version__)"</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> <span class="at">--version</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>If the versions differ, check which Python environment owns <code>ph</code>. Use <code>python -m perfecthash --version</code> to run the CLI with the same interpreter. To test a published release candidate in an isolated environment, pin its full version, for example <code>uvx --from 'tpn-perfecthash==1.0.0rc1' ph --version</code>.</p>
-<p>Continue to the <a href="../quickstart/">five-minute quickstart</a>. For 32-bit keys, <code>ph create</code> and Python’s <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/648a43bef421b9b29d68379c0df5bf39f09917c2/python/perfecthash/table.py#L329-L493" data-ph-code-blob="9d8175260e5586ed" data-ph-code-path="python/perfecthash/table.py" data-ph-code-rev="648a43be" data-ph-code-lines="329-493" data-ph-code-symbol="build_table" data-ph-code-kind="function" title="build_table · python/perfecthash/table.py:L329-L493 (@648a43be) · Click to inspect in Code Viewer"><code>build_table()</code></a> in 1.0 default to CPU <code>Chm01</code> with <code>XorShiftMultiplyRX</code> and <code>FastRange</code>. With text input, <a href="../user-guide/offline-codegen/#input-widths">specify the width</a> if you know it. The <a href="../user-guide/algorithms/">layout guide</a> explains how the two banks accommodate a zero key.</p>
+<p>Continue to the <a href="../quickstart/">five-minute quickstart</a>. For 32-bit keys, <code>ph create</code> and Python’s <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1e6b7e0c1a294a3c4b450a121e3b55c43eb4db04/python/perfecthash/table.py#L329-L493" data-ph-code-blob="7ae96cc5c50551d6" data-ph-code-path="python/perfecthash/table.py" data-ph-code-rev="1e6b7e0c" data-ph-code-lines="329-493" data-ph-code-symbol="build_table" data-ph-code-kind="function" title="build_table · python/perfecthash/table.py:L329-L493 (@1e6b7e0c) · Click to inspect in Code Viewer"><code>build_table()</code></a> in 1.0 default to CPU <code>Chm01</code> with <code>XorShiftMultiplyRX</code> and <code>FastRange</code>. With text input, <a href="../user-guide/offline-codegen/#input-widths">specify the width</a> if you know it. The <a href="../user-guide/algorithms/">layout guide</a> explains how the two banks accommodate a zero key.</p>
 </section>
 <section id="sec-install-conda" class="level2">
 <h2 class="anchored" data-anchor-id="sec-install-conda">Conda packages</h2>
@@ -546,7 +546,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 <tr class="even">
 <td><code>perfecthash-full</code></td>
-<td>Native SDK, offline tools and online runtimes</td>
+<td>Native SDK, offline tools, online runtimes and <code>PerfectHashCuda</code> (static CUDA runtime, no <code>__cuda</code> constraint on CPU-only installs)</td>
 </tr>
 <tr class="odd">
 <td><code>perfecthash-python</code></td>
@@ -675,7 +675,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>Set <code>CMAKE_PREFIX_PATH</code> to the specific installed SDK directory. For example, after installing the final 1.0.0 archive on Linux or macOS, run</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build <span class="at">-DCMAKE_PREFIX_PATH</span><span class="op">=</span><span class="st">"</span><span class="va">$HOME</span><span class="st">/.local/share/perfecthash/1.0.0"</span></span>
 <span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build <span class="at">--config</span> Release</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>With a single-configuration generator, run <code>./build/lookup</code>. With Visual Studio, add the SDK’s versioned <code>bin</code> directory to <code>Path</code> for DLL discovery and run <code>.\build\Release\lookup.exe</code>. For source embedding, see the <a href="https://github.com/tpn/perfecthash/tree/main/examples/cmake-fetchcontent-consumer" class="ph-code-link" data-ph-code-blob="3d6fb51c7970bd90" data-ph-code-path="examples/cmake-fetchcontent-consumer/src/main.c" data-ph-code-rev="648a43be" title="examples/cmake-fetchcontent-consumer/src/main.c (@648a43be) · Click to inspect in Code Viewer">FetchContent consumer</a>.</p>
+<p>With a single-configuration generator, run <code>./build/lookup</code>. With Visual Studio, add the SDK’s versioned <code>bin</code> directory to <code>Path</code> for DLL discovery and run <code>.\build\Release\lookup.exe</code>. On Linux (<code>x86_64</code> and <code>arm64</code>) and Windows (<code>x86_64</code>), the <code>full</code> SDK archive also exports <code>COMPONENTS CUDA</code> (<code>PerfectHash::PerfectHashCuda</code>) and installs the CUDA device headers (<a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1e6b7e0c1a294a3c4b450a121e3b55c43eb4db04/include/PerfectHash/PerfectHashCudaDeviceView.cuh" data-ph-code-blob="fa54b294445e8c54" data-ph-code-path="include/PerfectHash/PerfectHashCudaDeviceView.cuh" data-ph-code-rev="1e6b7e0c" data-ph-code-kind="file" title="include/PerfectHash/PerfectHashCudaDeviceView.cuh (@1e6b7e0c) · Click to inspect in Code Viewer"><code>PerfectHashCudaDeviceView.cuh</code></a>, <a class="ph-code-ref" href="https://github.com/tpn/perfecthash/blob/1e6b7e0c1a294a3c4b450a121e3b55c43eb4db04/include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh" data-ph-code-blob="5142b4326e85ae2b" data-ph-code-path="include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh" data-ph-code-rev="1e6b7e0c" data-ph-code-kind="file" title="include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh (@1e6b7e0c) · Click to inspect in Code Viewer"><code>PerfectHashOnlineJitCudaRuntime.cuh</code></a>). For source embedding, see the <a href="https://github.com/tpn/perfecthash/tree/main/examples/cmake-fetchcontent-consumer" class="ph-code-link" data-ph-code-blob="136d52f929a9e8fb" data-ph-code-path="examples/cmake-fetchcontent-consumer/src/main.c" data-ph-code-rev="1e6b7e0c" title="examples/cmake-fetchcontent-consumer/src/main.c (@1e6b7e0c) · Click to inspect in Code Viewer">FetchContent consumer</a>.</p>
 </section>
 <section id="sec-install-profiles" class="level2">
 <h2 class="anchored" data-anchor-id="sec-install-profiles">CMake build profiles</h2>

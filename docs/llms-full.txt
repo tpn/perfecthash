@@ -196,13 +196,18 @@ still resolve to 0.74.0. On older wheels, run `uvx --from tpn-perfecthash ph --v
 | [Build a table from Rust](#sec-install-bindings) | `cargo add perfecthash` |
 | [Install the native tools and SDK](#sec-install-native) | `install.sh` on Linux or macOS, `install.ps1` on Windows |
 | [Link the installed SDK](#sec-install-cmake) | `find_package(PerfectHash CONFIG REQUIRED COMPONENTS OnlineCore)` |
-| [Enable CUDA or choose a smaller runtime](#sec-install-profiles) | Configure a source build with CMake |
+| [Customize CUDA targets or choose a smaller runtime](#sec-install-profiles) | Configure a source build with CMake |
 
 ## Python and `ph` {#sec-install-python}
 
 Use Python 3.12 or later. The platform wheels bundle native libraries and
 executables, so building a table in memory or generating source needs no
-separate compiler. Compiling that source does require a toolchain.
+separate compiler. Compiling that source does require a toolchain. On
+Linux (`x86_64` and `aarch64`) and Windows (`x86_64`), the wheels also
+include `PerfectHashCuda` linked statically against the CUDA runtime: all
+CPU paths run without an NVIDIA driver installed, and GPU `Chm02` or GPU
+`CompactPilot` (`PERFECT_HASH_PILOT_CUDA=1`) activates when a compatible
+NVIDIA GPU and driver are available.
 
 ```bash
 python -m pip install tpn-perfecthash
@@ -244,7 +249,7 @@ mamba run -n ph-rc ph --version
 | Package | Contents |
 |---|---|
 | `perfecthash` | `perfecthash-full` and `perfecthash-python` |
-| `perfecthash-full` | Native SDK, offline tools and online runtimes |
+| `perfecthash-full` | Native SDK, offline tools, online runtimes and `PerfectHashCuda` (static CUDA runtime, no `__cuda` constraint on CPU-only installs) |
 | `perfecthash-python` | Python API and `ph`, with a matching `perfecthash-full` dependency |
 | `perfecthash-online-rawdog-jit` | RawDog online runtime without LLVM |
 | `perfecthash-online-rawdog-and-llvm-jit` | Both RawDog and LLVM MCJIT |
@@ -428,7 +433,11 @@ cmake --build build --config Release
 
 With a single-configuration generator, run `./build/lookup`. With Visual
 Studio, add the SDK's versioned `bin` directory to `Path` for DLL discovery
-and run `.\build\Release\lookup.exe`. For source embedding, see the
+and run `.\build\Release\lookup.exe`. On Linux (`x86_64` and `arm64`) and
+Windows (`x86_64`), the `full` SDK archive also exports `COMPONENTS CUDA`
+(`PerfectHash::PerfectHashCuda`) and installs the CUDA device headers
+(`PerfectHashCudaDeviceView.cuh`, `PerfectHashOnlineJitCudaRuntime.cuh`).
+For source embedding, see the
 [FetchContent consumer](https://github.com/tpn/perfecthash/tree/main/examples/cmake-fetchcontent-consumer).
 
 ## CMake build profiles {#sec-install-profiles}
@@ -24043,6 +24052,8 @@ ctest --test-dir build-cpu --no-tests=error --output-on-failure
 |---|---|---|
 | `PERFECTHASH_BUILD_PROFILE` | `full` | `full`, `online-rawdog-jit`, `online-rawdog-and-llvm-jit` or `online-llvm-jit`. |
 | `PERFECTHASH_USE_CUDA` | `OFF` | Build the CUDA library and tests. `PERFECTHASH_ENABLE_CUDA` is not an option and is ignored. |
+| `PERFECTHASH_STATIC_CUDART` | `ON` | Link `CUDA::cudart_static` into `PerfectHashCuda` and `PerfectHashR11` when available so packaged plugins need no shared `libcudart`. |
+| `PERFECTHASH_CUDA_COMPRESS_FATBIN` | `ON` | Compress device images in CUDA fatbinaries (`-Xfatbin=-compress-all`, plus `-Xfatbin=-compress-mode=size` on CUDA 12.8+). |
 | `PERFECTHASH_ENABLE_LLVM` | `ON` | Build the LLVM JIT plugin. Needs LLVM 15 or later. |
 | `PERFECTHASH_ENABLE_RAWDOG_JIT`, `PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS` | `ON` | RawDog and its assembly blobs. |
 | `PERFECTHASH_ENABLE_NATIVE_ARCH` | `ON` | Compile with `-march=native`. Packaging builds turn it off. |
@@ -24215,7 +24226,7 @@ Artifact names include the profile, for example `perfecthash-1.0.0-full-linux-x8
 | Package | Contents |
 |---|---|
 | `perfecthash` | Meta package: `perfecthash-full` plus `perfecthash-python`. |
-| `perfecthash-full` | RawDog, LLVM and the CLI tools. |
+| `perfecthash-full` | RawDog, LLVM, `PerfectHashCuda` (static `cudart`, lazy driver load) and the CLI tools. |
 | `perfecthash-python` | The Python package and `ph`, pinned to the exact native build. No second copy of the native runtime. |
 | `perfecthash-online-rawdog-jit` | RawDog only. |
 | `perfecthash-online-rawdog-and-llvm-jit` | RawDog and LLVM. |
@@ -24284,7 +24295,7 @@ python scripts/build-python-release.py --version X.Y.Z --native-root PREFIX \
     --dist-dir dist --repair-wheel --smoke-test-wheel
 ```
 
-Every platform verifies the file name and internal tag, installs into a fresh environment, runs `ph --help` and `ph create --dry-run`, launches the bundled native CLI, and tests native batch lookups. Linux and macOS wheels must include the LLVM plugin. Windows includes it when the toolchain provides it.
+Every platform verifies the file name and internal tag, installs into a fresh environment, runs `ph --help` and `ph create --dry-run`, launches the bundled native CLI, and tests native batch lookups. Linux and macOS wheels must include the LLVM plugin; Windows includes it when the toolchain provides it. Linux (`x86_64`, `aarch64`) and Windows (`x86_64`) release wheels also bundle `PerfectHashCuda` (built via `ci/install-cuda-redist.py` with static `cudart` and compressed multi-SM fatbinaries) and verify that `PerfectHashCuda` loads and dispatches cleanly even when no NVIDIA driver is present.
 
 Linux x86-64 also produces a source distribution as a GitHub release asset. It needs a separately installed native runtime, so it is not published to the Python indexes.
 
