@@ -216,3 +216,40 @@ def test_uninstall_rejects_unrelated_link(installer: Installer) -> None:
     installer.run("--uninstall", PERFECTHASH_VERSION="", error="Specify --version")
     assert installer.target.is_dir()
     assert installer.launcher.readlink() == relative
+
+
+@pytest.mark.parametrize("installer", ["bash"], indirect=True)
+def test_missing_parent_cannot_hide_existing_command(installer: Installer) -> None:
+    installer.launcher.parent.mkdir()
+    installer.launcher.write_text("user file")
+    via_sdk = installer.target.parent / ".." / installer.launcher.parent.name
+    installer.run(PERFECTHASH_BIN_DIR=str(via_sdk), error="Refusing to replace")
+    assert not installer.launcher.is_symlink()
+    assert installer.launcher.read_text() == "user file"
+
+
+@pytest.mark.parametrize("installer", ["bash"], indirect=True)
+def test_equivalent_prefix_removes_launcher(
+    installer: Installer, tmp_path: Path
+) -> None:
+    installer.run("--prefix", ".")
+    installer.run("--prefix", str(tmp_path), "--uninstall")
+    assert not os.path.lexists(installer.launcher)
+    assert not (tmp_path / VERSION).exists()
+
+
+@pytest.mark.parametrize("installer", ["bash"], indirect=True)
+def test_launcher_case_on_macos(installer: Installer, tmp_path: Path) -> None:
+    if sys.platform != "darwin":
+        # Exercise the same pre-download check on the Linux docs runner.
+        uname = tmp_path / "uname"
+        uname.write_text(
+            '#!/bin/sh\nif [ "$1" = -s ]; then echo Darwin; else echo arm64; fi\n'
+        )
+        uname.chmod(0o755)
+    launcher_dir = tmp_path / "sdk root" / VERSION / "commands"
+    installer.run(
+        PERFECTHASH_BIN_DIR=str(launcher_dir),
+        error="Choose a separate directory",
+    )
+    assert not installer.target.exists()

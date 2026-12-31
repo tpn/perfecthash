@@ -18,7 +18,7 @@ main() {
     local bin=${PERFECTHASH_BIN_DIR:-"$HOME/.local/bin"}
     local base=${PERFECTHASH_BASE_URL:-https://github.com/tpn/perfecthash/releases}
     local uninstall=false dry_run=false
-    local os arch tag url target marker tool link old digest expected
+    local os arch tag url target marker tool link digest expected
     local tools=(PerfectHashCreate PerfectHashBulkCreate PerfectHashLut6 PerfectHashR11)
 
     fail() { printf 'PerfectHash: %s\n' "$*" >&2; exit 1; }
@@ -37,64 +37,9 @@ main() {
         esac
         shift
     done
-    [[ $prefix == /* ]] || prefix="$PWD/$prefix"
-    prefix=${prefix%/}
-    [[ $bin == /* ]] || bin="$PWD/$bin"
 
-    case "$(uname -s)" in
-        Linux) os=linux ;;
-        Darwin) os=macos ;;
-        *) fail "Use install.sh on Linux or macOS and install.ps1 on Windows." ;;
-    esac
-    case "$(uname -m)" in
-        x86_64|amd64) arch=x86_64 ;;
-        arm64|aarch64) arch=arm64 ;;
-        *) fail "Expected x86_64 or arm64." ;;
-    esac
-
-    if [[ -z $version ]]; then
-        if $uninstall; then
-            old=$(readlink "$bin/PerfectHashCreate") || fail "Specify --version to uninstall."
-            version=${old#"$prefix/"}
-            version=${version%/bin/PerfectHashCreate}
-            [[ $old == "$prefix/$version/bin/PerfectHashCreate" ]] ||
-                fail "Specify --version to uninstall."
-        else
-            tag=$(fetch -o /dev/null -w '%{redirect_url}' "${base%/}/latest")
-            [[ $tag =~ /tag/v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || fail "No stable release redirect."
-            version=${BASH_REMATCH[1]}
-        fi
-    else
-        version=${version#v}
-    fi
-    [[ $version =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$ ]] ||
-        fail "Invalid version '$version'."
-    target="$prefix/$version"
-    marker="$target/.perfecthash-install"
-    url="${base%/}/download/v$version/perfecthash-$version-full-$os-$arch.tar.gz"
-
-    if [[ -f $marker ]]; then
-        [[ $(cat "$marker") == "$os-$arch" ]] ||
-            fail "Platform mismatch at $target. Expected $os-$arch."
-    elif $uninstall; then
-        fail "No managed install at $target."
-    fi
-
-    if $uninstall; then
-        echo "Uninstall $target and its links in $bin"
-        $dry_run && return 0
-        for tool in "${tools[@]}"; do
-            link="$bin/$tool"
-            if [[ -L $link && $(readlink "$link") == "$target/bin/$tool" ]]; then
-                rm -- "$link"
-            fi
-        done
-        rm -rf -- "$target"
-        return
-    fi
-
-    # Compare absolute paths even before the directories exist. macOS
-    # lacks realpath -m. Preserve the user's path spelling in the links.
+    # Use the same paths for ownership checks and writes, even when the
+    # parent directories do not exist yet. macOS lacks realpath -m.
     normalize_dir() {
         local rest=$1 dir='' part
         while [[ -n $rest ]]; do
@@ -115,11 +60,77 @@ main() {
         printf '%s\n' "${dir:-/}"
     }
 
-    local link_dir sdk_dir
-    link_dir=$(normalize_dir "$bin")
-    sdk_dir=$(normalize_dir "$target")
-    [[ $link_dir/ != "$sdk_dir/"* ]] ||
+    [[ $prefix == /* ]] || prefix="$PWD/$prefix"
+    [[ $bin == /* ]] || bin="$PWD/$bin"
+    prefix=$(normalize_dir "$prefix")
+    bin=$(normalize_dir "$bin")
+
+    # Older launchers may spell the same prefix with a symlink or /./.
+    # Only infer a version from an absolute link under this prefix.
+    linked_version() {
+        local tool=$1 path sdk
+        path=$(readlink "$bin/$tool") || return 1
+        [[ $path == /*"/bin/$tool" ]] || return 1
+        sdk=${path%/bin/*}
+        [[ ${sdk%/*}/ -ef $prefix && -f $sdk/.perfecthash-install ]] || return 1
+        printf '%s\n' "${sdk##*/}"
+    }
+
+    case "$(uname -s)" in
+        Linux) os=linux ;;
+        Darwin) os=macos ;;
+        *) fail "Use install.sh on Linux or macOS and install.ps1 on Windows." ;;
+    esac
+    case "$(uname -m)" in
+        x86_64|amd64) arch=x86_64 ;;
+        arm64|aarch64) arch=arm64 ;;
+        *) fail "Expected x86_64 or arm64." ;;
+    esac
+
+    if [[ -z $version ]]; then
+        if $uninstall; then
+            version=$(linked_version PerfectHashCreate) ||
+                fail "Specify --version to uninstall."
+        else
+            tag=$(fetch -o /dev/null -w '%{redirect_url}' "${base%/}/latest")
+            [[ $tag =~ /tag/v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || fail "No stable release redirect."
+            version=${BASH_REMATCH[1]}
+        fi
+    else
+        version=${version#v}
+    fi
+    [[ $version =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$ ]] ||
+        fail "Invalid version '$version'."
+    target="${prefix%/}/$version"
+    marker="$target/.perfecthash-install"
+    url="${base%/}/download/v$version/perfecthash-$version-full-$os-$arch.tar.gz"
+
+    if [[ -f $marker ]]; then
+        [[ $(cat "$marker") == "$os-$arch" ]] ||
+            fail "Platform mismatch at $target. Expected $os-$arch. Use the original platform or a separate --prefix."
+    elif $uninstall; then
+        fail "No managed install at $target."
+    fi
+
+    if $uninstall; then
+        echo "Uninstall $target and its links in $bin"
+        $dry_run && return 0
+        for tool in "${tools[@]}"; do
+            link="$bin/$tool"
+            if [[ -L $link && $(linked_version "$tool") == "$version" ]]; then
+                rm -- "$link"
+            fi
+        done
+        rm -rf -- "$target"
+        return
+    fi
+
+    # On macOS, also reject paths differing only by case before the
+    # SDK exists, including on the default case-insensitive volume.
+    if [[ $os == macos ]]; then shopt -s nocasematch; fi
+    [[ $bin/ != "$target/"* ]] ||
         fail "Choose a separate directory for links outside $target."
+    shopt -u nocasematch
     printf 'Install %s\nSDK: %s\nCommands: %s\n' "$url" "$target" "$bin"
     $dry_run && return 0
 
@@ -127,8 +138,7 @@ main() {
     for tool in "${tools[@]}"; do
         link="$bin/$tool"
         if [[ -e $link || -L $link ]]; then
-            old=$(readlink "$link") || fail "Refusing to replace $link."
-            [[ $old == "$prefix/"*"/bin/$tool" && -f "${old%/bin/*}/.perfecthash-install" ]] ||
+            linked_version "$tool" >/dev/null ||
                 fail "Refusing to replace $link. Check the link and remove it if stale."
         fi
     done
