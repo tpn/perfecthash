@@ -202,9 +202,9 @@ target_link_libraries(lookup PRIVATE PerfectHash::PerfectHashOnlineCore)
 ```
 
 Use the [quickstart program](https://perfecthash.trent.me/quickstart/)
-as `main.c`. Static targets such as `PerfectHash::PerfectHashOnlineCoreStatic`
-include the C++ thread pool and require `LANGUAGES C CXX`. Keep the full SDK
-directory intact when relocating it.
+as `main.c`. On Linux and macOS, static targets such as
+`PerfectHash::PerfectHashOnlineCoreStatic` include the C++ thread pool and
+require `LANGUAGES C CXX`. Keep the full SDK directory intact when relocating it.
 
  ## Upgrading from 0.74.0
 

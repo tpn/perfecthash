@@ -18,8 +18,9 @@ ci/generate-release-notes.sh --tag v1.0.0rc0 --output /tmp/rc0.md
 
 A dry run with `--branch` checks cached remote refs. Without it you can
 preview commands offline. A real cut fetches branches and tags,
-checks for tag collisions and verifies that `HEAD` is reachable from the
-specified remote branch. Without `--branch`, any of `main`, `X.Y.x` and
+checks for tag collisions and verifies that `HEAD` matches the tip of the
+specified remote branch (pass `--allow-non-tip` to tag an older reachable
+ancestor commit). Without `--branch`, any of `main`, `X.Y.x` and
 `release/X.Y.x` qualifies for version `X.Y.Z`. The default remote is `origin`.
 
 Run each command separately when that release is ready. The helper generates

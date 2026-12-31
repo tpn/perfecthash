@@ -40,6 +40,8 @@ def main(argv: list[str]) -> int:
     version = argv[1]
     artifacts_dir = pathlib.Path(argv[2])
     dest_dir = pathlib.Path(argv[3])
+    if dest_dir.exists() and any(dest_dir.iterdir()):
+        raise SystemExit(f"Destination directory must be empty: {dest_dir}")
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     prefix = f"tpn_perfecthash-{version}-"

@@ -14,6 +14,7 @@
 
     $ErrorActionPreference = 'Stop'
     if ($env:OS -ne 'Windows_NT') { throw 'Use install.sh on Linux or macOS.' }
+    $archRequested = [bool]$Arch
     $arch = $Arch
     if (!$arch) { $arch = $env:PROCESSOR_ARCHITEW6432 }
     if (!$arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
@@ -95,7 +96,7 @@
             throw "No managed install at $target."
         }
         $installed = [IO.File]::ReadAllText($marker)
-        if ($Arch -and $installed -ne "windows-$arch") {
+        if ($archRequested -and $installed -ne "windows-$arch") {
             throw "Platform mismatch at $target (installed $installed, requested windows-$arch)."
         }
         foreach ($tool in $tools) {
