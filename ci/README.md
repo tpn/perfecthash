@@ -82,6 +82,26 @@ skills/perfecthash-conda-packaging/scripts/conda-cycle.sh \
 conda create -n ph-rc -c perfecthash/label/rc -c conda-forge perfecthash==1.0.0rc0
 ```
 
+## npm and crates.io (OIDC Trusted Publishing)
+
+[publish-npm.yml](../.github/workflows/publish-npm.yml) and
+[publish-crates.yml](../.github/workflows/publish-crates.yml) verify package
+tarballs on relevant pull requests and manual runs, and publish via GitHub
+Actions OIDC Trusted Publishing on `v*` release tags (or explicit
+`workflow_dispatch` runs with `publish=true`).
+
+- **npm (`perfecthash`, environment `npm`)**: Maps `v1.0.0rc0` to SemVer
+  `1.0.0-rc.0` with `--tag next`, and stable `v1.0.0` to `1.0.0` with
+  `--tag latest`, publishing via `npm publish --provenance --access public`
+  (`npm >= 11.5.1`).
+- **crates.io (`perfecthash-sys` and `perfecthash`, environment `crates-io`)**:
+  Stages native C sources via `python3 rust/scripts/stage-vendor.py`, derives
+  `<workspace_version>-rc.<N>` on release candidates (for example `0.1.0-rc.0`
+  from `v1.0.0rc0`) and `<workspace_version>` on stable tags (`0.1.0` from
+  `v1.0.0`), exchanges an OIDC token via `rust-lang/crates-io-auth-action`, and
+  publishes `perfecthash-sys` followed by `perfecthash` once the sparse index
+  updates. Both workflows skip versions that are already published.
+
 ## Build and verify native archives
 
 `full` includes the CLI and online/JIT targets. Smaller profiles are
