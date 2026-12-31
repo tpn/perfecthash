@@ -36,7 +36,7 @@ struct Transport {
     // before reporting results. Synchronous transports need neither step.
     virtual void progress() {}
     virtual void drain() {}
-    // Submit count <= batch_size equally sized packets, bytes at offset 0.
+    // Submit equally sized packets up to the endpoint limit, bytes at offset 0.
     // Source storage can be reused on return.
     virtual void send(const Slot* packets, unsigned count, unsigned bytes) = 0;
 };

@@ -13,6 +13,12 @@
 #include <numeric>
 #include <sstream>
 
+#ifdef PH_INGEST_WITH_IBVERBS
+#include <cuda_runtime_api.h>
+#include <memory>
+#include <new>
+#endif
+
 namespace ingest {
 namespace {
 
@@ -352,6 +358,43 @@ void check_route(const Feed& feed, const Result& result) {
     feed.verify(d.seq_num, result.books);
 }
 
+#ifdef PH_INGEST_WITH_IBVERBS
+// Transport tests drain seven packets at a time. Exercise the mapped GPU
+// path at the UD limit without relying on a particular CQ poll size.
+void test_ud_batches(const Trial& t, Router& router) {
+    constexpr unsigned slots = 257;
+    void *raw = nullptr, *alias = nullptr;
+    auto error = cudaHostAlloc(&raw, slots * sizeof(Slot), cudaHostAllocMapped);
+    if (error != cudaSuccess) throw std::runtime_error(cudaGetErrorString(error));
+    std::unique_ptr<void, decltype(&cudaFreeHost)> storage(raw, cudaFreeHost);
+    error = cudaHostGetDevicePointer(&alias, raw, 0);
+    if (error != cudaSuccess) throw std::runtime_error(cudaGetErrorString(error));
+    auto* ring = new (raw) Slot[slots]{};
+    const auto* device = static_cast<const Slot*>(alias);
+    std::vector<Descriptor> desc(slots);
+    const auto length = uint16_t(payload_bytes(t.feed.entries));
+    for (unsigned i = 0; i < slots; ++i) {
+        t.feed.write(ring[i], t.seq(i), 40);
+        desc[i] = {now_ns(), 0, 40, length, 0, Status::ready};
+    }
+    std::vector<Result> out(slots);
+    for (unsigned count : {129u, 256u}) {
+        router.route(device, desc.data(), out.data(), count);
+        for (unsigned i = 0; i < count; ++i) {
+            require(out[i].desc.seq_num == t.seq(i), "UD batch sequence");
+            check_route(t.feed, out[i]);
+        }
+        require(out[count].desc.status == Status::ready, "UD batch overrun");
+    }
+    try {
+        router.route(device, desc.data(), out.data(), slots);
+    } catch (const std::invalid_argument&) {
+        return;
+    }
+    throw std::runtime_error("Oversized UD batch accepted");
+}
+#endif
+
 void device_trial(const Trial& t, Router& router) {
     std::vector<Slot> packets(t.packets);
     std::vector<Descriptor> desc(t.packets);
@@ -382,6 +425,9 @@ void device_trial(const Trial& t, Router& router) {
                   << " gaps=" << seen.gaps() << '\n';
     }
     if (t.test) {
+#ifdef PH_INGEST_WITH_IBVERBS
+        test_ud_batches(t, router);
+#endif
         // A payload ending exactly at the last byte is valid.
         desc[7].payload_offset = uint16_t(slot_bytes - desc[7].payload_len);
         t.feed.write(packets[7], t.seq(7), desc[7].payload_offset);
@@ -409,16 +455,18 @@ void device_trial(const Trial& t, Router& router) {
 void receive_trial(const Trial& t, Router& router, Link& link, const Address& peer) {
     auto& rx = *link.data;
     Sequence seen(t.sequences());
-    Descriptor desc[batch_size];
-    Result out[batch_size];
-    Slot echo[batch_size]{};
+    const auto limit = t.mode == "ibverbs-ud" ? route_batch_size : socket_batch;
+    // Allocate once before setup. The wider UD echo batch alone is 512 KiB.
+    std::vector<Descriptor> desc(limit);
+    std::vector<Result> out(limit);
+    std::vector<Slot> echo(limit);
     link.start(t, peer);
     const auto deadline = now_ns() + 5 * second;
     uint64_t first = 0, last = 0, elapsed = 0, stop = deadline;
     for (;;) {
         const auto now = now_ns();
         require(now < deadline, "Receive trial timeout");
-        const auto n = rx.poll(desc, batch_size);
+        const auto n = rx.poll(desc.data(), limit);
         if (!n) {
             rx.progress();
             // Read the sender duration only when the data queue is empty.
@@ -431,7 +479,7 @@ void receive_trial(const Trial& t, Router& router, Link& link, const Address& pe
             continue;
         }
         if (!first) first = desc[0].rx_timestamp_ns;
-        router.route(rx.device + rx.head, desc, out, n);
+        router.route(rx.device + rx.head, desc.data(), out.data(), n);
         last = now_ns();
         rx.release(n);
         for (unsigned i = 0; i < n; ++i) {
@@ -444,7 +492,7 @@ void receive_trial(const Trial& t, Router& router, Link& link, const Address& pe
             std::memcpy(echo[i].bytes + sizeof(h), out[i].books,
                         d.entry_count * sizeof(uint32_t));
         }
-        rx.send(echo, n, echo_bytes(t.feed.entries));
+        rx.send(echo.data(), n, echo_bytes(t.feed.entries));
         if (elapsed) stop = now_ns() + second / 10;
     }
 

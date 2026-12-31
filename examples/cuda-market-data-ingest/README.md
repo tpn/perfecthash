@@ -73,9 +73,10 @@ The device ceiling reports Mpackets/s and million lookups/s for 64 repeated
 kernel launches over the same ring after warmup. Allocation, table build,
 ring upload, result download and CPU verification are outside that interval.
 Each device launch processes the full ring. Socket and verbs runs include
-host work. GPU launches process up to 64 UDP packets or 128 UD packets
-before stream synchronization. Loopback uses
-two IPv4 loopback endpoints and ephemeral UDP ports. Verbs loopback
+host work. Each receive poll passes up to 64 UDP packets or 256 UD packets
+to the GPU. It returns available packets immediately, so a larger limit
+lets the receiver drain bursts without waiting for a full batch.
+Loopback uses two IPv4 loopback endpoints and ephemeral UDP ports. Verbs loopback
 uses two queue pairs on an active device. Only the two-host experiment
 traverses a cable.
 
@@ -90,7 +91,10 @@ If discovery fails to find a match after an open or query error, the test
 reports that error. The host test checks paced, slow and unpaced submission
 intervals and checks repeated packet templates against the original feed.
 Verbs builds also test GID and permission errors, send bank reuse and
-rejection of stale and out-of-order completions.
+rejection of stale and out-of-order completions. In these builds the
+device-ring tests route mapped batches of 129 and 256 packets with a
+40-byte prefix and check that the router rejects 257. This check runs
+even when no active RDMA device is available.
 
 ## Two hosts
 
@@ -260,8 +264,10 @@ status and BookIds. The caller waits for the CUDA stream before reposting
 or overwriting a slot. Linux uses `recvmmsg` and `sendmmsg` when available.
 The fallback uses `recvfrom` and `sendto`.
 
-Each UD endpoint posts 4,096 receive slots. The receiver copies verified
-BookIds into one of two registered transmit banks and posts a batch with
+Each UD endpoint posts 4,096 receive slots. The feed sender submits bursts
+of up to 64 packets and polls up to 128 replies at a time. The receiver
+allocates its batch buffers before setup. It copies verified BookIds into
+one of two registered 256-slot transmit banks and posts a batch with
 a signaled tail. While the NIC sends it, the receiver can process the next
 GPU batch. A bank becomes reusable only after the matching completion
 on the ordered send queue. Idle polls advance completions and the receiver

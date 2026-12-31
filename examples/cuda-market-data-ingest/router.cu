@@ -142,8 +142,8 @@ __global__ void Route(Index Slots, const Packed16 *Entries,
 }
 
 struct Batch {
-    Descriptor Input[batch_size];
-    Result Output[batch_size];
+    Descriptor Input[route_batch_size];
+    Result Output[route_batch_size];
 };
 
 } // namespace
@@ -236,7 +236,7 @@ Router::~Router() = default;
 void Router::route(const Slot *Device, const Descriptor *Desc, Result *Out,
                    unsigned Count)
 {
-    if (!Count || Count > batch_size) {
+    if (!Count || Count > route_batch_size) {
         throw std::invalid_argument("Invalid receive batch size");
     }
     // Host owns the mapped descriptors and results outside this launch.
