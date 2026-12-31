@@ -109,10 +109,15 @@ build/prefix/route-check 6 build/v6.bin
 build/prefix/route-check 4 build/v4.bin
 ```
 
-The option compiles [PhString.cpp](../string-prefix-perfecthash/src/PhString.cpp)
-directly into `route-check`. It can be combined with `NETWORKING_TEST_XDP`.
-Instruction selection is compile-time. For AVX2 use `-mavx2` instead.
+In a repository checkout, `NETWORKING_TEST_PHPREFIX` compiles
+[PhString.cpp](../../src/PhString/PhString.cpp) directly into `route-check`
+with the benchmark's compiler flags. For AVX2 use `-mavx2` instead.
 Omit the x86 flag on ARM64 and for a baseline compiler target.
+
+If you copy the example out of the checkout, `route-check` links the
+installed SDK's `PerfectHash::PhString` target. In that case the SDK build
+determines which SIMD instructions PhString uses. Both builds require the
+online SDK. On supported Linux systems you can also enable `NETWORKING_TEST_XDP`.
 
 PhPrefix matches byte strings. To retain partial octets, the encoder
 emits one byte at every populated bit length and every octet boundary.
@@ -291,8 +296,8 @@ Input decoding, query generation, warmup and validation are outside the
 timed regions. Each construction includes its own index and payload setup.
 The two PhPrefix modes share one build. If the fixed-size CHM search
 exhausts its candidates, the CSV identifies the scalar fallback as
-`PhPrefixSorted` and retains the other methods. To exercise that path,
-build the prefix example with `-DNETWORKING_FORCE_SORTED=ON`
+`PhPrefixSorted` and retains the other methods. To force that path, build
+the prefix example in a repository checkout with `-DNETWORKING_FORCE_SORTED=ON`
 and run the `route-streams` test. For exact keys each SDK build
 includes opening a context, projection, solving and mapping slots to
 input rows. `Chm01Portable` uses the uncompiled checked lookup because
