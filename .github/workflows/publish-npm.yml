@@ -58,16 +58,25 @@ jobs:
           DISPATCH_PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'true' || 'false' }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ -n "$DISPATCH_VERSION" && "v${DISPATCH_VERSION#v}" != "$GITHUB_REF_NAME" ]]; then
+              echo "error: version input '$DISPATCH_VERSION' conflicts with tag ref '$GITHUB_REF_NAME'" >&2
+              exit 1
+            fi
             requested="$GITHUB_REF_NAME"
           elif [[ "$DISPATCH_PUBLISH" == true ]]; then
             if [[ -n "$DISPATCH_VERSION" ]]; then
               requested="$DISPATCH_VERSION"
             else
-              if ! requested="$(git describe --tags --exact-match --match 'v[0-9]*' "$GITHUB_SHA" 2>/dev/null)"; then
+              mapfile -t head_tags < <(git tag --points-at "$GITHUB_SHA" 'v[0-9]*')
+              if [[ "${#head_tags[@]}" -eq 0 ]]; then
                 echo "error: manual publish requires HEAD ($GITHUB_SHA) to carry an exact v* release tag" >&2
                 exit 1
+              elif [[ "${#head_tags[@]}" -gt 1 ]]; then
+                echo "error: multiple release tags point to HEAD (${head_tags[*]}); specify inputs.version explicitly" >&2
+                exit 1
               fi
+              requested="${head_tags[0]}"
             fi
           elif [[ -n "$DISPATCH_VERSION" ]]; then
             requested="$DISPATCH_VERSION"
@@ -194,37 +203,48 @@ jobs:
             exit 1
           fi
 
-          if [[ "$IS_PRERELEASE" == true ]]; then
-            npm_tag="next"
-          else
-            tags_file="$(mktemp)"
-            tags_status="$(curl -sS --proto '=https' --tlsv1.2 -o "$tags_file" -w '%{http_code}' "https://registry.npmjs.org/-/package/perfecthash/dist-tags")"
-            if [[ "$tags_status" == 404 ]]; then
-              npm_tag="latest"
-            elif [[ "$tags_status" == 200 ]]; then
-              npm_tag="$(python3 - "$NPM_VERSION" "$tags_file" <<'PY'
-          import json, pathlib, re, sys
-          cand = sys.argv[1]
-          data = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
-          cur = data.get("latest", "")
-          m_cand = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", cand)
-          m_cur = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", cur)
-          if not m_cand:
-              raise SystemExit(f"Expected stable SemVer candidate, got {cand!r}")
-          cand_t = tuple(int(x) for x in m_cand.groups())
-          if m_cur and tuple(int(x) for x in m_cur.groups()) > cand_t:
-              print(f"release-{cand_t[0]}.{cand_t[1]}")
-          else:
-              print("latest")
-          PY
-              )"
-            else
-              rm -f "$tags_file"
-              echo "error: unexpected HTTP status $tags_status querying npm dist-tags" >&2
-              exit 1
-            fi
+          tags_file="$(mktemp)"
+          tags_status="$(curl -sS --proto '=https' --tlsv1.2 -o "$tags_file" -w '%{http_code}' "https://registry.npmjs.org/-/package/perfecthash/dist-tags")"
+          if [[ "$tags_status" != 200 && "$tags_status" != 404 ]]; then
             rm -f "$tags_file"
+            echo "error: unexpected HTTP status $tags_status querying npm dist-tags" >&2
+            exit 1
           fi
+          npm_tag="$(python3 - "$NPM_VERSION" "$IS_PRERELEASE" "$tags_status" "$tags_file" <<'PY'
+          import json, pathlib, re, sys
+
+          cand, is_pre, status, path = sys.argv[1], sys.argv[2] == "true", sys.argv[3], sys.argv[4]
+          data = {} if status == "404" else json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+
+          def parse_ver(v):
+              m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?", v)
+              if not m:
+                  return None
+              maj, min_, pat, rc = m.groups()
+              return (int(maj), int(min_), int(pat), 1 if rc is None else 0, 0 if rc is None else int(rc))
+
+          cand_key = parse_ver(cand)
+          if cand_key is None:
+              raise SystemExit(f"Unsupported npm SemVer candidate: {cand!r}")
+
+          if is_pre:
+              tag = "next"
+          else:
+              cur_latest = parse_ver(data.get("latest", ""))
+              if cur_latest is not None and cur_latest[3] == 1 and cur_latest[:3] > cand_key[:3]:
+                  tag = f"release-{cand_key[0]}.{cand_key[1]}"
+              else:
+                  tag = "latest"
+
+          cur_target = parse_ver(data.get(tag, ""))
+          if cur_target is not None and cur_target > cand_key:
+              raise SystemExit(
+                  f"Refusing to move npm dist-tag {tag!r} backwards from {data[tag]!r} to {cand!r}"
+              )
+          print(tag)
+          PY
+          )"
+          rm -f "$tags_file"
           {
             echo "needs_publish=true"
             echo "npm_tag=$npm_tag"

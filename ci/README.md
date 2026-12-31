@@ -101,8 +101,11 @@ Actions OIDC Trusted Publishing on `v*` release tags (or explicit
   from `v1.0.0rc0`) and `<workspace_version>` on stable tags (`0.1.0` from
   `v1.0.0`), exchanges an OIDC token via `rust-lang/crates-io-auth-action`, and
   publishes `perfecthash-sys` followed by `perfecthash` once the sparse index
-  updates. Both workflows serialize registry writes and skip versions that are
-  already published.
+  updates. Both workflows skip versions that are already published and use a
+  per-registry publish concurrency group (`cancel-in-progress: false`); if
+  multiple tags queue behind an unapproved environment gate and GitHub
+  supersedes an intermediate pending run, re-dispatch that tag via
+  `workflow_dispatch` with `publish=true`.
 
 ## Build and verify native archives
 
