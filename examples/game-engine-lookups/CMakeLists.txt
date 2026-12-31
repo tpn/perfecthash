@@ -259,10 +259,11 @@ if(GAME_CUDA)
     get_target_property(sdk_cuda PerfectHash::PerfectHashCuda PERFECTHASH_CUDA_VERSION)
     get_target_property(sdk_static_cudart PerfectHash::PerfectHashCuda
                         PERFECTHASH_CUDA_STATIC_RUNTIME)
-    # The SDK's default device allocator calls cudaMallocAsync.
-    # A newer client toolkit cannot enable it in a pre-11.2 SDK.
-    if(sdk_cuda VERSION_LESS 11.2)
-        message(FATAL_ERROR "The SDK allocator requires CUDA 11.2 or newer")
+    # Both the SDK's default device allocator and the game clients call
+    # cudaMallocAsync and cudaFreeAsync.
+    if(sdk_cuda VERSION_LESS 11.2 OR CUDAToolkit_VERSION VERSION_LESS 11.2)
+        message(FATAL_ERROR
+            "The game clients and SDK allocator require CUDA 11.2 or newer")
     endif()
     if(sdk_static_cudart)
         set(client_cuda

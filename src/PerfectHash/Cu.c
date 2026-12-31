@@ -21,6 +21,7 @@ Abstract:
 
 #ifndef PH_WINDOWS
 #include <dlfcn.h>
+#include <unistd.h>
 #endif
 
 extern LOAD_SYMBOLS LoadSymbols;
@@ -92,24 +93,15 @@ LoadPerfectHashCudaModulePosix(
     VOID
     )
 {
-    PVOID Handle;
-    const char *FirstError;
-    char *SavedError = NULL;
+    PVOID Handle = NULL;
+    const char *ErrorText;
+    char *SiblingError = NULL;
+    char *SearchError = NULL;
     Dl_info DlInfo;
     const char *Slash;
     SIZE_T DirLength;
     SIZE_T NameLength;
     char *SiblingPath;
-
-    Handle = dlopen(PERFECT_HASH_CUDA_DLL_NAME, RTLD_LAZY);
-    if (Handle != NULL) {
-        return (HMODULE)Handle;
-    }
-
-    FirstError = dlerror();
-    if (FirstError != NULL) {
-        SavedError = strdup(FirstError);
-    }
 
     memset(&DlInfo, 0, sizeof(DlInfo));
     if (dladdr((const void *)(ULONG_PTR)&LoadPerfectHashCudaModulePosix,
@@ -125,20 +117,46 @@ LoadPerfectHashCudaModulePosix(
                 memcpy(SiblingPath + DirLength,
                        PERFECT_HASH_CUDA_DLL_NAME,
                        NameLength + 1);
-                Handle = dlopen(SiblingPath, RTLD_LAZY);
+                if (access(SiblingPath, F_OK) == 0) {
+                    Handle = dlopen(SiblingPath, RTLD_LAZY);
+                    if (Handle == NULL) {
+                        ErrorText = dlerror();
+                        if (ErrorText != NULL) {
+                            SiblingError = strdup(ErrorText);
+                        }
+                    }
+                }
                 free(SiblingPath);
             }
         }
     }
 
+    if (Handle != NULL) {
+        free(SiblingError);
+        return (HMODULE)Handle;
+    }
+
+    Handle = dlopen(PERFECT_HASH_CUDA_DLL_NAME, RTLD_LAZY);
     if (Handle == NULL) {
-        if (SavedError != NULL) {
-            fprintf(stderr, "dlopen failed: %s\n", SavedError);
+        ErrorText = dlerror();
+        if (ErrorText != NULL) {
+            SearchError = strdup(ErrorText);
+        }
+        if (SiblingError != NULL && SearchError != NULL) {
+            fprintf(stderr,
+                    "dlopen failed: %s (search fallback: %s)\n",
+                    SiblingError,
+                    SearchError);
+        } else if (SiblingError != NULL) {
+            fprintf(stderr, "dlopen failed: %s\n", SiblingError);
+        } else if (SearchError != NULL) {
+            fprintf(stderr, "dlopen failed: %s\n", SearchError);
         }
         SetLastError(PH_E_SYSTEM_CALL_FAILED);
     }
 
-    free(SavedError);
+    free(SiblingError);
+    free(SearchError);
     return (HMODULE)Handle;
 }
 
@@ -758,9 +776,9 @@ Return Value:
     ASSERT(Cu->NumberOfPerfectHashCudaFunctions == NumberOfPerfectHashCudaNames);
 
 #ifdef PH_WINDOWS
-    Module = LoadLibraryA(PERFECT_HASH_CUDA_DLL_NAME);
+    Module = LoadSiblingPerfectHashCudaModule();
     if (!IsValidHandle(Module)) {
-        Module = LoadSiblingPerfectHashCudaModule();
+        Module = LoadLibraryA(PERFECT_HASH_CUDA_DLL_NAME);
     }
 #else
     Module = LoadPerfectHashCudaModulePosix();

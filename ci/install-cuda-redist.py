@@ -74,10 +74,11 @@ def fetch_https_bytes(url: str, *, expected_sha256: str) -> bytes:
             digest = hashlib.sha256(data).hexdigest().lower()
             if digest != expected_sha256.lower():
                 raise RuntimeError(
-                    f"SHA-256 mismatch for {url}: expected {expected_sha256}, got {digest}"
+                    f"SHA-256 mismatch for {url}: "
+                    f"expected {expected_sha256}, got {digest}"
                 )
             return data
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             last_exc = exc
             if attempt < 3:
                 time.sleep(2 * attempt)
@@ -92,7 +93,14 @@ def extract_archive(archive: Path, dest: Path, *, headers_only: bool) -> None:
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix="cuda-pkg-") as staging:
         stage_path = Path(staging)
         subprocess.run(
-            [tar_exe, "-xf", str(archive), "-C", str(stage_path), "--strip-components=1"],
+            [
+                tar_exe,
+                "-xf",
+                str(archive),
+                "-C",
+                str(stage_path),
+                "--strip-components=1",
+            ],
             check=True,
         )
         for child in sorted(stage_path.iterdir()):
@@ -116,7 +124,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--platform",
         default=None,
-        help="Override NVIDIA redist platform key (e.g. linux-x86_64, linux-sbsa, windows-x86_64).",
+        help=(
+            "Override NVIDIA redist platform key "
+            "(e.g. linux-x86_64, linux-sbsa, windows-x86_64)."
+        ),
     )
     args = parser.parse_args(argv)
 

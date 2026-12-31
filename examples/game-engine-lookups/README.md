@@ -124,10 +124,13 @@ rejects the run. Increase the query count per pass and try again.
 
 The full SDK source build was tested with CUDA 13.5. Its graph
 kernels use `__grid_constant__`, which needs at least CUDA 11.7
-and compute capability 7.0. For a prebuilt SDK, the clients check
-the separate CUDA 11.2 minimum for the default stream-ordered
-allocator. Use a GPU that supports it and a client toolkit of the
-same major version at least as new as the SDK toolkit. The tests need
+and compute capability 7.0. For a prebuilt SDK, both the SDK and the
+client CUDA toolkit must be at least CUDA 11.2 for the default
+stream-ordered allocator. When the SDK links `PerfectHashCuda` against
+`cudart_static` (`PERFECTHASH_STATIC_CUDART=ON`, the default), the
+plugin carries its own CUDA runtime; when built with
+`PERFECTHASH_STATIC_CUDART=OFF`, use a client toolkit of the same CUDA
+major version at least as new as the SDK toolkit. The tests need
 PerfectHashCreate, the device-key API,
 `--BinaryOnly`, `--CuAttemptShard`, the endpoint objective from
 [#192](https://github.com/tpn/perfecthash/pull/192) and Python 3.8+
@@ -208,7 +211,11 @@ in place. The cooker creates a temporary directory containing only
 links to the selected runtime. The solver searches it before the
 SDK directory and inherited loader paths, including during the probe.
 A fixed DT_RPATH can take precedence and must resolve to the same
-file. Without `--cudart` a standalone Linux cook checks the SDK pair
+file. When `libPerfectHashCuda.so` links `cudart_static` (default),
+the cooker detects from its ELF dependencies that no shared
+`libcudart.so` should be initialized during the solve (pass
+`--static-cudart` or `--shared-cudart` to enforce one mode explicitly).
+Without `--cudart` a standalone Linux cook checks the SDK pair
 but leaves CUDA runtime selection to the loader. CTest supplies both
 the SDK directory and the CUDA runtime.
 

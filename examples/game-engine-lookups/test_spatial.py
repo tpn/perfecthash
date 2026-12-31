@@ -88,7 +88,8 @@ def check_linux_runtimes(client, alternate, root, exe, library_dir, cudart,
                 raise ValueError(f"accepted the wrong {mismatch}")
 
     # For shared-cudart SDKs, reject a distinct libcudart copy. For
-    # static-cudart SDKs, requiring a shared libcudart trace must fail.
+    # static-cudart SDKs, requiring a shared libcudart trace must fail,
+    # and static_cudart=True without --cudart must reject any shared trace.
     other = root / "runtime" / "other-cudart.so"
     other.parent.mkdir()
     shutil.copyfile(cudart, other)
@@ -103,6 +104,26 @@ def check_linux_runtimes(client, alternate, root, exe, library_dir, cudart,
                 raise
         else:
             raise ValueError("accepted competing or missing solver CUDA runtime")
+        if static_cudart:
+            fake_trace = b"".join(
+                b"  1:\tcalling init: " + os.fsencode(item) + b"\n"
+                for item in (
+                    library / "libPerfectHash.so",
+                    library / "libPerfectHashCuda.so",
+                    other.parent / "libcudart.so.13",
+                )
+            )
+            fake_ok = subprocess.CompletedProcess([], 0, b"", fake_trace)
+            with patch("cook.subprocess.run", return_value=fake_ok), \
+                 patch("pathlib.Path.rglob", return_value=[Path("probe.pht1")]):
+                try:
+                    cook(unused, exe, 256, library_dir, create=True,
+                         static_cudart=True)
+                except ValueError as error:
+                    if "static-cudart solver loaded unexpected" not in str(error):
+                        raise
+                else:
+                    raise ValueError("static-cudart accepted shared libcudart trace")
 
     # The negative client expects a separate copy of the same library.
     # Use the normal loader paths even with a fixed RPATH or sanitizers.

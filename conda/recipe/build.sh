@@ -59,8 +59,8 @@ fi
 
 case "${PERFECTHASH_USE_CUDA:-OFF}" in
   1|ON|on|TRUE|true|YES|yes)
-    case "$(uname -m)" in
-      aarch64|arm64)
+    case "${target_platform:-${HOST:-$(uname -m)}}" in
+      linux-aarch64|linux-arm64|*aarch64*|*arm64*)
         default_cuda_archs="75-real;80-real;86-real;87-real;89-real;90-real;100;110-real;120"
         cuda_target_dir="${PREFIX}/targets/sbsa-linux"
         ;;

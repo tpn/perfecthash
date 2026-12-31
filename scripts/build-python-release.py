@@ -305,24 +305,36 @@ if sys.argv[3] == "1":
     probe_env = os.environ.copy()
     probe_env["PERFECT_HASH_PILOT_CUDA"] = "1"
     probe_env["CUDA_VISIBLE_DEVICES"] = "-1"
-    probe_code = chr(10).join(
-        (
-            "from perfecthash import build_table",
-            "try:",
-            "    build_table([1, 3, 7, 15], algorithm='pilot_mphf')",
-            "except RuntimeError as exc:",
-            "    msg = str(exc)",
-            "    assert '0xE0040398' in msg or '0xE0040396' in msg, exc",
-            "else:",
-            "    raise AssertionError('Expected CUDA driver/device error')",
+    import tempfile
+    with tempfile.TemporaryDirectory() as competing_dir:
+        # Place an invalid competing PerfectHashCuda file on the dynamic
+        # search path to verify the wheel prefers its sibling plugin.
+        (Path(competing_dir) / cuda_plugins[0].name).write_bytes(b"stale")
+        if sys.platform == "win32":
+            probe_env["PATH"] = (
+                competing_dir + os.pathsep + probe_env.get("PATH", "")
+            )
+        else:
+            probe_env["LD_LIBRARY_PATH"] = competing_dir
+        probe_code = chr(10).join(
+            (
+                "from perfecthash import build_table",
+                "try:",
+                "    build_table([1, 3, 7, 15], algorithm='pilot_mphf')",
+                "except RuntimeError as exc:",
+                "    msg = str(exc)",
+                "    codes = ('0xE0040398', '0xE0040396', '0xE00403FE')",
+                "    assert any(c in msg for c in codes), exc",
+                "else:",
+                "    raise AssertionError('Expected CUDA driver/device error')",
+            )
         )
-    )
-    subprocess.run(
-        [sys.executable, "-c", probe_code],
-        env=probe_env,
-        check=True,
-        timeout=30,
-    )
+        subprocess.run(
+            [sys.executable, "-c", probe_code],
+            env=probe_env,
+            check=True,
+            timeout=30,
+        )
 """,
             "1" if expect_llvm else "0",
             expected_core,
