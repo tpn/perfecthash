@@ -41,6 +41,24 @@ function(perfecthash_normalize_version INPUT_VERSION OUT_VERSION)
     endif()
 endfunction()
 
+# Keep executable and checkout paths as quoted arguments. Expanding a list
+# containing those paths can split on semicolons or join arguments at '['.
+function(_perfecthash_version_git output)
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" -E env ${_ph_local_vars}
+                "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}" --work-tree=. ${ARGN}
+        RESULT_VARIABLE result
+        OUTPUT_VARIABLE value
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+    )
+    if(NOT result EQUAL 0)
+        set(value "")
+    endif()
+    set(${output} "${value}" PARENT_SCOPE)
+    set(${output}_result "${result}" PARENT_SCOPE)
+endfunction()
+
 function(perfecthash_resolve_version)
     set(one_value_args
         SOURCE_DIR
@@ -86,45 +104,37 @@ function(perfecthash_resolve_version)
                 OUTPUT_STRIP_TRAILING_WHITESPACE
                 ERROR_QUIET
             )
-        endif()
-        if(GIT_FOUND AND _ph_env_result EQUAL 0)
             string(REPLACE "\n" ";" _ph_local_vars "${_ph_local_vars}")
-            # Keep command-scope settings such as safe.directory and bind
-            # the work tree to the directory selected by -C.
-            list(REMOVE_ITEM _ph_local_vars GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT)
-            list(TRANSFORM _ph_local_vars PREPEND "--unset=")
-            set(_ph_git "${CMAKE_COMMAND}" -E env ${_ph_local_vars}
-                "${GIT_EXECUTABLE}" -C "${PH_SOURCE_DIR}" --work-tree=.)
-            execute_process(
-                COMMAND ${_ph_git} rev-parse --short=12 HEAD
-                RESULT_VARIABLE _ph_git_sha_result
-                OUTPUT_VARIABLE _ph_git_sha_output
-                OUTPUT_STRIP_TRAILING_WHITESPACE
-                ERROR_QUIET
-            )
-            if(_ph_git_sha_result EQUAL 0)
-                set(_ph_git_sha "${_ph_git_sha_output}")
+            if(NOT _ph_env_result EQUAL 0 OR NOT "GIT_DIR" IN_LIST _ph_local_vars)
+                message(WARNING
+                    "git rev-parse --local-env-vars failed. Using the fallback version.")
+            else()
+                # Keep command-scope settings such as safe.directory.
+                list(REMOVE_ITEM _ph_local_vars GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT)
+                list(TRANSFORM _ph_local_vars PREPEND "--unset=")
+                # Check the local directory or gitfile before Git has a chance
+                # to walk up from an incomplete checkout to a tagged parent.
+                _perfecthash_version_git(_ph_root rev-parse --resolve-git-dir .git)
+                if(_ph_root_result EQUAL 0)
+                    _perfecthash_version_git(_ph_git_sha rev-parse --short=12 HEAD)
+                endif()
             endif()
-
-            execute_process(
-                COMMAND ${_ph_git} diff-index --quiet HEAD --
-                RESULT_VARIABLE _ph_git_dirty_result
-                OUTPUT_QUIET
-                ERROR_QUIET
-            )
-            if(_ph_git_dirty_result EQUAL 1)
+        endif()
+        if(_ph_git_sha)
+            # Refresh stale stat information in memory only. Both staged and
+            # unstaged edits count, but untracked build files do not.
+            _perfecthash_version_git(_ph_status --no-optional-locks status
+                --porcelain=v1 --untracked-files=no)
+            if(NOT _ph_status_result EQUAL 0)
+                message(WARNING "git status failed. Treating the checkout as dirty.")
+                set(_ph_git_dirty ON)
+            elseif(NOT _ph_status STREQUAL "")
                 set(_ph_git_dirty ON)
             endif()
 
             # Match only release refs. An annotated tag can report its old
             # name after a rename, so retrying with --exclude can loop.
-            execute_process(
-                COMMAND ${_ph_git}
-                        tag --list "v[0-9]*.[0-9]*" "[0-9]*.[0-9]*"
-                OUTPUT_VARIABLE _tags
-                OUTPUT_STRIP_TRAILING_WHITESPACE
-                ERROR_QUIET
-            )
+            _perfecthash_version_git(_tags tag --list "v[0-9]*.[0-9]*" "[0-9]*.[0-9]*")
             string(REPLACE "\n" ";" _tags "${_tags}")
             set(_matches)
             foreach(_tag IN LISTS _tags)
@@ -136,14 +146,7 @@ function(perfecthash_resolve_version)
 
             if(_matches)
                 # --long includes the distance and hash even at an exact tag.
-                execute_process(
-                    COMMAND ${_ph_git}
-                            describe --tags --long ${_matches}
-                    RESULT_VARIABLE _ph_describe_result
-                    OUTPUT_VARIABLE _ph_describe
-                    OUTPUT_STRIP_TRAILING_WHITESPACE
-                    ERROR_QUIET
-                )
+                _perfecthash_version_git(_ph_describe describe --tags --long ${_matches})
                 if(_ph_describe_result EQUAL 0 AND
                    _ph_describe MATCHES "^(.+)-([0-9]+)-g[0-9a-f]+$")
                     if("--match=${CMAKE_MATCH_1}" IN_LIST _matches)
