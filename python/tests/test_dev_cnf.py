@@ -156,11 +156,15 @@ const char *More = "continued \
 #define PH_FLAG_REAL/**/(1u << 7)
 #/**/define/**/PH_FL\
 AG_SPLIT 256
+// Splice only once. \\
+
+#define PH_FLAG_NEXT 512
+#define PH_FLAG_"text"
 """
     flags = [
         v for v in cnf.check_source(BANNER + source) if v.rule == "flag-bitfield-union"
     ]
-    assert [v.line for v in flags] == [21, 22]
+    assert [v.line for v in flags] == [21, 22, 26]
 
 
 def test_conditional_do_while_tails() -> None:
@@ -431,6 +435,17 @@ def test_target_source_directory_without_git(
     _write(tmp_path, "src/target/Platform.h", "int Bad;\n")
     _write(tmp_path, "src/build-debug/CMakeFiles/CompilerIdC.c", "int Probe;\n")
     _write(tmp_path, "src/.venv/include/Library.h", "int Library;\n")
+    _write(
+        tmp_path,
+        "build/_deps/googletest-src/include/gtest/internal/gtest-port.h",
+        '#define GTEST_FLAG_PREFIX_ "gtest_"\n',
+    )
+    for prefix in ("install", ".perfecthash-prefix"):
+        _write(
+            tmp_path,
+            f"{prefix}/include/PerfectHash/PerfectHashCompat.h",
+            "#define FILE_FLAG_BACKUP_SEMANTICS 0x02000000\n",
+        )
     monkeypatch.setenv("PATH", "")
     for result in (lint.run_cnf(), lint.run_cnf([tmp_path / "src"])):
         assert not result.ok
@@ -446,6 +461,20 @@ def test_external_audit_ignores_ancestor_names(tmp_path: Path) -> None:
         assert "Example.c:1: [file-banner]" in result.details[0]
 
 
+def test_overlapping_external_audits(tmp_path: Path) -> None:
+    example = _write(tmp_path, "examples/Example.c", "int Value;\n")
+    compat = _write(
+        tmp_path,
+        "include/PerfectHash/PerfectHashCompat.h",
+        BANNER + "#define OS_FLAG_X 1",
+    )
+    targets = [tmp_path, example, compat]
+    result = lint.run_cnf(targets)
+    assert result == lint.run_cnf(targets[::-1])
+    assert len(result.details) == 1
+    assert "Example.c:1: [file-banner]" in result.details[0]
+
+
 def test_shared_do_close_before_alternative_tails() -> None:
     source = """
 do { Run(); }
@@ -458,7 +487,15 @@ while (Next());
     assert cnf.check_source(BANNER + source) == []
 
 
-def test_other_checkout_exclusions(tmp_path: Path) -> None:
+@pytest.mark.parametrize("nested", [False, True])
+def test_other_checkout_exclusions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nested: bool
+) -> None:
+    if nested:
+        _write(tmp_path, "pyproject.toml", "")
+        _write(tmp_path, "LICENSE", "")
+        _write(tmp_path, "include/PerfectHash/Example.h", CLEAN)
+        monkeypatch.setenv("PERFECTHASH_REPO_ROOT", str(tmp_path))
     root = tmp_path / "vendor" / "other"
     _write(root, "pyproject.toml", "")
     _write(root, "LICENSE", "")

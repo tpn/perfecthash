@@ -22,14 +22,12 @@ class Violation(NamedTuple):
 # Consume literals and comments in one pass so neither can start inside the
 # other. Escaped quotes and backslash-newline continuations stay in the token.
 _COMMENT = r"//(?:[^\n]*\\\n)*[^\n]*"
-_NONCODE = re.compile(
-    r'"(?:[^"\\\n]++|\\[\s\S])*+"'
-    r"|'(?:[^'\\\n]++|\\[\s\S])*+'"
-    rf"|{_COMMENT}(?:\n[ \t]*{_COMMENT})*|/\*.*?(?:\*/|\Z)",
-    re.S,
+_LITERAL_OR_BLOCK = (
+    r'"(?:[^"\\\n]++|\\[\s\S])*+"' r"|'(?:[^'\\\n]++|\\[\s\S])*+'" r"|/\*.*?(?:\*/|\Z)"
 )
+_SPLICED_NONCODE = re.compile(rf"{_LITERAL_OR_BLOCK}|//[^\n]*", re.S)
 _TOKEN = re.compile(
-    rf"{_NONCODE.pattern}"
+    rf"{_LITERAL_OR_BLOCK}|{_COMMENT}(?:\n[ \t]*{_COMMENT})*"
     r"|#[ \t]*(?:(define[ \t]+\w+(?:\([\w \t,.]*\))?)"
     r"|(if|ifdef|ifndef|elif|else|endif)\b)"
     r"|\{|\}|if\s*\(|for\s*\(|while\s*\(|switch\s*\(|else\b|do\b",
@@ -213,8 +211,8 @@ def _check_flag_macros(text: str) -> list[Violation]:
     spliced = text.replace("\\\n", "")
     if "_FLAG_" not in spliced:
         return []
-    code = _NONCODE.sub(
-        lambda m: (" " if m[0].startswith("/") else "0") * len(m[0]), spliced
+    code = _SPLICED_NONCODE.sub(
+        lambda m: (" " if m[0].startswith("/") else '"') * len(m[0]), spliced
     )
     # Keep the physical line of each '#' even after a continued directive
     # or a multiline block comment.
@@ -492,8 +490,9 @@ _LEGACY = frozenset(
     for name in names.split()
 )
 
+# CMake FetchContent dependencies are visible in archives without Git ignores.
 _VENDOR_DIRS = frozenset(
-    {"vendor", "vendored", "third_party", "thirdparty", "third-party"}
+    {"_deps", "vendor", "vendored", "third_party", "thirdparty", "third-party"}
 )
 
 
@@ -501,7 +500,7 @@ def is_source(path: str) -> bool:
     """Accept C files and headers except generated or third-party sources."""
     return (
         path.endswith((".c", ".h"))
-        and not path.startswith("examples/")
+        and not path.startswith(("examples/", "install/", ".perfecthash-prefix/"))
         and not path.endswith("RawCString.h")
         and path
         not in {

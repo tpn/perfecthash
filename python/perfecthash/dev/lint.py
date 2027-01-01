@@ -578,27 +578,25 @@ def _check_cnf(
     read_bytes: Callable[[str], bytes | None],
     *,
     added: Set[str] = frozenset(),
-    audit_paths: dict[str, str] | None = None,
+    audit: bool = False,
+    flag_exempt: Set[str] = cnf.FLAG_EXEMPT,
 ) -> CheckResult:
     details: list[str] = []
     count = 0
-    for path in rel_paths:
-        # Explicit audits may name files in another checkout. Apply policy
-        # to that checkout's relative paths while reporting the actual files.
-        rel = audit_paths[path] if audit_paths is not None else path
-        if not cnf.is_source(rel):
+    for rel in rel_paths:
+        if not audit and not cnf.is_source(rel):
             continue
-        strict = audit_paths is not None or cnf.is_strict(rel, added=rel in added)
-        check_flags = rel not in cnf.FLAG_EXEMPT
+        strict = audit or cnf.is_strict(rel, added=rel in added)
+        check_flags = rel not in flag_exempt
         if not strict and not check_flags:
             continue
-        raw = read_bytes(path)
+        raw = read_bytes(rel)
         if raw is None:
-            raise ValueError(f"Cannot read CNF source: {path}")
+            raise ValueError(f"Cannot read CNF source: {rel}")
         count += 1
         text = raw.decode("utf-8", errors="replace")
         for issue in cnf.check_source(text, strict=strict, check_flags=check_flags):
-            details.append(f"{path}:{issue.line}: [{issue.rule}] {issue.message}")
+            details.append(f"{rel}:{issue.line}: [{issue.rule}] {issue.message}")
     return CheckResult(
         name="cnf",
         ok=not details,
@@ -611,24 +609,28 @@ def run_cnf(paths: Sequence[Path] | None = None) -> CheckResult:
     """Audit explicit paths strictly, or check the repository policy."""
     repo = resolve_repo_root()
     if paths:
-        sources = {}
+        sources = set()
+        flag_exempt = set()
         for target in paths:
             root = target.resolve()
             # Match exclusions within the target checkout, never against
             # unrelated ancestors of an external file or directory.
-            base = repo
-            if not root.is_relative_to(repo):
-                base = next(
-                    (p for p in (root, *root.parents) if _is_repo_root(p)),
-                    root if root.is_dir() else root.parent,
-                )
+            base = next(
+                (p for p in (root, *root.parents) if _is_repo_root(p)),
+                root if root.is_dir() else root.parent,
+            )
             for source in cnf.sources(root, base):
                 rel = source.relative_to(base).as_posix()
-                sources[rel if base == repo else source.as_posix()] = rel
+                if cnf.is_source(rel):
+                    path = rel if base == repo else source.as_posix()
+                    sources.add(path)
+                    if rel in cnf.FLAG_EXEMPT:
+                        flag_exempt.add(path)
         return _check_cnf(
             sorted(sources),
             lambda path: (repo / path).read_bytes(),
-            audit_paths=sources,
+            audit=True,
+            flag_exempt=flag_exempt,
         )
     if not _is_repo_root(repo):
         raise ValueError("Pass explicit PATHS outside a PerfectHash checkout")
