@@ -767,9 +767,10 @@
       typeof window.PERFECTHASH_BENCHMARKS_DATA === "object"
         ? window.PERFECTHASH_BENCHMARKS_DATA
         : null;
+    let officialBenchmarksPromise = null;
 
     function roundNs2(value) {
-      return Math.round(Number(value) * 100) / 100;
+      return Number(Number(value).toFixed(2));
     }
 
     function baseFleetCpuLabel(cpuModel) {
@@ -810,9 +811,9 @@
         .sort((a, b) => a.ns - b.ns);
     }
 
-    function resolveOfficialFleetCohort(rep) {
-      if (!officialBenchmarks || !rep || !Array.isArray(rep.results)) return null;
-      const phTpRows = rep.results
+    function extractEligibleFleetRows(rep) {
+      if (!rep || !Array.isArray(rep.results)) return [];
+      return rep.results
         .filter(
           (r) =>
             (r.family === "perfecthash_chm" || r.family === "perfecthash_pilot") &&
@@ -821,20 +822,11 @@
             r.throughput.medianNsPerKey > 0
         )
         .sort((a, b) => a.throughput.medianNsPerKey - b.throughput.medianNsPerKey);
-      if (phTpRows.length === 0) return null;
+    }
 
-      const winner = phTpRows[0];
-      const hasChmTp = phTpRows.some((r) => r.family === "perfecthash_chm");
-      const pilotOnlyRun = !hasChmTp;
-      const nKeys = Number(rep.dataset?.numberOfKeys);
+    function resolveFleetScaleTarget(rep) {
+      const nKeys = Number(rep?.dataset?.numberOfKeys);
       if (!Number.isFinite(nKeys) || nKeys <= 0) return null;
-      const leaderboard = Array.isArray(officialBenchmarks.leaderboard)
-        ? officialBenchmarks.leaderboard
-        : [];
-      const scaleLadder = Array.isArray(officialBenchmarks.scalar_jit?.scale_ladder)
-        ? officialBenchmarks.scalar_jit.scale_ladder
-        : [];
-
       const scaleTargets = [
         [31016, "31K"],
         [100000, "100K"],
@@ -854,63 +846,122 @@
       // reference scale so L1-resident 4K or >20M custom key sets are not ranked
       // against non-comparable cache footprints.
       if (!bestTarget || bestLog2Dist > 1.0) return null;
+      return bestTarget;
+    }
+
+    function ensureOfficialBenchmarksLoaded(rep = state.report) {
+      if (officialBenchmarks || officialBenchmarksPromise) return;
+      if (typeof fetch !== "function") return;
+      if (extractEligibleFleetRows(rep).length === 0 || !resolveFleetScaleTarget(rep)) {
+        return;
+      }
+      officialBenchmarksPromise = fetch(benchmarksDataUrl)
+        .then((r) => (r && r.ok ? r.json() : null))
+        .then((json) => {
+          if (json && typeof json === "object") {
+            officialBenchmarks = json;
+            updateFleetStripDom();
+          } else {
+            officialBenchmarksPromise = null;
+          }
+        })
+        .catch(() => {
+          officialBenchmarksPromise = null;
+        });
+    }
+
+    function resolveOfficialFleetCohort(rep) {
+      if (!officialBenchmarks || !rep) return null;
+      const phTpRows = extractEligibleFleetRows(rep);
+      if (phTpRows.length === 0) return null;
+      const bestTarget = resolveFleetScaleTarget(rep);
+      if (!bestTarget) return null;
       const [targetN, targetTag] = bestTarget;
 
-      if (targetN !== 31016) {
-        if (scaleLadder.length === 0) return null;
-        const byHw = new Map();
-        for (const row of scaleLadder) {
-          if (Number(row.n_keys) !== targetN) continue;
-          const isPilotRow = row.mode === "CompactPilot";
-          if (pilotOnlyRun !== isPilotRow) continue;
-          const ns = Number(row.ns_per_key);
-          if (!Number.isFinite(ns) || ns <= 0) continue;
-          const key = String(row.hw_id || row.platform_label || row.cpu_model || "");
-          if (!key) continue;
-          const osMatch = String(row.platform_label || "").match(/\(([^)]+)\)\s*$/);
-          const prev = byHw.get(key);
-          if (!prev || ns < prev.ns) {
-            byHw.set(key, {
-              cpuModel: row.cpu_model || row.platform_label || key,
-              os: osMatch ? osMatch[1] : "",
-              ns,
-            });
-          }
+      const leaderboard = Array.isArray(officialBenchmarks.leaderboard)
+        ? officialBenchmarks.leaderboard
+        : [];
+      const scaleLadder = Array.isArray(officialBenchmarks.scalar_jit?.scale_ladder)
+        ? officialBenchmarks.scalar_jit.scale_ladder
+        : [];
+
+      const seenFamilies = new Set();
+      const candidateWinners = [];
+      for (const row of phTpRows) {
+        if (!seenFamilies.has(row.family)) {
+          seenFamilies.add(row.family);
+          candidateWinners.push(row);
         }
-        if (byHw.size < 4) return null;
-        return {
-          winner,
-          userNs: winner.throughput.medianNsPerKey,
-          entries: formatFleetEntries([...byHw.values()]),
-          cohortLabel: pilotOnlyRun
-            ? `/benchmarks/ ${targetTag} CompactPilot set`
-            : `/benchmarks/ ${targetTag} set`,
-          href: "../benchmarks/#tab=scalar",
-        };
       }
 
-      if (leaderboard.length === 0) return null;
-      const metricKey = pilotOnlyRun ? "pilot_31k_ns" : "best_ns";
-      const items = leaderboard
-        .filter((r) => Number.isFinite(Number(r[metricKey])) && Number(r[metricKey]) > 0)
-        .map((r) => ({
-          cpuModel: r.cpu_model || r.platform_slug || "CPU",
-          os: r.os || "",
-          ns: Number(r[metricKey]),
-        }));
-      if (items.length < 4) return null;
+      for (const candWinner of candidateWinners) {
+        const isPilot = candWinner.family === "perfecthash_pilot";
+        if (targetN !== 31016) {
+          if (scaleLadder.length === 0) continue;
+          const byPlatform = new Map();
+          for (const row of scaleLadder) {
+            if (Number(row.n_keys) !== targetN) continue;
+            const isPilotRow = row.mode === "CompactPilot";
+            if (isPilot !== isPilotRow) continue;
+            const ns = Number(row.ns_per_key);
+            if (!Number.isFinite(ns) || ns <= 0) continue;
+            const osMatch = String(row.platform_label || "").match(/\(([^)]+)\)\s*$/);
+            const os = row.os || (osMatch ? osMatch[1] : "");
+            const key = String(
+              row.platform_label ||
+                (row.hw_id ? `${row.hw_id}:${os}` : "") ||
+                row.cpu_model ||
+                ""
+            );
+            if (!key) continue;
+            const prev = byPlatform.get(key);
+            if (!prev || ns < prev.ns) {
+              byPlatform.set(key, {
+                cpuModel: row.cpu_model || row.platform_label || key,
+                os,
+                ns,
+              });
+            }
+          }
+          if (byPlatform.size >= 4) {
+            return {
+              winner: candWinner,
+              userNs: candWinner.throughput.medianNsPerKey,
+              entries: formatFleetEntries([...byPlatform.values()]),
+              cohortLabel: isPilot
+                ? `/benchmarks/ ${targetTag} CompactPilot set`
+                : `/benchmarks/ ${targetTag} set`,
+              href: "../benchmarks/#tab=scalar",
+            };
+          }
+          continue;
+        }
 
-      return {
-        winner,
-        userNs: winner.throughput.medianNsPerKey,
-        entries: formatFleetEntries(items),
-        cohortLabel: pilotOnlyRun
-          ? "/benchmarks/ 31K CompactPilot set"
-          : rep.dataset?.id === "hologram-31016"
-            ? "/benchmarks/ official set"
-            : "/benchmarks/ 31K set",
-        href: pilotOnlyRun ? "../benchmarks/#tab=scalar" : "../benchmarks/",
-      };
+        if (leaderboard.length === 0) continue;
+        const metricKey = isPilot ? "pilot_31k_ns" : "best_ns";
+        const items = leaderboard
+          .filter((r) => Number.isFinite(Number(r[metricKey])) && Number(r[metricKey]) > 0)
+          .map((r) => ({
+            cpuModel: r.cpu_model || r.platform_slug || "CPU",
+            os: r.os || "",
+            ns: Number(r[metricKey]),
+          }));
+        if (items.length >= 4) {
+          return {
+            winner: candWinner,
+            userNs: candWinner.throughput.medianNsPerKey,
+            entries: formatFleetEntries(items),
+            cohortLabel: isPilot
+              ? "/benchmarks/ 31K CompactPilot set"
+              : rep.dataset?.id === "hologram-31016"
+                ? "/benchmarks/ official set"
+                : "/benchmarks/ 31K set",
+            href: isPilot ? "../benchmarks/#tab=scalar" : "../benchmarks/",
+          };
+        }
+      }
+
+      return null;
     }
 
     function computeFleetStanding(userNs, entries) {
@@ -939,6 +990,10 @@
     }
 
     function renderFleetDotStripHtml(rep = state.report) {
+      if (!officialBenchmarks) {
+        ensureOfficialBenchmarksLoaded(rep);
+        return "";
+      }
       const cohort = resolveOfficialFleetCohort(rep);
       if (!cohort || cohort.entries.length === 0) return "";
       const st = computeFleetStanding(cohort.userNs, cohort.entries);
@@ -1007,14 +1062,17 @@
         .join("");
 
       const userPct = pctForNs(cohort.userNs).toFixed(2);
+      const rankSummary = `ranked #${st.position} of ${st.total}${
+        st.isTied ? " (tied)" : ""
+      }`;
       const userPinTip = `Your run (${cohort.winner.shortLabel}): ${cohort.userNs.toFixed(
         2
-      )} ns/key — ${rankHeadline.toLowerCase()} of ${st.total}`;
+      )} ns/key — ${rankSummary}`;
       const trackAria = `Official ${cohort.cohortLabel} from ${domainMin.toFixed(
         2
       )} to ${domainMax.toFixed(2)} ns/key; your run at ${cohort.userNs.toFixed(
         2
-      )} ns/key ${rankHeadline.toLowerCase()} of ${st.total}`;
+      )} ns/key, ${rankSummary}`;
 
       return `
         <div class="ph-bench-fleet-strip" id="phb-fleet-strip">
@@ -1051,20 +1109,6 @@
       if (slot && state.report) {
         slot.innerHTML = renderFleetDotStripHtml(state.report);
       }
-    }
-
-    if (!officialBenchmarks && typeof fetch === "function") {
-      fetch(benchmarksDataUrl)
-        .then((r) => (r && r.ok ? r.json() : null))
-        .then((json) => {
-          if (json && typeof json === "object") {
-            officialBenchmarks = json;
-            updateFleetStripDom();
-          }
-        })
-        .catch(() => {
-          // Keep /demo/ standalone when ../benchmarks/data.json is unavailable.
-        });
     }
 
     setupWorker();

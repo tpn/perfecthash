@@ -684,6 +684,32 @@ test("live demo places progress and results ahead of the spec matrix on phones a
 
     const host = element();
     const liveNodes = {};
+    const openedDialogs = [];
+    document.createElement = (tag) => {
+      if (tag === "dialog") {
+        const dlg = element();
+        const alertEl = element({ id: "phb-submit-error" });
+        dlg.alertEl = alertEl;
+        dlg.include("#phb-submit-error", alertEl);
+        dlg.include("#phb-verification-error", element());
+        dlg.include("#phb-retry", element());
+        dlg.include('[role="status"]', element());
+        dlg.include("#phb-model", Object.assign(element(), { append() {}, options: [] }));
+        dlg.include("#phb-other", element());
+        dlg.include("#phb-publish", element());
+        dlg.include("#phb-pr", element());
+        dlg.showModal = () => {
+          dlg.open = true;
+          openedDialogs.push(dlg);
+        };
+        dlg.close = () => {
+          dlg.open = false;
+        };
+        dlg.remove = () => {};
+        return dlg;
+      }
+      return element();
+    };
     const splitChildren = [];
     function syncSiblings() {
       for (let i = 0; i < splitChildren.length; i++) {
@@ -719,6 +745,7 @@ test("live demo places progress and results ahead of the spec matrix on phones a
           specRectState = rects.specAfterResults;
         }
         host.include("dialog.ph-bench-submit");
+        host.include(".ph-bench-host", Object.assign(element(), { append() {} }));
         const outNode = element({ id: "phb-run-output" });
         const specNode = element({ id: "phb-spec-pane" });
         specNode.getBoundingClientRect = () => specRectState;
@@ -847,6 +874,7 @@ test("live demo places progress and results ahead of the spec matrix on phones a
         hardwareConcurrency: 6,
       },
       Worker: FakeWorker,
+      AbortController,
       URLSearchParams,
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
     });
@@ -861,6 +889,7 @@ test("live demo places progress and results ahead of the spec matrix on phones a
       scrollCalls,
       suiteQueue,
       liveNodes,
+      openedDialogs,
       splitChildren,
       setProgRect(next) {
         progRectState = next;
@@ -1348,7 +1377,8 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   const officialCount = officialData.leaderboard.length;
   assert.ok(officialCount >= 20);
 
-  // 8a. Untied mid-pack run (0.78 ns/key) + both top and bottom Submit Results buttons.
+  // 8a. Untied mid-pack run (0.78 ns/key) + both top and bottom Submit Results buttons
+  //     independently open the submission dialog.
   const fleetDemo = await mountDemo({ compact: true, benchmarksData: officialData });
   fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
   fleetDemo.suiteQueue[0].worker.emitMessage({
@@ -1358,6 +1388,13 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(fleetDemo.liveNodes.submitBtns.length, 2);
+  assert.equal(fleetDemo.openedDialogs.length, 0);
+  fleetDemo.liveNodes.submitBtns[0].emit("click");
+  assert.equal(fleetDemo.openedDialogs.length, 1);
+  assert.equal(fleetDemo.openedDialogs[0].open, true);
+  fleetDemo.liveNodes.submitBtns[1].emit("click");
+  assert.equal(fleetDemo.openedDialogs.length, 2);
+  assert.equal(fleetDemo.openedDialogs[1].open, true);
   assert.match(fleetDemo.host.innerHTML, /class="ph-bench-meta-submit-btn"[^>]*data-phb-action="submit"/);
   assert.match(fleetDemo.host.innerHTML, /id="phb-fleet-strip"/);
   assert.match(fleetDemo.host.innerHTML, new RegExp(`Comes in at #\\d+<\\/span>[\\s\\S]*?of ${officialCount + 1}`));
@@ -1370,12 +1407,13 @@ test("live demo places progress and results ahead of the spec matrix on phones a
     1
   );
 
-  // 8b. Tied run matching an official entry's 0.01 ns display precision (e.g. 0.676 -> 0.68 ns).
-  const tieTarget = officialData.leaderboard.find((r) => Math.round(r.best_ns * 100) === 68) ||
+  // 8b. Tied run matching an official entry's 0.01 ns toFixed(2) display precision,
+  //     plus half-cent IEEE-754 boundary check (0.615 -> "0.61", not tied with 0.62).
+  const tieTarget = officialData.leaderboard.find((r) => Number(r.best_ns.toFixed(2)) === 0.68) ||
     officialData.leaderboard[5];
-  const tieNs = Math.round(tieTarget.best_ns * 100) / 100;
+  const tieNs = Number(tieTarget.best_ns.toFixed(2));
   const expectedTiePos =
-    officialData.leaderboard.filter((r) => Math.round(r.best_ns * 100) / 100 < tieNs).length + 1;
+    officialData.leaderboard.filter((r) => Number(r.best_ns.toFixed(2)) < tieNs).length + 1;
   fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
   fleetDemo.suiteQueue[1].worker.emitMessage({
     id: fleetDemo.suiteQueue[1].id,
@@ -1395,11 +1433,38 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   assert.ok(fleetDemo.host.innerHTML.includes("ph-bench-fleet-dot-tie"));
   assert.ok(fleetDemo.host.innerHTML.includes("ph-bench-fleet-pin-tie"));
 
-  // 8c. Record #1 podium run faster than the entire official leaderboard.
-  const recordNs = Math.max(0.2, Math.round((officialData.leaderboard[0].best_ns - 0.05) * 100) / 100);
+  const has061Official = officialData.leaderboard.some(
+    (r) => Number(r.best_ns.toFixed(2)) === 0.61
+  );
+  const has062Official = officialData.leaderboard.some(
+    (r) => Number(r.best_ns.toFixed(2)) === 0.62
+  );
+  if (!has061Official && has062Official) {
+    fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
+    const halfCentRun = fleetDemo.suiteQueue[fleetDemo.suiteQueue.length - 1];
+    halfCentRun.worker.emitMessage({
+      id: halfCentRun.id,
+      type: "result",
+      payload: {
+        ...sampleReport,
+        results: sampleReport.results.map((r) =>
+          r.id === "rawdog_wasm_simd128"
+            ? { ...r, throughput: { ...r.throughput, medianNsPerKey: 0.615, minNsPerKey: 0.615 } }
+            : r
+        ),
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.ok(!fleetDemo.host.innerHTML.includes("Comes in tied at"));
+    assert.match(fleetDemo.host.innerHTML, /0\.61 ns\/key/);
+  }
+
+  // 8c. Record #1 podium run faster than the entire official leaderboard (clean aria/tooltip grammar).
+  const recordNs = Math.max(0.2, Number((officialData.leaderboard[0].best_ns - 0.05).toFixed(2)));
   fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
-  fleetDemo.suiteQueue[2].worker.emitMessage({
-    id: fleetDemo.suiteQueue[2].id,
+  const podiumRun = fleetDemo.suiteQueue[fleetDemo.suiteQueue.length - 1];
+  podiumRun.worker.emitMessage({
+    id: podiumRun.id,
     type: "result",
     payload: {
       ...sampleReport,
@@ -1413,11 +1478,19 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.match(fleetDemo.host.innerHTML, /Comes in at #1!/);
   assert.ok(fleetDemo.host.innerHTML.includes("ph-bench-fleet-badge-podium"));
+  assert.match(fleetDemo.host.innerHTML, /ranked #1 of /);
+  assert.ok(!fleetDemo.host.innerHTML.includes("#1! of"));
 
-  // 8d. 100K CompactPilot-only run compares against the 100K CompactPilot scale_ladder cohort.
+  // 8d. 100K CompactPilot-only run preserves all 26 distinct OS/hardware platforms in scale_ladder.
+  const ladder100kPlatforms = new Set(
+    officialData.scalar_jit.scale_ladder
+      .filter((r) => r.n_keys === 100000 && r.mode === "CompactPilot")
+      .map((r) => r.platform_label)
+  );
   fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
-  fleetDemo.suiteQueue[3].worker.emitMessage({
-    id: fleetDemo.suiteQueue[3].id,
+  const pilot100kRun = fleetDemo.suiteQueue[fleetDemo.suiteQueue.length - 1];
+  pilot100kRun.worker.emitMessage({
+    id: pilot100kRun.id,
     type: "result",
     payload: {
       ...sampleReport,
@@ -1477,23 +1550,50 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.match(fleetDemo.host.innerHTML, /\/benchmarks\/ 100K CompactPilot set/);
   assert.match(fleetDemo.host.innerHTML, /href="\.\.\/benchmarks\/#tab=scalar"/);
+  assert.equal(
+    (fleetDemo.host.innerHTML.match(/class="ph-bench-fleet-dot(?:\s|")/g) || []).length,
+    ladder100kPlatforms.size
+  );
 
-  // 8e. Late fetch("../benchmarks/data.json") populates #phb-fleet-slot in place without full re-render.
+  // 8e. Lazy fetch("../benchmarks/data.json") does NOT fire on idle mount or off-size
+  //     runs, fires once on the first eligible throughput run, and populates #phb-fleet-slot in place.
   let resolveBenchmarksFetch;
+  let fetchCalls = 0;
   const deferredFetch = (reqUrl) => {
+    fetchCalls += 1;
     assert.match(String(reqUrl), /\/benchmarks\/data\.json$/);
     return new Promise((resolve) => {
       resolveBenchmarksFetch = resolve;
     });
   };
   const lateDemo = await mountDemo({ compact: true, fetchImpl: deferredFetch });
+  assert.equal(fetchCalls, 0);
   lateDemo.host.querySelector('[data-phb-action="run"]').emit("click");
   lateDemo.suiteQueue[0].worker.emitMessage({
     id: lateDemo.suiteQueue[0].id,
     type: "result",
+    payload: {
+      ...sampleReport,
+      dataset: {
+        id: "synth-4k-u32",
+        label: "Synthetic 4,096 Keys (u32, L1 Cache Resident)",
+        numberOfKeys: 4096,
+        keyBits: 32,
+        keysVerified: true,
+      },
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(fetchCalls, 0);
+
+  lateDemo.host.querySelector('[data-phb-action="run"]').emit("click");
+  lateDemo.suiteQueue[1].worker.emitMessage({
+    id: lateDemo.suiteQueue[1].id,
+    type: "result",
     payload: sampleReport,
   });
   await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(fetchCalls, 1);
   assert.equal(lateDemo.liveNodes.fleetSlot.innerHTML, "");
   resolveBenchmarksFetch({ ok: true, json: async () => officialData });
   await new Promise((resolve) => setTimeout(resolve, 10));
@@ -1504,8 +1604,9 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   //     fleet ranking bar rather than comparing against a mismatched cache footprint,
   //     while keeping the top Submit Results button available.
   fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
-  fleetDemo.suiteQueue[4].worker.emitMessage({
-    id: fleetDemo.suiteQueue[4].id,
+  const offSizeRun = fleetDemo.suiteQueue[fleetDemo.suiteQueue.length - 1];
+  offSizeRun.worker.emitMessage({
+    id: offSizeRun.id,
     type: "result",
     payload: {
       ...sampleReport,
@@ -1521,4 +1622,102 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.ok(!fleetDemo.host.innerHTML.includes('id="phb-fleet-strip"'));
   assert.equal(fleetDemo.liveNodes.submitBtns.length, 2);
+
+  // 8g. Mixed Chm01 + CompactPilot runs match the winning family against its own cohort,
+  //     and fall back to CompactPilot at 1M keys where scale_ladder only has CompactPilot.
+  fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
+  const mixedPilotWinsRun = fleetDemo.suiteQueue[fleetDemo.suiteQueue.length - 1];
+  mixedPilotWinsRun.worker.emitMessage({
+    id: mixedPilotWinsRun.id,
+    type: "result",
+    payload: {
+      ...sampleReport,
+      results: [
+        {
+          id: "compact_pilot_wasm",
+          tierCode: "CompactPilot_WASM",
+          family: "perfecthash_pilot",
+          label: "CompactPilot WASM (~2.6 bpk)",
+          shortLabel: "CompactPilot",
+          isa: "wasm32",
+          tableBytes: 9824,
+          bitsPerKey: 2.53,
+          jitWarmUs: 0,
+          jitBytes: 0,
+          solveMs: 2.1,
+          usedFixedSeed: false,
+          driftPct: 0.8,
+          checksum: 0x12345678,
+          throughput: {
+            minNsPerKey: 1.85,
+            medianNsPerKey: 1.9,
+            q1NsPerKey: 1.88,
+            q3NsPerKey: 1.94,
+            mkeysPerSec: 526.3,
+            peakMkeysPerSec: 540.5,
+            speedupVsJsMap: 6.0,
+          },
+          latency: null,
+        },
+        {
+          ...sampleReport.results[1],
+          throughput: {
+            ...sampleReport.results[1].throughput,
+            minNsPerKey: 2.4,
+            medianNsPerKey: 2.5,
+          },
+        },
+      ],
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.match(fleetDemo.host.innerHTML, /\/benchmarks\/ 31K CompactPilot set/);
+
+  fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
+  const mixed524kRun = fleetDemo.suiteQueue[fleetDemo.suiteQueue.length - 1];
+  mixed524kRun.worker.emitMessage({
+    id: mixed524kRun.id,
+    type: "result",
+    payload: {
+      ...sampleReport,
+      dataset: {
+        id: "synth-524k-u32",
+        label: "Synthetic 524,288 Keys (u32, Mobile SLC / LLC)",
+        numberOfKeys: 524288,
+        keyBits: 32,
+        keysVerified: true,
+      },
+      results: [
+        ...sampleReport.results,
+        {
+          id: "compact_pilot_wasm",
+          tierCode: "CompactPilot_WASM",
+          family: "perfecthash_pilot",
+          label: "CompactPilot WASM (~2.6 bpk)",
+          shortLabel: "CompactPilot",
+          isa: "wasm32",
+          tableBytes: 170392,
+          bitsPerKey: 2.6,
+          jitWarmUs: 0,
+          jitBytes: 0,
+          solveMs: 14.2,
+          usedFixedSeed: false,
+          driftPct: 1.0,
+          checksum: 0x12345678,
+          throughput: {
+            minNsPerKey: 4.1,
+            medianNsPerKey: 4.2,
+            q1NsPerKey: 4.15,
+            q3NsPerKey: 4.28,
+            mkeysPerSec: 238.1,
+            peakMkeysPerSec: 243.9,
+            speedupVsJsMap: 5.5,
+          },
+          latency: null,
+        },
+      ],
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.match(fleetDemo.host.innerHTML, /\/benchmarks\/ 1M CompactPilot set/);
 });
