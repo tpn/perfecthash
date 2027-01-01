@@ -16,6 +16,7 @@ Abstract:
 --*/
 
 #include <cuda_runtime.h>
+#include <thread>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -327,6 +328,90 @@ CheckRetries(
     return 0;
 }
 
+static
+INT
+CheckReprepare(
+    _In_ PH_CU_LINK64_REQUEST Request,
+    _Inout_ PULONG DeviceKeys
+    )
+{
+    PH_CU_LINK64_REQUEST Changed = Request;
+    PH_CU_LINK64_STATUS Status;
+    cudaStream_t Stream = (cudaStream_t)Request.Stream;
+    PVOID State = nullptr;
+    PVOID Original;
+    BOOLEAN Solved;
+    HRESULT Build;
+    HRESULT Prepare;
+
+    Changed.NumberOfKeys = 0;
+    CHECK(PhCuLink64ContractReprepare(&Changed, &State) == E_INVALIDARG);
+    CHECK(!State);
+    Changed = Request;
+    Changed.Seeds[0] = 0;
+    CHECK(PhCuLink64ContractReprepare(&Changed, &State) == S_FALSE);
+    CHECK(State);
+    Original = State;
+    CHECK(PhCuLink64ContractBuild(State, &Changed, &Status) == E_INVALIDARG);
+    CHECK(PhCuLink64ContractReprepare(&Request, &State) == S_OK);
+    CHECK(State == Original);
+    CHECK(CheckDraw(State, &Request, &Solved) == 0 && Solved);
+
+    //
+    // A thread without a current context cannot borrow the workspace.
+    // A rejected refresh also invalidates it on the original thread.
+    //
+
+    std::thread([&]() {
+        Build = PhCuLink64ContractBuild(State, &Request, &Status);
+        Prepare = PhCuLink64ContractReprepare(&Request, &State);
+    }).join();
+    CHECK(Build == E_INVALIDARG && Prepare == E_INVALIDARG);
+    CHECK(State == Original);
+    CHECK(PhCuLink64ContractBuild(State, &Request, &Status) == E_INVALIDARG);
+    CHECK(PhCuLink64ContractReprepare(&Request, &State) == S_OK);
+
+    Changed = Request;
+    Changed.NumberOfKeys = Request.NumberOfKeys - 1;
+    CHECK(PhCuLink64ContractReprepare(&Changed, &State) == E_INVALIDARG);
+    CHECK(State == Original);
+    CHECK(PhCuLink64ContractBuild(State, &Request, &Status) == E_INVALIDARG);
+    Changed = Request;
+    Changed.Stream = nullptr;
+    CHECK(PhCuLink64ContractReprepare(&Changed, &State) == E_INVALIDARG);
+    CHECK(State == Original);
+
+    Request.Seeds[0] = 2;
+    CHECK(PhCuLink64ContractReprepare(&Request, &State) == S_OK);
+    CHECK(CheckDraw(State, &Request, &Solved) == 0 && !Solved);
+    Changed = Request;
+    Changed.Seeds[0] = 0;
+    CHECK(PhCuLink64ContractReprepare(&Changed, &State) == S_FALSE);
+    CHECK(State == Original);
+    CHECK(PhCuLink64ContractBuild(State, &Changed, &Status) == E_INVALIDARG);
+    CHECK(PhCuLink64ContractBuild(State, &Request, &Status) == E_INVALIDARG);
+
+    //
+    // With one second-bank bucket, a single duplicate first vertex
+    // creates a cycle. Replace that key and require a fresh forest.
+    //
+
+    Request.Seeds[0] = 1;
+    Keys[0] = Request.Bank1Vertices + 1;
+    CHECK(cudaMemcpyAsync(DeviceKeys, Keys, sizeof(*Keys),
+                          cudaMemcpyHostToDevice, Stream) == cudaSuccess);
+    CHECK(PhCuLink64ContractReprepare(&Request, &State) == S_OK);
+    CHECK(CheckDraw(State, &Request, &Solved) == 0 && !Solved);
+    Keys[0] = 0;
+    CHECK(cudaMemcpyAsync(DeviceKeys, Keys, sizeof(*Keys),
+                          cudaMemcpyHostToDevice, Stream) == cudaSuccess);
+    CHECK(PhCuLink64ContractReprepare(&Request, &State) == S_OK);
+    CHECK(State == Original);
+    CHECK(CheckDraw(State, &Request, &Solved) == 0 && Solved);
+    PhCuLink64ContractDestroy(State);
+    return 0;
+}
+
 INT
 main(
     VOID
@@ -411,6 +496,7 @@ main(
     CHECK(CheckDraw(State, &Request, &Solved) == 0);
     CHECK(Solved);
     PhCuLink64ContractDestroy(State);
+    CHECK(CheckReprepare(Request, DeviceKeys) == 0);
 
     //
     // A stream outside the supplied partition set cannot silently

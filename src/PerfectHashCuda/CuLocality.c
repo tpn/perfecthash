@@ -195,6 +195,8 @@ typedef union _PH_CU_STREAM_ATTRIBUTE_VALUE {
              int, (unsigned long long *, size_t))                          \
     Required(MemFree, "cuMemFree_v2",                                      \
              int, (unsigned long long))                                    \
+    Optional(CtxGetCurrent, "cuCtxGetCurrent",                             \
+             int, (void **))                                               \
     Optional(CtxSynchronize, "cuCtxSynchronize",                           \
              int, (void))                                                  \
     Optional(StreamDestroy, "cuStreamDestroy_v2",                          \
@@ -386,6 +388,22 @@ PhCuGetDriver(
     pthread_once(&PhCuDriverOnce, PhCuDriverLoad);
 #endif
     return PhCuDriver.Loaded ? &PhCuDriver : NULL;
+}
+
+_Use_decl_annotations_
+HRESULT
+PhCuLocalityGetCurrentContext(
+    PVOID *Context
+    )
+{
+    PPH_CU_DRIVER Driver = PhCuGetDriver();
+
+    *Context = NULL;
+    if (!Driver || !Driver->CtxGetCurrent ||
+        Driver->CtxGetCurrent(Context) != 0) {
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+    return *Context ? S_OK : E_INVALIDARG;
 }
 
 static

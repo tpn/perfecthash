@@ -2545,6 +2545,8 @@ GraphCuTryMonotoneBank(
     }
 }
 
+EXTERN_C PH_CU_RELEASE_LINK64 GraphCuReleaseLink64V1;
+
 //
 // A worker prepares at most one bank at a time. Refresh after a bounded
 // number of retries even if the skew screen missed a difficult bank.
@@ -2575,10 +2577,15 @@ GraphCuPrepareLink64V1(
         return S_OK;
     }
 
+    //
+    // A zero draw count requests a fresh bank. The worker retains
+    // its scratch across redraws, including after a skewed bank.
+    //
+
     if (Retry->Draws == 16) {
-        ReleaseChm02Retry(Retry);
+        Retry->Draws = 0;
     }
-    if (Retry->State) {
+    if (Retry->Draws) {
         const ULONG Fixed = Graph->HashFunctionId ==
             PerfectHashHashMultiplyShiftRFunctionId ? 0xffu : 0xffffu;
 
@@ -2587,16 +2594,18 @@ GraphCuPrepareLink64V1(
         Graph->Seeds[3] = Retry->Seed4;
     }
     GraphCuInitializeLink64(Graph, Request);
-    if (!Retry->State) {
-        Result = PhCuLink64ContractPrepare(&Request, &Retry->State);
-        if (Result == S_FALSE || Result == E_OUTOFMEMORY ||
-            Result == PH_E_CUDA_OUT_OF_MEMORY) {
+    if (!Retry->Draws) {
+        Retry->Destroy = PhCuLink64ContractDestroy;
+        Result = PhCuLink64ContractReprepare(&Request, &Retry->State);
+        if (Result == S_FALSE) {
             return S_OK;
+        }
+        if (Result == E_OUTOFMEMORY || Result == PH_E_CUDA_OUT_OF_MEMORY) {
+            return GraphCuReleaseLink64V1(Retry);
         }
         if (FAILED(Result)) {
             return Result;
         }
-        Retry->Destroy = PhCuLink64ContractDestroy;
         Retry->Seed1 = Graph->Seeds[0];
         Retry->Seed3 = Graph->Seeds[2];
         Retry->Seed4 = Graph->Seeds[3];

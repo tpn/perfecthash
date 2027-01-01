@@ -415,6 +415,9 @@ typedef struct _LINK64_CONTRACTION {
     PH_CU_LARGE_ALLOCATION Storage;
     LINK64_PAIRS Pairs;
     ULONG NumberOfPairs;
+    PH_CU_LARGE_ALLOCATION Temporary;
+    PVOID Context;
+    BOOLEAN Prepared;
 } LINK64_CONTRACTION, *PLINK64_CONTRACTION;
 
 template<PERFECT_HASH_HASH_FUNCTION_ID HashId, PhCuGraphLayout Layout>
@@ -479,13 +482,16 @@ HRESULT
 Link64ContractAllocate(
     _In_ PPH_CU_LINK64_REQUEST Request,
     _In_ SIZE_T Bytes,
-    _Out_ PPH_CU_LARGE_ALLOCATION Allocation
+    _Inout_ PPH_CU_LARGE_ALLOCATION Allocation
     )
 {
     const PH_CU_PARTITION_SET *Set = Request->Partitions;
     int Device;
     ULONG Index;
 
+    if (Allocation->Address) {
+        return Bytes <= Allocation->Size ? S_OK : E_INVALIDARG;
+    }
     if (!Set) {
         CONTRACT_CUDA(cudaGetDevice(&Device));
         return PhCuLargeAllocate(Device, Bytes, PH_CU_NO_LOCALITY_DOMAIN,
@@ -507,7 +513,7 @@ static
 HRESULT
 Link64PreparePairs(
     _Inout_ PLINK64_CONTRACTION Contract,
-    _Out_ PPH_CU_LARGE_ALLOCATION Temporary
+    _Inout_ PPH_CU_LARGE_ALLOCATION Temporary
     )
 {
     PPH_CU_LINK64_REQUEST Base = &Contract->Base;
@@ -533,6 +539,9 @@ Link64PreparePairs(
     int Bits = 1;
     HRESULT Result;
 
+    //
+    // Reprepare keeps both allocations for the next first bank.
+    // The one-shot Prepare path uses the following policy.
     //
     // Reuse the sort input buffer for the compacted pairs once the
     // sort has finished. Three contiguous arrays give each retry
@@ -613,9 +622,8 @@ Link64PreparePairs(
 }
 
 //
-// The caller receives no state on a failed preparation. Retry a failed
-// release once while we still have the allocation record. Report the
-// original error even if the retry succeeds.
+// Retry a failed release once while we still have the allocation
+// record. Report the original error even if the retry succeeds.
 //
 
 HOST
@@ -645,28 +653,95 @@ PhCuLink64ContractDestroy(
     PLINK64_CONTRACTION Contract = (PLINK64_CONTRACTION)State;
 
     if (Contract) {
+        (void)Link64ReleaseBuffer(&Contract->Temporary);
         (void)Link64ReleaseBuffer(&Contract->Storage);
         free(Contract);
     }
 }
 
+//
+// The worker must report a release failure even after a winning draw.
+// Keep the allocation records available to Destroy during rundown.
+//
+
 EXTERN_C
 HOST
 HRESULT
-PhCuLink64ContractPrepare(
-    _In_ PPH_CU_LINK64_REQUEST Request,
-    _Outptr_ PVOID *State
+GraphCuReleaseLink64V1(
+    _Inout_ PPH_CU_LINK64_RETRY Retry
     )
 {
-    PLINK64_CONTRACTION Contract;
-    PH_CU_LARGE_ALLOCATION Temporary = {};
+    PLINK64_CONTRACTION Contract = (PLINK64_CONTRACTION)Retry->State;
+    HRESULT Result;
+
+    if (Contract) {
+        Contract->Prepared = FALSE;
+        Result = Link64ReleaseBuffer(&Contract->Temporary);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        Result = Link64ReleaseBuffer(&Contract->Storage);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        free(Contract);
+        Retry->State = nullptr;
+    }
+    Retry->Draws = 0;
+    Retry->Verdict = S_FALSE;
+    return S_OK;
+}
+
+HOST
+static
+HRESULT
+Link64ValidateWorkspace(
+    _In_ PLINK64_CONTRACTION Contract,
+    _In_ PPH_CU_LINK64_REQUEST Request
+    )
+{
+    const PH_CU_LINK64_REQUEST *Base = &Contract->Base;
+    PVOID Context;
+    HRESULT Result;
+
+    if (Request->Stream != Base->Stream ||
+        Request->Partitions != Base->Partitions ||
+        Request->HashFunctionId != Base->HashFunctionId ||
+        Request->Layout != Base->Layout ||
+        Request->NumberOfKeys != Base->NumberOfKeys ||
+        Request->NumberOfVertices != Base->NumberOfVertices ||
+        Request->Bank1Vertices != Base->Bank1Vertices ||
+        Request->VertexMask != Base->VertexMask) {
+        return E_INVALIDARG;
+    }
+    if (Contract->Context) {
+        Result = PhCuLocalityGetCurrentContext(&Context);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        if (Context != Contract->Context) {
+            return E_INVALIDARG;
+        }
+    }
+    return S_OK;
+}
+
+HOST
+static
+HRESULT
+Link64PrepareBank(
+    _In_ PPH_CU_LINK64_REQUEST Request,
+    _Inout_ PVOID *State,
+    _In_ bool Reusable
+    )
+{
+    PLINK64_CONTRACTION Contract = (PLINK64_CONTRACTION)*State;
     HRESULT Result;
     HRESULT Release;
 
-    if (!State) {
-        return E_INVALIDARG;
+    if (Contract) {
+        Contract->Prepared = FALSE;
     }
-    *State = nullptr;
     Result = Link64ValidateRequest(Request, true);
     if (FAILED(Result)) {
         return Result;
@@ -676,13 +751,45 @@ PhCuLink64ContractPrepare(
         return E_INVALIDARG;
     }
 
-    Contract = (PLINK64_CONTRACTION)calloc(1, sizeof(*Contract));
-    if (!Contract) {
-        return E_OUTOFMEMORY;
+    if (Contract) {
+        if (!Contract->Context) {
+            return E_INVALIDARG;
+        }
+        Result = Link64ValidateWorkspace(Contract, Request);
+        if (FAILED(Result)) {
+            return Result;
+        }
+    } else {
+        Contract = (PLINK64_CONTRACTION)calloc(1, sizeof(*Contract));
+        if (!Contract) {
+            return E_OUTOFMEMORY;
+        }
+        if (Reusable) {
+            Result = PhCuLocalityGetCurrentContext(&Contract->Context);
+            if (FAILED(Result)) {
+                free(Contract);
+                return Result;
+            }
+        }
     }
+
     Contract->Base = *Request;
-    Result = Link64PreparePairs(Contract, &Temporary);
-    Release = Link64ReleaseBuffer(&Temporary);
+    Result = Link64PreparePairs(Contract, &Contract->Temporary);
+    Contract->Prepared = (Result == S_OK);
+    if (Reusable && (*State || SUCCEEDED(Result))) {
+        //
+        // Even a skewed bank can reuse both buffers on the next draw.
+        // Drain any partially submitted preparation before returning.
+        //
+
+        *State = Contract;
+        if (FAILED(Result)) {
+            CONTRACT_CUDA(cudaStreamSynchronize((cudaStream_t)Request->Stream));
+        }
+        return Result;
+    }
+
+    Release = Link64ReleaseBuffer(&Contract->Temporary);
     if (FAILED(Release)) {
         Result = Release;
     }
@@ -694,6 +801,35 @@ PhCuLink64ContractPrepare(
     Release = Link64ReleaseBuffer(&Contract->Storage);
     free(Contract);
     return FAILED(Release) ? Release : Result;
+}
+
+EXTERN_C
+HOST
+HRESULT
+PhCuLink64ContractPrepare(
+    _In_ PPH_CU_LINK64_REQUEST Request,
+    _Outptr_ PVOID *State
+    )
+{
+    if (!State) {
+        return E_INVALIDARG;
+    }
+    *State = nullptr;
+    return Link64PrepareBank(Request, State, false);
+}
+
+EXTERN_C
+HOST
+HRESULT
+PhCuLink64ContractReprepare(
+    _In_ PPH_CU_LINK64_REQUEST Request,
+    _Inout_ PVOID *State
+    )
+{
+    if (!State) {
+        return E_INVALIDARG;
+    }
+    return Link64PrepareBank(Request, State, true);
 }
 
 EXTERN_C
@@ -711,10 +847,14 @@ PhCuLink64ContractBuild(
     ULONG FixedBits;
     HRESULT Result;
 
-    if (!Contract || !Status) {
+    if (!Contract || !Contract->Prepared || !Status) {
         return E_INVALIDARG;
     }
     Result = Link64ValidateRequest(Request, true);
+    if (FAILED(Result)) {
+        return Result;
+    }
+    Result = Link64ValidateWorkspace(Contract, Request);
     if (FAILED(Result)) {
         return Result;
     }
@@ -722,14 +862,7 @@ PhCuLink64ContractBuild(
     FixedBits =
         Base->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId ?
         0xffu : 0xffffu;
-    if (Request->Keys != Base->Keys || Request->Stream != Base->Stream ||
-        Request->Partitions != Base->Partitions ||
-        Request->HashFunctionId != Base->HashFunctionId ||
-        Request->Layout != Base->Layout ||
-        Request->NumberOfKeys != Base->NumberOfKeys ||
-        Request->NumberOfVertices != Base->NumberOfVertices ||
-        Request->Bank1Vertices != Base->Bank1Vertices ||
-        Request->VertexMask != Base->VertexMask ||
+    if (Request->Keys != Base->Keys ||
         Request->Seeds[0] != Base->Seeds[0] ||
         ((Request->Seeds[2] ^ Base->Seeds[2]) & FixedBits) ||
         Request->Seeds[3] != Base->Seeds[3] ||

@@ -396,8 +396,9 @@ typedef struct _PH_CU_CALLER_FRAME {
 } PH_CU_CALLER_FRAME, *PPH_CU_CALLER_FRAME;
 
 //
-// Keep the first-bank seeds and the plugin's contracted pairs until
-// this worker changes shape, refreshes the bank or releases the graph.
+// The worker retains pair and sort storage for one solving loop.
+// Draws records attempts on the current first bank.
+// When it is zero, State can still own scratch for the next bank.
 //
 
 typedef struct _PH_CU_LINK64_RETRY {
@@ -420,6 +421,13 @@ HRESULT
     _Inout_ PPH_CU_LINK64_RETRY Retry
     );
 typedef PH_CU_PREPARE_LINK64 *PPH_CU_PREPARE_LINK64;
+
+typedef
+HRESULT
+(PH_CU_RELEASE_LINK64)(
+    _Inout_ PPH_CU_LINK64_RETRY Retry
+    );
+typedef PH_CU_RELEASE_LINK64 *PPH_CU_RELEASE_LINK64;
 
 FORCEINLINE
 VOID
@@ -813,6 +821,7 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     BYTE Padding[7];
     PPH_CU_PREPARE_LINK64 PrepareLink64;
     PPH_CU_LOCALITY_GET_INTERFACE GetLocality;
+    PPH_CU_RELEASE_LINK64 ReleaseLink64;
 
 } PH_CU_RUNTIME_CONTEXT, *PPH_CU_RUNTIME_CONTEXT;
 
