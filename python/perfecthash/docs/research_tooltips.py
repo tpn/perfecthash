@@ -698,10 +698,10 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
             " cache-line-aligned headers (<code>rank9</code> at +25% space,"
             " <code>POPPY</code> at +3.2% space) evaluates <code>rank1(x)</code> in"
             " constant time via hardware <code>POPCNT</code>. Over an"
-            " <code>O(N)</code> non-minimal MPHF occupancy array (<code>BDZ</code>,"
-            " <code>BBHash</code>) this costs <code>O(N)</code> bits; over a raw"
-            " <code>2^p</code> key-span bitmap it costs <code>O(2^p)</code> bits"
-            " regardless of <code>N</code>.</p>"
+            " <code>O(N)</code> non-minimal perfect-hash occupancy bitmap"
+            " (<code>BDZ</code>, <code>BBHash</code>) this costs <code>O(N)</code>"
+            " bits; over a raw <code>2^p</code> key-span bitmap it costs"
+            " <code>O(2^p)</code> bits regardless of <code>N</code>.</p>"
         ),
     },
     "elias-fano": {

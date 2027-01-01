@@ -1262,7 +1262,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             {
                 "paper_id": "rank9_08",
                 "page": 9,
-                "label": "Vigna 2008 (p. 9 · 64-Bit Elias-Fano Sequences)",
+                "label": "Vigna 2008 (p. 9 · §6 64-Bit Elias-Fano Sequences)",
             },
             {
                 "paper_id": "poppy13",
@@ -1271,8 +1271,13 @@ CHRONOLOGY: list[dict[str, Any]] = [
             },
             {
                 "paper_id": "poppy13",
-                "page": 9,
-                "label": "Zhou et al. 2013 (p. 9 · §3.3 Cache-Line POPPY 3.2%)",
+                "page": 8,
+                "label": "Zhou et al. 2013 (p. 8 · §3.1 L0 + Interleaved L1/L2 Rank)",
+            },
+            {
+                "paper_id": "poppy13",
+                "page": 10,
+                "label": "Zhou et al. 2013 (p. 10 · §3.2 cs-poppy +0.39% Select)",
             },
         ],
         "repos": [
@@ -1289,36 +1294,42 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "url": "https://github.com/efficient/rankselect",
             },
         ],
-        "builds_upon": ["bloom70", "cmph_bmz05"],
+        "builds_upon": [],
         "summary_html": (
             f"<p>{tip('rank-select', 'Rank and select bitvectors')} turn a sparse"
-            " 1-bit presence bitmap into a dense <code>[0, N)</code> array index in"
-            " <code>O(1)</code> time without allocating 32-bit offsets for empty"
-            f" slots. In {pdf('rank9_08', 3, 'WEA 2008')}, Vigna replaced 32-bit"
-            f" lookup tables with 64-bit {tip('broadword-swar', 'broadword')}"
-            " sideways addition and paired every eight 64-bit bitmap words with two"
+            " 1-bit presence bitmap into a dense <code>[0, N)</code> array index for"
+            " every set bit in <code>O(1)</code> time without allocating 32-bit"
+            f" offsets for empty slots. In {pdf('rank9_08', 3, 'WEA 2008')}, Vigna"
+            " replaced 32-bit lookup tables with 64-bit"
+            f" {tip('broadword-swar', 'broadword')} sideways addition and paired"
+            " every eight 64-bit bitmap words with two"
             " interleaved count words (a 64-bit base count followed by seven packed"
             " 9-bit sub-block offsets, <code>+25%</code> space ="
             " <code>1.25 bits/slot</code>), alongside <code>select9</code> and"
-            f" 64-bit {tip('elias-fano', 'Elias-Fano')} monotone sequences. In"
-            f" {pdf('poppy13', 9, 'SEA 2013')}, Zhou, Andersen and Kaminsky aligned"
-            " basic blocks to 64-byte cache lines and combined a cache-resident"
-            " 64-bit L1 index with interleaved 32-bit L2 and 10-bit delta counts"
-            " plus hardware <code>POPCNT</code>, shrinking rank overhead to"
-            " <code>3.2%</code> (<code>1.032 bits/slot</code>) and"
-            " <code>cs-poppy</code> select overhead to <code>0.39%</code>.</p>"
+            f" 64-bit {tip('elias-fano', 'Elias-Fano')} monotone arrays reused by"
+            " <code>BBPV</code> monotone MPHFs and <code>RecSplit</code>. In"
+            f" {pdf('poppy13', 8, 'SEA 2013')}, Zhou, Andersen and Kaminsky aligned"
+            " 512-bit basic blocks to 64-byte cache lines and combined a"
+            " cache-resident 64-bit <code>L0</code> count (per <code>2^32</code>"
+            " bits) with an interleaved 32-bit <code>L1</code> relative cumulative"
+            " count (per 2,048 bits) and three 10-bit noncumulative <code>L2</code>"
+            " block counts plus hardware <code>POPCNT</code>, cutting rank overhead"
+            " to <code>3.2%</code> (<code>1.032 bits/slot</code>) with only"
+            f" {pdf('poppy13', 10, '0.39% additional select space')} in"
+            " <code>cs-poppy</code>.</p>"
             "<p><strong>Where rank bitmaps shine and where they hit a wall:</strong>"
             " Key density sets the crossover. Over an <code>O(N)</code> non-minimal"
-            " MPHF occupancy bitarray (<code>BDZ</code>, <code>BBHash</code>),"
-            " interleaved <code>rank1</code> compresses <code>M &gt; N</code> slots"
-            " down to <code>[0, N)</code> in <code>O(N)</code> bits. Over a raw"
-            " integer key domain with <code>p</code> varying bit positions, a"
-            " presence-and-rank bitmap uses ~1.03 to 1.33 bits per <code>2^p</code>"
-            " universe slot (<code>24x</code> smaller than a 32-bit direct lookup"
-            " array when <code>2^p</code> is small or dense). Sparse keys break that"
-            " scaling: indexing all 32-bit integers takes ~530 to 683 MiB even for"
-            " <code>N = 10,000</code> keys, whereas <code>CompactPilot</code> stays"
-            " at <code>~3.3 KiB</code>.</p>"
+            " perfect-hash occupancy bitmap (as in <code>BDZ</code> or"
+            " <code>BBHash</code>), ranking occupied slots down to"
+            " <code>[0, N)</code> costs <code>O(N)</code> bits. Over a large raw"
+            " integer key domain with <code>p</code> varying bit positions,"
+            " <code>POPPY</code> and <code>rank9</code> use <code>1.032 to"
+            " 1.25 bits</code> per <code>2^p</code> universe slot (<code>~25x to"
+            " 31x</code> smaller than a 32-bit direct lookup array when"
+            " <code>2^p</code> is small or dense). Sparse keys break that universe"
+            " scaling: covering all <code>2^32</code> 32-bit integers takes ~528 to"
+            " 640 MiB even for <code>N = 10,000</code> keys, whereas single-shard"
+            " <code>CompactPilot</code> uses <code>3.11 KiB</code>.</p>"
         ),
         "code_sample": {
             "title": (
@@ -2069,7 +2080,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "url": "https://github.com/vigna/sux-rs",
             },
         ],
-        "builds_upon": ["mwhc96", "bloomier04", "rank9_poppy", "peeling14"],
+        "builds_upon": ["mwhc96", "bloomier04", "peeling14"],
         "perfecthash_links": [
             {
                 "label": "Why We Chose Peeling + Pilots Over Gaussian Solvers",
@@ -2146,7 +2157,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "repos": [
             {"label": "rizkg/BBHash", "url": "https://github.com/rizkg/BBHash"},
         ],
-        "builds_upon": ["carter79", "rank9_poppy"],
+        "builds_upon": ["carter79"],
         "summary_html": (
             "<p>A refreshingly simple parallel C++ MPHF widely adopted in"
             " bioinformatics <code>k</code>-mer tools: hash <code>N</code> keys into a"

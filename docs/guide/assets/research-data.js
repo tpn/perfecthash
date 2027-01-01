@@ -1250,7 +1250,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
     "rank-select": {
       "eyebrow": "Succinct Bitvector Primitive · Bitset -> Dense [0, N) Index",
       "title": "Interleaved Rank & Select Bitvectors (rank9 / POPPY)",
-      "html": "<p>On an uncompressed bit array <code>B[0..U)</code> containing <code>N</code> ones, <code>rank1(x)</code> counts how many ones appear strictly before position <code>x</code> (mapping every set bit to a unique dense index in <code>[0, N)</code>), while <code>select1(r)</code> locates the <code>r</code>-th set bit.</p><p>Interleaving cumulative prefix popcounts in two-word or cache-line-aligned headers (<code>rank9</code> at +25% space, <code>POPPY</code> at +3.2% space) evaluates <code>rank1(x)</code> in constant time via hardware <code>POPCNT</code>. Over an <code>O(N)</code> non-minimal MPHF occupancy array (<code>BDZ</code>, <code>BBHash</code>) this costs <code>O(N)</code> bits; over a raw <code>2^p</code> key-span bitmap it costs <code>O(2^p)</code> bits regardless of <code>N</code>.</p>"
+      "html": "<p>On an uncompressed bit array <code>B[0..U)</code> containing <code>N</code> ones, <code>rank1(x)</code> counts how many ones appear strictly before position <code>x</code> (mapping every set bit to a unique dense index in <code>[0, N)</code>), while <code>select1(r)</code> locates the <code>r</code>-th set bit.</p><p>Interleaving cumulative prefix popcounts in two-word or cache-line-aligned headers (<code>rank9</code> at +25% space, <code>POPPY</code> at +3.2% space) evaluates <code>rank1(x)</code> in constant time via hardware <code>POPCNT</code>. Over an <code>O(N)</code> non-minimal perfect-hash occupancy bitmap (<code>BDZ</code>, <code>BBHash</code>) this costs <code>O(N)</code> bits; over a raw <code>2^p</code> key-span bitmap it costs <code>O(2^p)</code> bits regardless of <code>N</code>.</p>"
     },
     "elias-fano": {
       "eyebrow": "Succinct Data Structure · Monotone Integer Array",
@@ -86198,7 +86198,6 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "summary_html": "<p>A Bloom filter represents a set with a bit array. Inserting a key sets <code>k</code> bits. Any clear bit at query time rules out membership. If all are set, another key may still account for each bit. With an optimal number of hashes the filter needs about <code>1.44 log2(1 / &epsilon;)</code> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">bits/key</span> for false-positive rate <code>&epsilon;</code>.</p><p>For static sets, Xor8 and Binary Fuse8 query three fingerprint locations. Ribbon uses a banded system. All three support <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"amq-filter\" aria-expanded=\"false\">approximate membership</span>.</p>",
       "built_upon_by": [
         "bloomier04",
-        "rank9_poppy",
         "iblt11",
         "cuckoofilter14",
         "xor_binaryfuse_ribbon"
@@ -87423,7 +87422,6 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "perfecthash_html": "<strong>PerfectHash:</strong> <code>Chm01</code> (C2) hits <code>0.99 / 0.99 / 0.87 ns</code> (<strong>11.1x-16.5x faster</strong> than CMPH CHM); <code>CompactPilot</code> (C1, 2.55 bpk) hits <code>1.56 / 2.19 / 2.57 ns</code> (<strong>25x-44x faster</strong> than CMPH CHD)."
       },
       "built_upon_by": [
-        "rank9_poppy",
         "chd09",
         "nbperf09",
         "peeling14"
@@ -87564,7 +87562,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         {
           "paper_id": "rank9_08",
           "page": 9,
-          "label": "Vigna 2008 (p. 9 · 64-Bit Elias-Fano Sequences)"
+          "label": "Vigna 2008 (p. 9 · §6 64-Bit Elias-Fano Sequences)"
         },
         {
           "paper_id": "poppy13",
@@ -87573,8 +87571,13 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         },
         {
           "paper_id": "poppy13",
-          "page": 9,
-          "label": "Zhou et al. 2013 (p. 9 · §3.3 Cache-Line POPPY 3.2%)"
+          "page": 8,
+          "label": "Zhou et al. 2013 (p. 8 · §3.1 L0 + Interleaved L1/L2 Rank)"
+        },
+        {
+          "paper_id": "poppy13",
+          "page": 10,
+          "label": "Zhou et al. 2013 (p. 10 · §3.2 cs-poppy +0.39% Select)"
         }
       ],
       "repos": [
@@ -87591,11 +87594,8 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "url": "https://github.com/efficient/rankselect"
         }
       ],
-      "builds_upon": [
-        "bloom70",
-        "cmph_bmz05"
-      ],
-      "summary_html": "<p><span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"rank-select\" aria-expanded=\"false\">Rank and select bitvectors</span> turn a sparse 1-bit presence bitmap into a dense <code>[0, N)</code> array index in <code>O(1)</code> time without allocating 32-bit offsets for empty slots. In <a href=\"papers/rank9_08.pdf#page=3\" data-source=\"1\" data-source-id=\"rank9_08\" data-page=\"3\" data-source-label=\"rank9_08 (p. 3) · WEA 2008\">WEA 2008</a>, Vigna replaced 32-bit lookup tables with 64-bit <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"broadword-swar\" aria-expanded=\"false\">broadword</span> sideways addition and paired every eight 64-bit bitmap words with two interleaved count words (a 64-bit base count followed by seven packed 9-bit sub-block offsets, <code>+25%</code> space = <code>1.25 bits/slot</code>), alongside <code>select9</code> and 64-bit <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"elias-fano\" aria-expanded=\"false\">Elias-Fano</span> monotone sequences. In <a href=\"papers/poppy13.pdf#page=9\" data-source=\"1\" data-source-id=\"poppy13\" data-page=\"9\" data-source-label=\"poppy13 (p. 9) · SEA 2013\">SEA 2013</a>, Zhou, Andersen and Kaminsky aligned basic blocks to 64-byte cache lines and combined a cache-resident 64-bit L1 index with interleaved 32-bit L2 and 10-bit delta counts plus hardware <code>POPCNT</code>, shrinking rank overhead to <code>3.2%</code> (<code>1.032 bits/slot</code>) and <code>cs-poppy</code> select overhead to <code>0.39%</code>.</p><p><strong>Where rank bitmaps shine and where they hit a wall:</strong> Key density sets the crossover. Over an <code>O(N)</code> non-minimal MPHF occupancy bitarray (<code>BDZ</code>, <code>BBHash</code>), interleaved <code>rank1</code> compresses <code>M &gt; N</code> slots down to <code>[0, N)</code> in <code>O(N)</code> bits. Over a raw integer key domain with <code>p</code> varying bit positions, a presence-and-rank bitmap uses ~1.03 to 1.33 bits per <code>2^p</code> universe slot (<code>24x</code> smaller than a 32-bit direct lookup array when <code>2^p</code> is small or dense). Sparse keys break that scaling: indexing all 32-bit integers takes ~530 to 683 MiB even for <code>N = 10,000</code> keys, whereas <code>CompactPilot</code> stays at <code>~3.3 KiB</code>.</p>",
+      "builds_upon": [],
+      "summary_html": "<p><span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"rank-select\" aria-expanded=\"false\">Rank and select bitvectors</span> turn a sparse 1-bit presence bitmap into a dense <code>[0, N)</code> array index for every set bit in <code>O(1)</code> time without allocating 32-bit offsets for empty slots. In <a href=\"papers/rank9_08.pdf#page=3\" data-source=\"1\" data-source-id=\"rank9_08\" data-page=\"3\" data-source-label=\"rank9_08 (p. 3) · WEA 2008\">WEA 2008</a>, Vigna replaced 32-bit lookup tables with 64-bit <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"broadword-swar\" aria-expanded=\"false\">broadword</span> sideways addition and paired every eight 64-bit bitmap words with two interleaved count words (a 64-bit base count followed by seven packed 9-bit sub-block offsets, <code>+25%</code> space = <code>1.25 bits/slot</code>), alongside <code>select9</code> and 64-bit <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"elias-fano\" aria-expanded=\"false\">Elias-Fano</span> monotone arrays reused by <code>BBPV</code> monotone MPHFs and <code>RecSplit</code>. In <a href=\"papers/poppy13.pdf#page=8\" data-source=\"1\" data-source-id=\"poppy13\" data-page=\"8\" data-source-label=\"poppy13 (p. 8) · SEA 2013\">SEA 2013</a>, Zhou, Andersen and Kaminsky aligned 512-bit basic blocks to 64-byte cache lines and combined a cache-resident 64-bit <code>L0</code> count (per <code>2^32</code> bits) with an interleaved 32-bit <code>L1</code> relative cumulative count (per 2,048 bits) and three 10-bit noncumulative <code>L2</code> block counts plus hardware <code>POPCNT</code>, cutting rank overhead to <code>3.2%</code> (<code>1.032 bits/slot</code>) with only <a href=\"papers/poppy13.pdf#page=10\" data-source=\"1\" data-source-id=\"poppy13\" data-page=\"10\" data-source-label=\"poppy13 (p. 10) · 0.39% additional select space\">0.39% additional select space</a> in <code>cs-poppy</code>.</p><p><strong>Where rank bitmaps shine and where they hit a wall:</strong> Key density sets the crossover. Over an <code>O(N)</code> non-minimal perfect-hash occupancy bitmap (as in <code>BDZ</code> or <code>BBHash</code>), ranking occupied slots down to <code>[0, N)</code> costs <code>O(N)</code> bits. Over a large raw integer key domain with <code>p</code> varying bit positions, <code>POPPY</code> and <code>rank9</code> use <code>1.032 to 1.25 bits</code> per <code>2^p</code> universe slot (<code>~25x to 31x</code> smaller than a 32-bit direct lookup array when <code>2^p</code> is small or dense). Sparse keys break that universe scaling: covering all <code>2^32</code> 32-bit integers takes ~528 to 640 MiB even for <code>N = 10,000</code> keys, whereas single-shard <code>CompactPilot</code> uses <code>3.11 KiB</code>.</p>",
       "code_sample": {
         "title": "Vigna rank9 Branchless Two-Level Rank Evaluation (WEA 2008, p. 4)",
         "lang_badge": "C11 · 512-bit basic block + 2 interleaved count words (+25% space)",
@@ -87603,8 +87603,6 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       },
       "built_upon_by": [
         "mmph14",
-        "gov16",
-        "bbhash17",
         "recsplit20"
       ],
       "citation_info": {
@@ -88609,7 +88607,6 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "builds_upon": [
         "mwhc96",
         "bloomier04",
-        "rank9_poppy",
         "peeling14"
       ],
       "perfecthash_links": [
@@ -88675,8 +88672,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         }
       ],
       "builds_upon": [
-        "carter79",
-        "rank9_poppy"
+        "carter79"
       ],
       "summary_html": "<p>A refreshingly simple parallel C++ MPHF widely adopted in bioinformatics <code>k</code>-mer tools: hash <code>N</code> keys into a bitarray of size <code>&gamma; N</code> (for example <code>&gamma; = 2</code>), keep every bit hit by <em>exactly one</em> key, and recursively pass colliding keys to level 2, level 3, and so on (~3.7 <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">bits/key</span>, building via atomic bit flips without graph peeling).</p><p><strong>The catch:</strong> Colliding keys must walk multiple dependent bitvector levels plus popcount rank tables at query time (~65 to 85 ns/key at 100M keys, ~6x to 20x slower than single-level <code>CompactPilot</code> or <code>PtrHash</code>).</p>",
       "built_upon_by": [],
