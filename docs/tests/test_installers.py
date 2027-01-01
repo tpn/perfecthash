@@ -217,6 +217,24 @@ def test_uninstall_preserves_nested_sdk(installer: Installer) -> None:
     assert installer.launcher.is_file()
 
 
+def test_uninstall_preserves_commands_through_alias(
+    installer: Installer, tmp_path: Path
+) -> None:
+    installer.run()
+    commands = installer.target / "bin"
+    personal = commands / "personal.cmd"
+    personal.write_text("keep")
+    alias = tmp_path / "linked commands"
+    alias.symlink_to(commands, target_is_directory=True)
+    installer.run(
+        installer.uninstall,
+        PERFECTHASH_BIN_DIR=str(alias),
+        error="Choose a separate directory",
+    )
+    assert personal.read_text() == "keep"
+    assert installer.launcher.is_file()
+
+
 def test_command_dir_is_file(installer: Installer, tmp_path: Path) -> None:
     commands = installer.launcher.parent
     commands.write_text("keep")

@@ -101,6 +101,10 @@
     function Assert-OutsideSdk($Path) {
         $dir = [IO.DirectoryInfo]::new($Path)
         while ($null -ne $dir) {
+            # A junction can hide an SDK above the physical command directory.
+            if ($dir.Exists -and $dir.LinkType -in 'Junction', 'SymbolicLink') {
+                throw "Choose a separate directory without links. Check $($dir.FullName) and move personal files out of the SDK before uninstalling."
+            }
             if ([IO.File]::Exists($dir.FullName)) {
                 throw "Not a directory: $($dir.FullName)."
             }
