@@ -1096,11 +1096,12 @@ PhPilotTestShardSlices(
     const uint32_t NumParts = 1u << PartBits;
     const uint32_t KeysPerPart = 98305u;
     const uint32_t KeyCount = NumParts * KeysPerPart;
-    const uint32_t Threads[] = { 1u, 2u, 3u, 7u, 16u, 32u };
+    const uint32_t Threads[] = { 2u, 3u, 7u, 16u, 32u };
     PPH_PILOT_MPHF_TABLE Reference = NULL;
     PPH_PILOT_MPHF_TABLE Table = NULL;
     uint64_t *Keys;
     uint32_t Index;
+    HRESULT Hr;
     int Failed = 1;
 
     Keys = (uint64_t *)malloc(KeyCount * sizeof(*Keys));
@@ -1137,9 +1138,24 @@ PhPilotTestShardSlices(
         Keys[Index] = PhPilotTestUnmix64(Hx) ^ FirstSeed;
     }
 
+#ifdef PH_PILOT_TEST_WRAP_POSIX
+    SuccessfulStarts = 0u;
+#endif
+    Hr = PhPilotMphfCreate64(Keys, KeyCount, 1u, 1ULL, &Reference);
+    if (Hr != S_OK || !Reference || Reference->NumParts != NumParts ||
+        Reference->Attempts != 1ULL || Reference->GlobalSeed != FirstSeed) {
+        fprintf(stderr, "Shard reference failed (0x%08x)\n", (unsigned)Hr);
+        goto Cleanup;
+    }
+#ifdef PH_PILOT_TEST_WRAP_POSIX
+    if (SuccessfulStarts != 0u) {
+        fprintf(stderr, "Unexpected workers for the shard reference\n");
+        goto Cleanup;
+    }
+#endif
+
     for (Index = 0u; Index < ARRAYSIZE(Threads); Index++) {
         const uint32_t Count = Threads[Index];
-        HRESULT Hr;
 
 #ifdef PH_PILOT_TEST_WRAP_POSIX
         SuccessfulStarts = 0u;
@@ -1147,7 +1163,7 @@ PhPilotTestShardSlices(
         Hr = PhPilotMphfCreate64(Keys, KeyCount, Count, 1ULL, &Table);
         if (Hr != S_OK || !Table || Table->NumParts != NumParts ||
             Table->Attempts != 1ULL || Table->GlobalSeed != FirstSeed ||
-            (Reference && !PhPilotTestSameTable(Table, Reference))) {
+            !PhPilotTestSameTable(Table, Reference)) {
             fprintf(stderr, "Shard parity failed at %u workers (0x%08x)\n",
                     Count, (unsigned)Hr);
             goto Cleanup;
@@ -1159,11 +1175,7 @@ PhPilotTestShardSlices(
             goto Cleanup;
         }
 #endif
-        if (!Reference) {
-            Reference = Table;
-        } else {
-            PhPilotMphfDestroy(Table);
-        }
+        PhPilotMphfDestroy(Table);
         Table = NULL;
     }
     Failed = 0;
