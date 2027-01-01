@@ -7488,111 +7488,95 @@ TEST(PerfectHashOnlineJitTests, RawDogSequentialCompileRotationParity) {
     }
   }
 
-  // Occupied-address collision + reprobe test: accept either a downward stride
-  // pair or a ring-wrap pair from the 32nd sample, pre-map a live rw sentinel
-  // page at cur_batch - expected_stride, and verify compilation relocates
-  // without touching the sentinel. If cur_batch happened to sit on the final
-  // slot of the 64-slot or 2048-slot ring so compilation wrapped cleanly to
-  // (slot 1, slot 2), re-aim the sentinel at slot 3 and compile once more so
-  // an actual hint collision and new-anchor reprobe are always exercised.
-  const uintptr_t cur_scalar = scalar_addrs.back();
-  const uintptr_t cur_batch = batch_addrs.back();
-  const bool cur_down =
-      cur_scalar > cur_batch && (cur_scalar - cur_batch) == expected_stride;
-  const bool cur_wrap =
-      cur_batch > cur_scalar &&
-      ((cur_batch - cur_scalar) == 63u * expected_stride ||
-       (cur_batch - cur_scalar) == 2047u * expected_stride);
-  if ((cur_down || cur_wrap) && cur_batch > expected_stride) {
-    uintptr_t predicted_next = cur_batch - expected_stride;
-    void *sentinel = mmap(reinterpret_cast<void *>(predicted_next), page_size,
-                          PROT_READ | PROT_WRITE,
-                          MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    ASSERT_NE(sentinel, MAP_FAILED);
-    bool sentinel_occupied_predicted =
-        (sentinel == reinterpret_cast<void *>(predicted_next));
-    std::memset(sentinel, 0xA5, page_size);
+  // Keep the occupied slot mapped through wrap verification. Resetting the
+  // old ring's slot counter alone cannot complete a cycle past that page.
+  auto unmap = [page_size](void *p) { EXPECT_EQ(munmap(p, page_size), 0); };
+  std::unique_ptr<void, decltype(unmap)> guard(nullptr, unmap);
 
-    RAWDOG_TEST_KERNEL_INFO collided_info = {};
-    compile_and_inspect(&collided_info);
-
-    auto post_collide_scalar =
-        reinterpret_cast<uintptr_t>(collided_info.Index32Function);
-    auto post_collide_batch =
-        reinterpret_cast<uintptr_t>(collided_info.Index32BatchFunction);
-    const bool wrapped_past_bottom_slot =
-        post_collide_scalar > cur_batch &&
-        ((post_collide_scalar - cur_batch) == 63u * expected_stride ||
-         (post_collide_scalar - cur_batch) == 2047u * expected_stride) &&
-        post_collide_scalar > post_collide_batch &&
-        (post_collide_scalar - post_collide_batch) == expected_stride;
-    if (wrapped_past_bottom_slot && post_collide_batch > expected_stride) {
-      EXPECT_NE(collided_info.Index32Function, sentinel);
-      EXPECT_NE(collided_info.Index32BatchFunction, sentinel);
-      const auto *first_bytes = static_cast<const uint8_t *>(sentinel);
-      for (size_t b = 0; b < page_size; b += 64) {
-        EXPECT_EQ(first_bytes[b], 0xA5u);
+  // A non-fixed hint can miss during setup or recovery. Require one complete
+  // collision and reprobe, keeping safety and lookup checks on every attempt.
+  if (allows_ring) {
+    auto descends = [&](uintptr_t from, uintptr_t to) {
+      return from > to && from - to == expected_stride;
+    };
+    auto ring_step = [&](uintptr_t from, uintptr_t to) {
+      return descends(from, to) ||
+             (to > from && (to - from == 63u * expected_stride ||
+                            to - from == 2047u * expected_stride));
+    };
+    auto compile_pair = [&](uintptr_t &scalar, uintptr_t &batch,
+                            const uint8_t *sentinel) {
+      RAWDOG_TEST_KERNEL_INFO info = {};
+      ASSERT_NO_FATAL_FAILURE(compile_and_inspect(&info));
+      scalar = reinterpret_cast<uintptr_t>(info.Index32Function);
+      batch = reinterpret_cast<uintptr_t>(info.Index32BatchFunction);
+      ASSERT_EQ(scalar & (page_size - 1u), 0u);
+      ASSERT_EQ(batch & (page_size - 1u), 0u);
+      ASSERT_NE(scalar, batch);
+      ASSERT_NE(info.Index32Function, sentinel);
+      ASSERT_NE(info.Index32BatchFunction, sentinel);
+      for (size_t i = 0; i < keys.size(); ++i) {
+        uint32_t slot = UINT32_MAX;
+        ASSERT_GE(PhOnlineJitIndex32(rot_table.get(), keys[i], &slot), 0);
+        ASSERT_EQ(slot, rot_expected[i]);
       }
-      ASSERT_EQ(munmap(sentinel, page_size), 0);
+      std::vector<uint32_t> batch_out(keys.size(), UINT32_MAX);
+      ASSERT_GE(PhOnlineJitIndex32Batch(rot_table.get(), keys.data(),
+                                        keys.size(), batch_out.data()),
+                0);
+      ASSERT_EQ(batch_out, rot_expected);
+      if (sentinel) {
+        ASSERT_TRUE(std::all_of(sentinel, sentinel + page_size,
+                                [](uint8_t b) { return b == 0xA5u; }));
+      }
+    };
 
-      predicted_next = post_collide_batch - expected_stride;
-      sentinel = mmap(reinterpret_cast<void *>(predicted_next), page_size,
-                      PROT_READ | PROT_WRITE,
-                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-      ASSERT_NE(sentinel, MAP_FAILED);
-      sentinel_occupied_predicted =
-          (sentinel == reinterpret_cast<void *>(predicted_next));
+    bool verified_reprobe = false;
+    uintptr_t scalar = scalar_addrs.back();
+    uintptr_t batch = batch_addrs.back();
+    for (unsigned attempt = 0; attempt < 3; ++attempt) {
+      guard.reset();
+      if (attempt != 0) {
+        ASSERT_NO_FATAL_FAILURE(compile_pair(scalar, batch, nullptr));
+      }
+      if (!ring_step(scalar, batch) || batch <= expected_stride) {
+        continue;
+      }
+
+      const uintptr_t predicted = batch - expected_stride;
+      void *page = mmap(reinterpret_cast<void *>(predicted), page_size,
+                        PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+      ASSERT_NE(page, MAP_FAILED);
+      guard.reset(page);
+      if (reinterpret_cast<uintptr_t>(page) != predicted) {
+        // The occupied slot is still next. Consume it before sampling a
+        // fresh pair so the same obstruction cannot cost two attempts.
+        guard.reset();
+        ASSERT_NO_FATAL_FAILURE(compile_pair(scalar, batch, nullptr));
+        continue;
+      }
+      auto *sentinel = static_cast<uint8_t *>(page);
       std::memset(sentinel, 0xA5, page_size);
 
-      collided_info = {};
-      compile_and_inspect(&collided_info);
-      post_collide_scalar =
-          reinterpret_cast<uintptr_t>(collided_info.Index32Function);
-      post_collide_batch =
-          reinterpret_cast<uintptr_t>(collided_info.Index32BatchFunction);
+      uintptr_t moved = 0, first = 0;
+      ASSERT_NO_FATAL_FAILURE(compile_pair(moved, first, sentinel));
+      // A wrap can bypass the sentinel. A failed probe can also leave the
+      // batch on the old ring. Neither demonstrates a new anchor.
+      if (ring_step(batch, moved) || ring_step(moved, first) ||
+          ring_step(predicted, first)) {
+        continue;
+      }
+
+      uintptr_t second = 0, third = 0;
+      ASSERT_NO_FATAL_FAILURE(compile_pair(second, third, sentinel));
+      if (descends(first, second) && descends(second, third)) {
+        verified_reprobe = true;
+        break;
+      }
     }
-
-    if (allows_ring && honored_steps >= 16u) {
-      EXPECT_TRUE(sentinel_occupied_predicted);
-    }
-    EXPECT_NE(collided_info.Index32Function, sentinel);
-    EXPECT_NE(collided_info.Index32BatchFunction, sentinel);
-
-    const auto *sentinel_bytes = static_cast<const uint8_t *>(sentinel);
-    for (size_t b = 0; b < page_size; b += 64) {
-      EXPECT_EQ(sentinel_bytes[b], 0xA5u);
-    }
-
-    std::vector<uint32_t> batch_out(keys.size(), UINT32_MAX);
-    ASSERT_GE(PhOnlineJitIndex32Batch(rot_table.get(), keys.data(),
-                                      keys.size(), batch_out.data()),
-              0);
-    EXPECT_EQ(batch_out, rot_expected);
-
-    const bool scalar_relocated_off_stride =
-        !(post_collide_scalar > post_collide_batch &&
-          (post_collide_scalar - post_collide_batch) == expected_stride);
-    if (sentinel_occupied_predicted && allows_ring) {
-      EXPECT_TRUE(scalar_relocated_off_stride);
-      // Exclude every possible successor slot on an unchanged 64-slot or
-      // 2048-slot ring (both downward slot+1 and wrap-to-slot-1).
-      EXPECT_NE(post_collide_batch, predicted_next - expected_stride);
-      EXPECT_NE(post_collide_batch, predicted_next + 63u * expected_stride);
-      EXPECT_NE(post_collide_batch, predicted_next + 2047u * expected_stride);
-
-      RAWDOG_TEST_KERNEL_INFO reprobed_info = {};
-      compile_and_inspect(&reprobed_info);
-      const auto reprobed_scalar =
-          reinterpret_cast<uintptr_t>(reprobed_info.Index32Function);
-      const auto reprobed_batch =
-          reinterpret_cast<uintptr_t>(reprobed_info.Index32BatchFunction);
-      EXPECT_GT(post_collide_batch, reprobed_scalar);
-      EXPECT_EQ(post_collide_batch - reprobed_scalar, expected_stride);
-      EXPECT_GT(reprobed_scalar, reprobed_batch);
-      EXPECT_EQ(reprobed_scalar - reprobed_batch, expected_stride);
-    }
-
-    ASSERT_EQ(munmap(sentinel, page_size), 0);
+    ASSERT_TRUE(verified_reprobe)
+        << "No occupied hint followed by a new ring in three attempts";
   }
 
   // Exercise full ring wraparound for whichever ring size the emitter probed
@@ -7678,6 +7662,9 @@ TEST(PerfectHashOnlineJitTests, RawDogSequentialCompileRotationParity) {
   }
   if (allows_ring) {
     EXPECT_TRUE(verified_wrap_reuse);
+    const auto *sentinel = static_cast<const uint8_t *>(guard.get());
+    ASSERT_TRUE(std::all_of(sentinel, sentinel + page_size,
+                            [](uint8_t b) { return b == 0xA5u; }));
   }
   {
     std::vector<uint32_t> batch_out(keys.size(), UINT32_MAX);
