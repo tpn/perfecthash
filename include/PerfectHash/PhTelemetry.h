@@ -148,7 +148,7 @@ typedef union _PH_SCOPE_FLAGS {
         uint32_t DurationRdtsc:1;
 
         //
-        // Bits 7 through 31 are unused and must be zero.
+        // Bits 7 through 31 are unused and must be zero in new traces.
         //
 
         uint32_t Unused:25;

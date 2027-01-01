@@ -34,6 +34,7 @@ Abstract:
     } while (0)
 
 #define PH_TEST_PATH "sample.phscope"
+#define PH_TEST_COPY_PATH PH_TEST_PATH ".copy"
 
 #define PH_TEST_LANES 513
 
@@ -421,17 +422,21 @@ TestScopeFlags(
     //
 
     Header.Flags.AsULong |= UINT32_C(0x80000000);
-    CHECK(!PhTelemetryWriteScopeFile("copy.phscope", &Header, View.Modules,
-                                     View.Functions, NULL, NULL,
+    CHECK(!PhTelemetryWriteScopeFile(PH_TEST_COPY_PATH,
+                                     &Header,
+                                     View.Modules,
+                                     View.Functions,
+                                     NULL,
+                                     NULL,
                                      View.Strings));
     PhTelemetryCloseScopeFile(&View);
-    CHECK(!PhTelemetryReadScopeFile("copy.phscope", &View));
+    CHECK(!PhTelemetryReadScopeFile(PH_TEST_COPY_PATH, &View));
     CHECK(View.Header->Flags.AsULong == Header.Flags.AsULong);
     CHECK(PhTelemetrySessionCreate(Index, 2, 10, &View.Header->Flags,
                                    &Session) == PH_TELEMETRY_INVALID_ARGUMENT);
     CHECK(!Session);
     PhTelemetryCloseScopeFile(&View);
-    CHECK(!remove("copy.phscope"));
+    CHECK(!remove(PH_TEST_COPY_PATH));
     CHECK(!remove(PH_TEST_PATH));
     return 0;
 }

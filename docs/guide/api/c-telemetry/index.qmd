@@ -28,7 +28,7 @@ Like [`PhDict.h`](../c-dict-and-string/index.qmd#sec-phdict-status), `PhTelemetr
 | Constant | Value | Meaning | Python `perfecthash._telemetry` exception |
 |:---|---:|:---|:---|
 | `PH_TELEMETRY_SUCCESS` | `0` | Operation succeeded. | Normal return |
-| `PH_TELEMETRY_INVALID_ARGUMENT` | `-1` | Null required pointer, unsorted or duplicate `EntryVas`, invalid `Buffers` count (`< 2` or `> 8`), nonzero `Unused` bits at session creation or file write, `Workers > 64`, or insufficient output capacity. | `ValueError` |
+| `PH_TELEMETRY_INVALID_ARGUMENT` | `-1` | Null required pointer, unsorted or duplicate `EntryVas`, invalid `Buffers` count (`< 2` or `> 8`), nonzero `Flags->Unused` at session creation, `Workers > 64`, or insufficient output capacity. | `ValueError` |
 | `PH_TELEMETRY_INVALID_IMAGE` | `-2` | Malformed, misaligned, or truncated `.phscope` v1, `PERFILE2` `perf.data`, ELF64, or PE32+ image, or missing `PhWinHookAgentAttach` export. | `ValueError` |
 | `PH_TELEMETRY_NO_MEMORY` | `-3` | Allocation failed or the index string table would exceed `UINT32_MAX` bytes. | `MemoryError` |
 | `PH_TELEMETRY_IO_ERROR` | `-4` | File open, `mmap`, atomic publish, thread spawn, `DbgHelp` symbol load/enumeration, `perf_event_open`, controller target-eligibility check (`PhWinCanAttach`, including missing AVX2 on x64 or insufficient access rights), or remote Windows hook handshake/detach failed (`errno` preserved on Linux perf startup; unavailable `dbghelp.dll` falls back to PE-only resolution instead of failing). | `OSError` |
@@ -53,11 +53,11 @@ The `PH_SCOPE_FLAGS` union occupies four bytes at offset `12` in `PH_SCOPE_HEADE
 | `Synthetic` | 4 | `16` | Synthetic or fixture-generated trace. |
 | `PssSampled` | 5 | `32` | Windows process snapshots of thread contexts. |
 | `DurationRdtsc` | 6 | `64` | Entry/exit timing was enabled during live hook capture. Query durations live with `PhTelemetryReadWinLiveHookDurations`. The v1 file omits the duration tables. |
-| `Unused` | 7–31 | `0` | All 25 unused bits must be zero. |
+| `Unused` | 7–31 | `0` | All 25 unused bits must be zero for new sessions and traces. |
 
 : `PH_SCOPE_FLAGS` bitfields in `.phscope` v1. {#tbl-telemetry-flags}
 
-The inline helper `IsValidPhScopeFlags` takes `_In_ PCPH_SCOPE_FLAGS Flags` and returns a nonzero `int` only for a non-null pointer with `Flags->Unused == 0`.
+Pass an initialized flags word to the inline helper `IsValidPhScopeFlags` (`_In_ PCPH_SCOPE_FLAGS Flags`). It returns a nonzero `int` if `Flags->Unused == 0`.
 
 [Session creation](#sec-telemetry-session-create) now takes a pointer in place of an integer, which changes the C ABI. [Live Linux capture](#sec-telemetry-perf-live) writes to a `PH_SCOPE_FLAGS` object. Rebuild C and C++ clients against the matching header and library. Install the Python binding and `PerfectHashTelemetry` library from the same version. The `.phscope` v1 layout and Python integer flag values are unchanged.
 
@@ -731,15 +731,17 @@ main(
         return 1;
     }
 
-    (void)PhTelemetrySessionPushBatch64(Session, Epoch0Vas, 3);
-    (void)PhTelemetrySessionRotateEpoch(Session, 0, 10000000ULL, 0);
-    (void)PhTelemetrySessionPushBatch64(Session, Epoch1Vas, 5);
-    (void)PhTelemetrySessionRotateEpoch(Session, 10000000ULL, 10000000ULL, 1);
+    if (PhTelemetrySessionPushBatch64(Session, Epoch0Vas, 3) ||
+        PhTelemetrySessionRotateEpoch(Session, 0, 10000000ULL, 0) ||
+        PhTelemetrySessionPushBatch64(Session, Epoch1Vas, 5) ||
+        PhTelemetrySessionRotateEpoch(Session, 10000000ULL, 10000000ULL, 1)) {
+        goto Cleanup;
+    }
 
     if (PhTelemetrySessionPollEpoch(Session, 1, &Meta, Counts, 4) ==
         PH_TELEMETRY_SUCCESS &&
         PhTelemetryGetEpochTopSpikes(Session, 1, Spikes, 2, &Written) ==
-        PH_TELEMETRY_SUCCESS) {
+        PH_TELEMETRY_SUCCESS && Written) {
         printf("Epoch 1: events=%llu pages=%u/%u spike_ord=%u delta=%.2f\n",
                (unsigned long long)Meta.TotalEvents,
                Meta.ActivePages4K,
@@ -768,6 +770,7 @@ main(
         PhTelemetryCloseScopeFile(&View);
     }
 
+Cleanup:
     PhTelemetrySessionClose(Session);
     PhTelemetryCloseIndex(Index);
     return Result;
