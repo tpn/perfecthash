@@ -28,18 +28,6 @@ if(WIN32)
               "${PH_SOURCE}/src/PhDict" "${PH_SOURCE}/src/PhString"
               "${PH_SOURCE}/src/PerfectHashAsm" "${PH_SOURCE}/src/PerfectHashVersion.rc"
          DESTINATION "${copy}/src" NO_SOURCE_PERMISSIONS)
-    # The upstream MASM flags include two raw /I arguments as well as
-    # target options. Quote the raw arguments in this private copy.
-    set(asm_file "${copy}/src/PerfectHashAsm/CMakeLists.txt")
-    file(READ "${PH_SOURCE}/src/PerfectHashAsm/CMakeLists.txt" original_asm)
-    string(REPLACE
-        [=[ /I${PERFECTHASH_ROOT_DIR}/include /I${PERFECTHASH_ROOT_DIR}/include/PerfectHash]=]
-        [=[ /I\"${PERFECTHASH_ROOT_DIR}/include\" /I\"${PERFECTHASH_ROOT_DIR}/include/PerfectHash\"]=]
-        asm "${original_asm}")
-    if(asm STREQUAL original_asm)
-        message(FATAL_ERROR "Cannot identify the upstream MASM include flags")
-    endif()
-    file(WRITE "${asm_file}" "${asm}")
     set(PH_SOURCE "${copy}")
 endif()
 add_subdirectory("${PH_SOURCE}" ph EXCLUDE_FROM_ALL)
