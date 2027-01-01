@@ -26,6 +26,7 @@ These apply to every `.c` and `.h` file, to the C templates that code generation
 |---|---|
 | Functions, parameters, locals, fields, loop counters | `PascalCase`. Write `Index`, `Count`, `Vertex1`, `NumberOfKeys`. Never `i`, `snake_case`, `camelCase`, or `g_` and `m_` prefixes. |
 | Struct and union tags | `_UPPER_SNAKE_CASE`, with typedefs for the value, the pointer and the pointer to const: `_TABLE_INFO`, `TABLE_INFO`, `PTABLE_INFO`, `PCTABLE_INFO`. |
+| Flag unions | Define [documented bitfields](#sec-cnf-flags) in a `typedef union _*_FLAGS`. Pass flags by pointer and embed the union in structs. |
 | Macros and constants | `UPPER_SNAKE_CASE`. |
 | Enum members | `PascalCase`, usually with an `Id` suffix: `PerfectHashChm01AlgorithmId`. |
 | Primitive types | NT names inside the library: `ULONG`, `ULONGLONG`, `USHORT`, `BYTE`, `BOOLEAN`, `SIZE_T`, `PVOID`, `HRESULT`, `VOID`, `TRUE`, `FALSE`. Standalone public headers such as `PerfectHashOnlineJit.h` use `<stdint.h>` types and keep `PascalCase` names. |
@@ -37,6 +38,125 @@ These apply to every `.c` and `.h` file, to the C templates that code generation
 | Routine header | A `/*++ ... --*/` block with `Routine Description`, `Arguments` and `Return Value`. |
 | Block comments | `//` border lines above and below the text. |
 | Multi-line macros | Continuation backslashes aligned in one column per macro, one space past its longest line. `ph dev tsa` does this. |
+
+### Flag bitfield unions {#sec-cnf-flags}
+
+Use a union for new flag sets and when converting an existing integer parameter or field. With debug symbols, WinDbg, Visual Studio, GDB and LLDB can expand `Flags` and show `Verify` by name. A raw integer and a set of `#define *_FLAG_*` masks leave the reader to decode the bits. Keep a `//`-bordered comment above each bitfield. For public headers in the inventory, `ph docs inventory --surface c_headers` records the comment and `bit_width` under `unions`.
+
+Name the remaining bits `Unused` or `Reserved` so the widths add up to the full word. Reject `Unused != 0` in the inline validator so an older library catches a request for a flag it cannot honor.
+
+**Inside the library.** With `PerfectHash.h`, use NT types and check the size against the whole word. This template uses a pointer to const and a `BOOLEAN` validator. Test the result directly. The older `VALIDATE_FLAGS` macro expects an `HRESULT`, as returned by `IsValidFileLoadFlags`. It would accept `FALSE` because `FAILED(0)` is false.
+
+```c
+typedef union _PH_LOAD_FLAGS {
+    struct _Struct_size_bytes_(sizeof(ULONG)) {
+
+        //
+        // Verify the table against the keys after loading it.
+        //
+
+        ULONG Verify:1;
+
+        //
+        // These bits must be zero.
+        //
+
+        ULONG Unused:31;
+    };
+
+    LONG AsLong;
+    ULONG AsULong;
+} PH_LOAD_FLAGS;
+C_ASSERT(sizeof(PH_LOAD_FLAGS) == sizeof(ULONG));
+typedef PH_LOAD_FLAGS *PPH_LOAD_FLAGS;
+typedef const PH_LOAD_FLAGS *PCPH_LOAD_FLAGS;
+
+FORCEINLINE
+BOOLEAN
+IsValidPhLoadFlags(
+    _In_ PCPH_LOAD_FLAGS Flags
+    )
+{
+    if (!ARGUMENT_PRESENT(Flags) || Flags->Unused != 0) {
+        return FALSE;
+    }
+
+    return TRUE;
+}
+```
+
+For a 64-bit word use `ULONGLONG` for the bitfields and both size checks, `LONGLONG AsLongLong;` and `ULONGLONG AsULongLong;`. With one option, `Unused` takes 63 bits.
+
+**Standalone ABI headers.** In a `<stdint.h>` header, put `AsULong` first and `AsLong` second. Then `PH_LOAD_FLAGS Flags = {0};` initializes one scalar in C11 and C++17 without `-Wmissing-braces` or `-Wmissing-field-initializers`. Limit the warning controls to the declaration so callers keep their settings.
+
+```c
+#include <stdint.h>
+#ifdef _WIN32
+#include <sal.h>
+#else
+#include "no_sal2.h"
+#endif
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4201 4214)
+#endif
+
+typedef union _PH_LOAD_FLAGS {
+    uint32_t AsULong;
+    int32_t AsLong;
+
+#if defined(__GNUC__) || defined(__clang__)
+    __extension__
+#endif
+    struct {
+
+        //
+        // Verify the table against the keys after loading it.
+        //
+
+        uint32_t Verify:1;
+
+        //
+        // These bits must be zero.
+        //
+
+        uint32_t Unused:31;
+    };
+} PH_LOAD_FLAGS, *PPH_LOAD_FLAGS;
+typedef const PH_LOAD_FLAGS *PCPH_LOAD_FLAGS;
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+#if defined(__cplusplus)
+static_assert(sizeof(PH_LOAD_FLAGS) == sizeof(uint32_t), "PH_LOAD_FLAGS size");
+#elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+_Static_assert(sizeof(PH_LOAD_FLAGS) == sizeof(uint32_t), "PH_LOAD_FLAGS size");
+#endif
+
+static inline
+int
+IsValidPhLoadFlags(
+    _In_ PCPH_LOAD_FLAGS Flags
+    )
+{
+    return Flags && Flags->Unused == 0;
+}
+```
+
+Bit order depends on the target ABI. In C++ the anonymous struct and reading a different union member rely on compiler extensions. Check the bit values on each target that exchanges the whole word.
+
+**Parameters and fields.** Use `_In_opt_ PCPH_LOAD_FLAGS Flags` for optional input. The API accepts `NULL` for all zeros. The validator requires a pointer. Initialize `LocalFlags.AsULong = 0;` on entry. If `Flags` is present, copy `LocalFlags = *Flags;` only after `IsValidPhLoadFlags(Flags)` succeeds. Reject invalid input. Use `_In_` for required input.
+
+Use `_Out_ PPH_LOAD_FLAGS Flags` for output or `_Out_opt_` if the caller can omit it. Embed `PH_LOAD_FLAGS Flags;` directly in a struct. When replacing a four-byte field, verify the size, alignment and field offsets of the enclosing struct.
+
+**WebAssembly.** When converting integer flags in `PerfectHashWasm.h`, only three freestanding `PH_WASM_EXPORT` entry points may take `_In_ PH_WASM_FLAGS Flags` by value in C. They are `PhWasmSolveChm01`, `PhWasmBuildChm01FromSeeds` and `PhWasmBuildChm01FromSeedsEx`.
+
+JavaScript passes the flag word in one `i32`. On wasm32, Clang can pass an ordinary union by address even when C takes it by value. That address also has type `i32`. For the freestanding Clang C build, put `__attribute__((transparent_union))` between `union` and `_PH_WASM_FLAGS`. Clang then uses the calling convention of the first member, `uint32_t AsULong;`. Keep the plain union declaration for native builds.
+
+Validate `&Flags` and test the effect of a nonzero flag from JavaScript, such as `Bipartite` (bit 0). Embed `PH_WASM_FLAGS Flags;` in `PH_WASM_BUNDLE_HEADER` and `PH_WASM_TABLE_DESCRIPTOR`. The by-value parameter exception ends at the JS boundary.
 
 ### A routine in full {#sec-cnf-routine}
 

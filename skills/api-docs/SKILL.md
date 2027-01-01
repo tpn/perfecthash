@@ -21,7 +21,7 @@ Each individual file contains the corresponding value in `all.json`. Regenerate 
 
 | Surface | What to inspect |
 | --- | --- |
-| `c_headers` | Per-header abstracts, declarations, SAL, comments, structs, enums, macros, C++17 and CUDA templates and methods. Follow `routine_source` and any `other_routines` for platform differences. |
+| `c_headers` | Per-header abstracts, declarations, SAL, comments, structs, unions, enums, macros, C++17 and CUDA templates and methods. Follow `routine_source` and any `other_routines` for platform differences. |
 | `errors` | Match each `PH_S_*`, `PH_I_*` or `PH_E_*` message to the unsigned HRESULT. Use the recorded severity, even when the prefix suggests another value. Groups are inferred. |
 | `flags` | Compare field comments, parameter ordinals, `cli` and usage text. Check aliases and default inversions in `src/PerfectHash/ExtractArg.c`. |
 | `etw` | Join events to tasks, keyword masks and template fields. Verify units and enabled conditions at the write site in the Windows code. |
@@ -32,6 +32,8 @@ Each individual file contains the corresponding value in `all.json`. Regenerate 
 ## Translate Cutler contracts
 
 Keep Cutler Normal Form in C, C++ and CUDA. The parser joins the public signature to the implementation by name. A `/*++ ... --*/` file banner gives the Module Name and Abstract. A routine block gives the Routine Description, Arguments and Return Value. SAL expresses machine-checkable preconditions. Keep adjacent `//`-bordered blocks with their declaration. Adding Doxygen `@param` would create a second contract to maintain. Use `uv run ph dev tsa --check PATH` on edited continuation blocks.
+
+New and converted public C flag sets use `typedef union _*_FLAGS` bitfields. For headers in its inventory, `python/perfecthash/docs/c_headers.py` records each union under `unions`. Read each bitfield's `bit_width` and `comment` in `fields`. The comment comes from the adjacent `//`-bordered block. Check the inline `IsValid*Flags(...)` helper for reserved bits and incompatible options. Use `IsValidPh*Flags` in standalone headers so the exported `Ph*` name check excludes the helper. If the header still declares an integer, document its actual type and masks until the API changes.
 
 Preserve exact spelling, pointer depth and order in the signature. Give each parameter one row with its type, direction, extent, nullability and effect. Turn “Keys - Supplies the keys to hash” into “Keys to hash” and add the extent from the declaration.
 

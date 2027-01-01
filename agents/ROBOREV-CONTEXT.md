@@ -42,6 +42,23 @@ When reviewing a diff:
 
 ## Priority Review Areas
 
+For new or changed PerfectHash flag sets in C sources and headers, including
+standalone `<stdint.h>` APIs, reject `#define *_FLAG_*` bitmasks and raw
+integer `Flags` parameters or fields. Leave unrelated declarations and
+constants from external APIs alone.
+Require documented `typedef union _*_FLAGS` bitfields with per-bit comments,
+whole-word views, a size check and an inline `IsValid*Flags()` padding check.
+Standalone headers put the unsigned word first. Check pointer direction
+and nullability, e.g. `_In_opt_ PCPH_*_FLAGS` or `_Out_ PPH_*_FLAGS`.
+Structs embed `PH_*_FLAGS Flags;`. When converting `PerfectHashWasm.h`,
+allow `PH_WASM_FLAGS` by value only for `PhWasmSolveChm01`,
+`PhWasmBuildChm01FromSeeds` and `PhWasmBuildChm01FromSeedsEx`. Check for
+Clang's `transparent_union` on the wasm32 C union with `AsULong` first.
+Require a JS test that checks the effect of a nonzero flag. An `i32`
+parameter can also carry an address.
+
+Review the following areas when the diff touches them.
+
 - generated-file ordering and callback wiring invariants,
 - curated good-hash selection consistency in `include/PerfectHash/PerfectHash.h`,
 - CMake preset/build-profile regressions across default, online, and CUDA paths,
