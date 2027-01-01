@@ -321,7 +321,7 @@ _LEGACY = frozenset(
             PerfectHash.h PerfectHashAlgebraic.h PerfectHashAlgebraicCuda.h
             PerfectHashCompat.h PerfectHashCuda.h PerfectHashCudaDecompression.h
             PerfectHashCudaLink64.h PerfectHashCudaLocality.h PerfectHashErrors.h
-            PerfectHashOnlineJit.h PerfectHashWasm.h no_sal2.h
+            PerfectHashOnlineJit.h no_sal2.h
         """,
         "src/CompiledPerfectHashTable": """
             CompiledPerfectHashTableBenchmarkFull.c
