@@ -940,13 +940,19 @@ PhReadHeader(
 }
 
 static
-uint32_t
+PH_SCOPE_FLAGS
 PhSampleFlags(
     _In_ uint64_t Type
     )
 {
-    return (Type & PERF_SAMPLE_BRANCH_STACK) ? PH_SCOPE_FLAG_LBR_SAMPLED :
-                                              PH_SCOPE_FLAG_PMU_IP_SAMPLED;
+    PH_SCOPE_FLAGS Flags = { 0 };
+
+    if (Type & PERF_SAMPLE_BRANCH_STACK) {
+        Flags.LbrSampled = 1;
+    } else {
+        Flags.PmuIpSampled = 1;
+    }
+    return Flags;
 }
 
 #endif
@@ -963,6 +969,7 @@ PhTelemetryIngestPerfDataFile(
 {
 #ifdef __linux__
     PH_PERF_INPUT Input = { 0 };
+    PH_SCOPE_FLAGS Flags;
     PPH_PERF_WORKER Pool = NULL;
     PPH_PERF_SAMPLE Samples = NULL;
     const void *Base;
@@ -1053,7 +1060,8 @@ PhTelemetryIngestPerfDataFile(
         Result = PhMergeEdges(Pool, Workers, Edges, EdgeCount);
     }
     if (!Result) {
-        PhTelemetrySessionSetFlags(Session, PhSampleFlags(Input.SampleType));
+        Flags = PhSampleFlags(Input.SampleType);
+        PhTelemetrySessionSetFlags(Session, &Flags);
         Result = PhReplay(Session, Pool, Workers);
         if (Result) {
             free(*Edges);
@@ -1127,7 +1135,7 @@ PhTelemetryStartLinuxPerfCapture(
     _In_ uint64_t SamplePeriod,
     _In_ uint32_t Inherit,
     _Out_ PPH_TELEMETRY_CAPTURE *Capture,
-    _Out_ uint32_t *Flags
+    _Out_ PPH_SCOPE_FLAGS Flags
     )
 {
 #ifdef __linux__
@@ -1149,7 +1157,7 @@ PhTelemetryStartLinuxPerfCapture(
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
     *Capture = NULL;
-    *Flags = 0;
+    Flags->AsULong = 0;
     if (!Session || Pid < 0 || !SamplePeriod || Inherit > 1) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
@@ -1211,7 +1219,7 @@ PhTelemetryStartLinuxPerfCapture(
         if (Cpu == Cpus && Handle->Count) {
             *Capture = Handle;
             *Flags = PhSampleFlags(Attr.sample_type);
-            PhTelemetrySessionSetFlags(Session, *Flags);
+            PhTelemetrySessionSetFlags(Session, Flags);
             return PH_TELEMETRY_SUCCESS;
         }
         PhTelemetryStopLinuxPerfCapture(Handle);

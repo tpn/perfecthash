@@ -475,9 +475,9 @@ PhWriteTrace(
     if (Image.Status) {
         goto Cleanup;
     }
-    Image.Header.Flags = PH_SCOPE_FLAG_EXACT_HOOK;
+    Image.Header.Flags.ExactHook = 1;
     if (Image.Header.NumberOfModules > 1) {
-        Image.Header.Flags |= PH_SCOPE_FLAG_MULTI_MODULE_64;
+        Image.Header.Flags.MultiModule64 = 1;
     }
 #if defined(__x86_64__)
     Image.Header.TargetArch = 1;

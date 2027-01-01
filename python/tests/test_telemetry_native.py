@@ -17,6 +17,7 @@ import pytest
 
 from perfecthash import _telemetry as telemetry
 from perfecthash._telemetry import (
+    DURATION_RDTSC,
     INVALID_ORDINAL,
     MULTI_MODULE_64,
     SYNTHETIC,
@@ -268,6 +269,12 @@ def test_argument_checks_and_lifetimes() -> None:
     with TelemetryIndex(_ENTRY) as index:
         with pytest.raises(ValueError):
             TelemetrySession(index, buffers=1)
+        for flags in (-1, 1 << 32, SYNTHETIC | (1 << 32)):
+            with pytest.raises(ValueError, match="uint32"):
+                TelemetrySession(index, flags=flags)
+        for flags in (1 << 7, SYNTHETIC | (1 << 31)):
+            with pytest.raises(ValueError, match="unknown scope flags"):
+                TelemetrySession(index, flags=flags)
         session = TelemetrySession(index)
     with pytest.raises(RuntimeError, match="closed"):
         index.lookup(_ENTRY[0])
@@ -297,7 +304,7 @@ def test_retirement_and_wire_format(tmp_path: Path, sparse: bool) -> None:
             symbols=["start", "middle", "last", "café"],
         ) as index,
         TelemetrySession(
-            index, buffers=2, epoch_period_ns=10, flags=SYNTHETIC | MULTI_MODULE_64
+            index, buffers=2, epoch_period_ns=10, flags=SYNTHETIC | DURATION_RDTSC
         ) as session,
     ):
         assert session.poll_epoch() is None
@@ -328,7 +335,7 @@ def test_retirement_and_wire_format(tmp_path: Path, sparse: bool) -> None:
     assert header[:8] == (
         b"PHSCOPE1",
         1,
-        SYNTHETIC | MULTI_MODULE_64,
+        SYNTHETIC | DURATION_RDTSC | MULTI_MODULE_64,
         10,
         4,
         2,

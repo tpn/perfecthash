@@ -31,7 +31,9 @@ main(
         return 1;
     }
     if (View.Header->NumberOfEpochs == 1 &&
-        View.Header->Flags & PH_SCOPE_FLAG_EXACT_HOOK &&
+        View.Header->Flags.ExactHook &&
+        (View.Header->NumberOfModules > 1) ==
+            View.Header->Flags.MultiModule64 &&
         View.Header->EpochEncoding == PH_SCOPE_ENCODING_DENSE_U32 &&
         View.Epochs->TotalEvents == 80011 &&
         View.Functions[0].EntryVa == 42 &&
