@@ -532,6 +532,8 @@
   async function mountBenchmarkApp(host) {
     const envInfo = detectDeviceEnvironment();
     const sdkUrl = new URL("perfecthash-wasm.mjs", wasmBaseUrl).href;
+    // Test-only seam allowing node:test to inject wasm/js/perfecthash-wasm.mjs
+    // before ph docs build stages assets/wasm/.
     const sdk = window.PERFECTHASH_WASM_SDK || (await import(sdkUrl));
 
     const {
@@ -917,16 +919,25 @@
     }
 
     const COMPACT_LAYOUT_MAX_WIDTH = 1259;
+    const compactMql =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia(`(max-width: ${COMPACT_LAYOUT_MAX_WIDTH}px)`)
+        : null;
+    let userScrolledDuringRun = false;
+    let lastAutoScrollAt = 0;
 
     function isCompactLayout() {
-      if (typeof window.matchMedia === "function") {
-        return window.matchMedia(`(max-width: ${COMPACT_LAYOUT_MAX_WIDTH}px)`).matches;
+      if (compactMql) {
+        return Boolean(compactMql.matches);
       }
       const vw = window.innerWidth || document.documentElement?.clientWidth || 0;
       return vw > 0 && vw <= COMPACT_LAYOUT_MAX_WIDTH;
     }
 
     function preferredScrollBehavior() {
+      if (document.documentElement?.classList?.contains("ph-calm")) {
+        return "auto";
+      }
       if (
         typeof window.matchMedia === "function" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -934,6 +945,83 @@
         return "auto";
       }
       return "smooth";
+    }
+
+    function performAutoScroll(topDelta) {
+      if (typeof window.scrollBy !== "function" || !topDelta) return;
+      lastAutoScrollAt = Date.now();
+      window.scrollBy({
+        top: Math.round(topDelta),
+        behavior: preferredScrollBehavior(),
+      });
+    }
+
+    function markUserScrollIntent() {
+      if (state.running) {
+        userScrolledDuringRun = true;
+      }
+    }
+
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("wheel", markUserScrollIntent, { passive: true });
+      window.addEventListener("touchmove", markUserScrollIntent, { passive: true });
+      window.addEventListener("keydown", (ev) => {
+        if (!state.running || !ev) return;
+        const tag =
+          ev.target && ev.target.tagName ? String(ev.target.tagName).toUpperCase() : "";
+        if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+        if (
+          ["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End", " "].includes(
+            ev.key
+          )
+        ) {
+          userScrolledDuringRun = true;
+        }
+      });
+      window.addEventListener(
+        "scroll",
+        () => {
+          if (!state.running || userScrolledDuringRun) return;
+          if (Date.now() - lastAutoScrollAt < 900) return;
+          const progEl = host.querySelector("#phb-progress");
+          if (!progEl || typeof progEl.getBoundingClientRect !== "function") return;
+          const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
+          const rect = progEl.getBoundingClientRect();
+          if (rect.bottom < 0 || (vh > 0 && rect.top > vh)) {
+            userScrolledDuringRun = true;
+          }
+        },
+        { passive: true }
+      );
+    }
+
+    function syncRunOutputDomOrder() {
+      const outEl = host.querySelector("#phb-run-output");
+      const specEl = host.querySelector("#phb-spec-pane");
+      if (!outEl || !specEl || !specEl.parentNode) return;
+      const active = document.activeElement;
+      const preserveFocus =
+        active && typeof host.contains === "function" && host.contains(active)
+          ? active
+          : null;
+      if (isCompactLayout()) {
+        if (outEl.nextElementSibling !== specEl) {
+          specEl.parentNode.insertBefore(outEl, specEl);
+        }
+      } else if (specEl.nextElementSibling !== outEl) {
+        specEl.parentNode.insertBefore(outEl, specEl.nextElementSibling);
+      }
+      if (
+        preserveFocus &&
+        document.activeElement !== preserveFocus &&
+        typeof preserveFocus.focus === "function"
+      ) {
+        preserveFocus.focus({ preventScroll: true });
+      }
+    }
+
+    if (compactMql && typeof compactMql.addEventListener === "function") {
+      compactMql.addEventListener("change", syncRunOutputDomOrder);
     }
 
     function stickyViewportTopOffset() {
@@ -959,7 +1047,7 @@
       return 16;
     }
 
-    function revealProgressOnStart() {
+    function revealProgressIfClipped({ checkAboveTop = false } = {}) {
       const progEl = host.querySelector("#phb-progress");
       if (!progEl || typeof progEl.getBoundingClientRect !== "function") return;
       if (typeof window.scrollBy !== "function") return;
@@ -968,7 +1056,7 @@
       const topSafe = stickyViewportTopOffset();
       const progRect = progEl.getBoundingClientRect();
       const bottomMargin = isCompactLayout() ? 48 : 24;
-      if (progRect.bottom > vh - 20) {
+      if (progRect.bottom > vh - 16) {
         let delta = progRect.bottom - (vh - bottomMargin);
         const actionsEl = host.querySelector(".ph-bench-left-actions");
         if (actionsEl && typeof actionsEl.getBoundingClientRect === "function") {
@@ -978,14 +1066,15 @@
           }
         }
         if (delta > 4) {
-          window.scrollBy({ top: Math.round(delta), behavior: preferredScrollBehavior() });
+          performAutoScroll(delta);
         }
-      } else if (progRect.top < topSafe) {
-        window.scrollBy({
-          top: Math.round(progRect.top - topSafe),
-          behavior: preferredScrollBehavior(),
-        });
+      } else if (checkAboveTop && progRect.top < topSafe) {
+        performAutoScroll(progRect.top - topSafe);
       }
+    }
+
+    function revealProgressOnStart() {
+      revealProgressIfClipped({ checkAboveTop: true });
     }
 
     function revealRunOutcome() {
@@ -1000,21 +1089,52 @@
       if (isCompactLayout()) {
         const delta = rect.top - topSafe;
         if (Math.abs(delta) > 16) {
-          window.scrollBy({ top: Math.round(delta), behavior: preferredScrollBehavior() });
+          performAutoScroll(delta);
         }
         return;
       }
       const previewBottom = Math.min(rect.bottom, rect.top + 340);
       if (rect.top < topSafe) {
-        window.scrollBy({
-          top: Math.round(rect.top - topSafe),
-          behavior: preferredScrollBehavior(),
-        });
+        performAutoScroll(rect.top - topSafe);
       } else if (previewBottom > vh - 20) {
         const delta = Math.min(rect.top - topSafe, previewBottom - (vh - 24));
         if (delta > 8) {
-          window.scrollBy({ top: Math.round(delta), behavior: preferredScrollBehavior() });
+          performAutoScroll(delta);
         }
+      }
+    }
+
+    function isReportStale(rep = state.report) {
+      if (!rep) return false;
+      const repSuite = rep.suiteMode || "tier_matrix";
+      const repDsId = rep.dataset?.id || "";
+      if (repDsId !== state.datasetId) return true;
+      if (state.datasetId === "custom") {
+        const repFile = rep.dataset?.label || "";
+        const curFile = state.customUpload?.fileName || "";
+        if (repFile !== curFile) return true;
+      }
+      if (repSuite !== state.suiteMode) return true;
+      if ((rep.configuration?.layoutId || "") !== state.layoutId) return true;
+      if ((rep.configuration?.presetId || "") !== state.presetId) return true;
+      if (
+        repSuite !== "hash_sweep" &&
+        !resolveActiveDatasetInfo().pilotOnly &&
+        Number(rep.configuration?.hashFunctionId || 0) !== Number(state.hashFunctionId)
+      ) {
+        return true;
+      }
+      const hasTp = Array.isArray(rep.results) && rep.results.some((r) => r.throughput);
+      const hasLat = Array.isArray(rep.results) && rep.results.some((r) => r.latency);
+      const repContract = hasTp && hasLat ? "both" : hasLat ? "latency" : "throughput";
+      if (repContract !== state.contractMode) return true;
+      return false;
+    }
+
+    function updateResultsStaleDom() {
+      const staleEl = host.querySelector("[data-phb-results-stale]");
+      if (staleEl) {
+        staleEl.hidden = !isReportStale();
       }
     }
 
@@ -1028,6 +1148,7 @@
         state.suiteMode = "tier_matrix";
       }
       state.running = true;
+      userScrolledDuringRun = false;
       state.progress = {
         phase: "start",
         percent: 2,
@@ -1226,7 +1347,7 @@
         state.progress = null;
         syncUrlQuery();
         render();
-        if (!wasCancelled) {
+        if (!wasCancelled && !userScrolledDuringRun) {
           revealRunOutcome();
         }
       }
@@ -1849,6 +1970,9 @@
         fill.style.width = `${pct}%`;
         if (text) text.textContent = state.progress.detail || "Running...";
         if (pctEl) pctEl.textContent = `${pct}%`;
+        if (!userScrolledDuringRun) {
+          revealProgressIfClipped();
+        }
       }
     }
 
@@ -2085,8 +2209,31 @@
           </div>`;
       }
 
+      const provenanceScope =
+        rep.suiteMode === "hash_sweep"
+          ? `6-Hash Sweep (${rep.configuration.layoutName || rep.configuration.layoutId})`
+          : rep.chmTable
+            ? `${rep.configuration.layoutName || rep.configuration.layoutId} · ${rep.chmTable.hashName}`
+            : "CompactPilot MPHF";
+      const provenancePreset =
+        BENCHMARK_PRESETS[rep.configuration.presetId]?.label ||
+        rep.configuration.presetId ||
+        "Standard";
+
       return `
         <div class="ph-bench-results-region" id="phb-results">
+        <div class="ph-bench-results-meta">
+          <span class="ph-bench-results-meta-title">
+            Measured: <strong>${escapeHtml(
+              rep.dataset.label || rep.dataset.id
+            )}</strong> · ${escapeHtml(provenanceScope)} · ${escapeHtml(
+        provenancePreset
+      )}
+          </span>
+          <span class="ph-bench-results-stale" data-phb-results-stale ${
+            isReportStale(rep) ? "" : "hidden"
+          }>Controls changed — press Run to refresh</span>
+        </div>
         <div class="ph-bench-kpis">
           <div class="ph-bench-kpi">
             <div class="ph-bench-kpi-label">${tipHeadingHtml(
@@ -4993,6 +5140,7 @@
         hintEl.innerHTML = describeWorkloadHintHtml(resolveActiveDatasetInfo());
       }
       updateFixedSeedNoticeDom();
+      updateResultsStaleDom();
       if (document.querySelector(".ph-tip-popover")) {
         window.dispatchEvent(new Event("resize"));
       }
@@ -5265,11 +5413,13 @@
               </div>
             </div>
 
-            <div class="ph-bench-run-output" id="phb-run-output">${renderRunOutputInner()}</div>
-
-            <div class="ph-bench-spec-pane" id="phb-spec-pane">
-              ${renderSpecPaneInner()}
-            </div>
+            ${
+              isCompactLayout()
+                ? `<div class="ph-bench-run-output" id="phb-run-output">${renderRunOutputInner()}</div>
+                   <div class="ph-bench-spec-pane" id="phb-spec-pane">${renderSpecPaneInner()}</div>`
+                : `<div class="ph-bench-spec-pane" id="phb-spec-pane">${renderSpecPaneInner()}</div>
+                   <div class="ph-bench-run-output" id="phb-run-output">${renderRunOutputInner()}</div>`
+            }
           </div>
 
           ${needsFile ? "" : renderCodeExplorerSection()}
@@ -5361,6 +5511,7 @@
         preSel.addEventListener("change", () => {
           state.presetId = preSel.value;
           syncUrlQuery();
+          updateResultsStaleDom();
         });
       }
 
@@ -5369,6 +5520,7 @@
         conSel.addEventListener("change", () => {
           state.contractMode = conSel.value;
           syncUrlQuery();
+          updateResultsStaleDom();
         });
       }
 
