@@ -16,9 +16,11 @@ struct Unavailable : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-// Single owner per endpoint. Poll returns a contiguous run starting at
-// head, possibly empty. Release only after the GPU or host has finished
-// all reads. The producer can then recycle the slots in posting order.
+// One owner per endpoint, except that a connected UD feed sender may
+// run send() on a separate thread. Only that thread touches its TX
+// queue, completions and staging. The caller owns poll() and release()
+// and joins the sender before teardown. Poll returns a contiguous run
+// starting at head. Release only after the GPU or host has finished reading.
 struct Transport {
     const Slot* device = nullptr; // GPU receiver
     const Slot* host = nullptr;   // CPU echo receiver
