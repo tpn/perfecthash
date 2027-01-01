@@ -6202,10 +6202,16 @@ PhWarmLookupSlots(
             Mask |= Keep << Index;
         }
     } else if (Verify->Tags) {
+        //
+        // Mask the address index itself. With Keep ? Slot : 0 here,
+        // GCC 13.3 on AArch64 can issue an unclamped tag load before
+        // masking out the result for an out-of-range CHM slot.
+        //
+
         for (Index = 0; Index < Count; Index++) {
             uint32_t Slot = Slots[Index];
             uint32_t Keep = Slot < Verify->NumberOfSlots;
-            uint32_t SafeSlot = Keep ? Slot : 0;
+            uint32_t SafeSlot = Slot & (0u - Keep);
             uint64_t Key = PhLookupKey(Keys, Index, Wide);
 
             Keep &= (uint32_t)(Verify->Tags[SafeSlot] ==
