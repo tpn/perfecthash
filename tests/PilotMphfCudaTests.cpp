@@ -337,8 +337,10 @@ Run(bool Batch)
         // Cross the cohort boundary with a partial last batch of parts.
         return CheckTable<uint32_t>(Raw, Stream, (1u << 24) + 17);
     }
-    for (size_t Count : {1u, 2u, 31u, 32u, 33u, 63u, 64u, 65u, 4096u,
-                         31016u, 100000u, 262144u, 1000000u}) {
+    for (size_t Count : {1u, 2u, 31u, 32u, 33u, 63u, 64u, 65u,
+                         2047u, 2048u, 2049u, 4096u, 31016u,
+                         65535u, 65536u, 65537u, 100000u, 262143u, 262144u,
+                         786432u, 786433u, 1000000u, 1572865u}) {
         std::printf("CompactPilot %zu keys\n", Count);
         REQUIRE(CheckTable<uint32_t>(Raw, Stream, Count));
         REQUIRE(CheckTable<uint64_t>(Raw, Stream, Count));
