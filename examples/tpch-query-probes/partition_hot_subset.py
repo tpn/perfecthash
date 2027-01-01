@@ -8,6 +8,7 @@ import argparse
 import json
 import math
 import os
+import stat
 import struct
 from contextlib import suppress
 from pathlib import Path
@@ -75,6 +76,11 @@ def main():
     partition(Path(args.candidate_dir))
 
 
+def check_count(field, recorded, actual):
+    if type(recorded) is not int or recorded != actual:
+        raise ValueError(f"{field}: summary records {recorded!r}, file has {actual}")
+
+
 def partition(candidate_dir: Path):
     candidate_root = os.path.realpath(candidate_dir)
     # Older extractors included the relative output directory in each path.
@@ -104,16 +110,33 @@ def partition(candidate_dir: Path):
     with summary_path.open() as f:
         summary = json.load(f)
 
-    # Validate all inputs before reading any keys or writing partitions.
-    build_path = resolve_summary_path(summary["build_keys"]["path"])
-    probe_path = resolve_summary_path(summary["probe_stream"]["path"])
+    # Even a whole-record truncation invalidates the partition fractions.
+    # Check all four files before opening the first output.
+    inputs = [summary_path.stat()]
+
+    def checked_input(name):
+        entry = summary[name]
+        path = resolve_summary_path(entry["path"])
+        info = path.stat()
+        inputs.append(info)
+        if not stat.S_ISREG(info.st_mode) or info.st_size % 8:
+            raise ValueError(f"{name}: expected a file of 64-bit keys at {path}")
+        count = info.st_size // 8
+        check_count(f"{name}.count", entry.get("count"), count)
+        if "bytes" in entry:
+            check_count(f"{name}.bytes", entry["bytes"], info.st_size)
+        return path, count
+
+    build_path, build_count = checked_input("build_keys")
+    probe_path, probe_count = checked_input("probe_stream")
+    check_count("build_rows", summary["build_rows"], build_count)
+    if "probe_rows" in summary:
+        check_count("probe_rows", summary["probe_rows"], probe_count)
     subsets = {
-        name: resolve_summary_path(summary[name]["path"])
+        name: checked_input(name)[0]
         for name in ("top1pct_distinct_keys", "top10pct_distinct_keys")
     }
-    inputs = [
-        p.stat() for p in (summary_path, build_path, probe_path, *subsets.values())
-    ]
+
     outputs = {}
     for tag in ("top1pct", "top10pct", "buildhit_top1pct", "buildhit_top10pct"):
         paths = (
@@ -137,7 +160,6 @@ def partition(candidate_dir: Path):
         outputs[tag] = paths
 
     build_keys = set(read_u64_file(build_path))
-    probe_count = summary["probe_stream"]["count"]
 
     for subset_name, subset_path in subsets.items():
         probe_hot_distinct = read_u64_file(subset_path)
@@ -170,8 +192,9 @@ def partition(candidate_dir: Path):
             },
             "hit_mass": (hot_probe_count / probe_count) if probe_count else 0.0,
             "miss_mass": (cold_probe_count / probe_count) if probe_count else 0.0,
-            "build_hot_fraction_of_build": (build_hot_count / summary["build_rows"])
-              if summary["build_rows"] else 0.0,
+            "build_hot_fraction_of_build": (build_hot_count / build_count)
+            if build_count
+            else 0.0,
         }
 
         with out_path.open("w") as f:
@@ -189,8 +212,6 @@ def partition(candidate_dir: Path):
 
     counts = summarize_build_key_frequencies(probe_path, build_keys)
     ranked_build_hits = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    build_count = summary["build_rows"]
-    probe_count = summary["probe_stream"]["count"]
 
     for fraction, tag in [(0.01, "buildhit_top1pct"), (0.10, "buildhit_top10pct")]:
         keep = max(1, math.ceil(build_count * fraction))

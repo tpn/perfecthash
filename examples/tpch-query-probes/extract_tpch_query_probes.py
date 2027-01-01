@@ -233,7 +233,7 @@ def extract_q8(con, output_root: Path):
     return summary
 
 
-def extract_q21(con, output_root: Path):
+def extract_q21(con, output_root: Path, *, postfilter: bool = False):
     name = "q21_supplier_lineitem"
     build_sql = """
         select s_suppkey as k
@@ -242,65 +242,31 @@ def extract_q21(con, output_root: Path):
         where n_name = 'SAUDI ARABIA'
         order by k
     """
-    probe_stream_sql = """
-        with multi_supplier_orders as (
+    # Qualify whole orders before restricting the supplier domain. A supplier
+    # can have multiple late items, each of which produces a separate probe.
+    probes = """
+        with eligible_orders as (
             select l_orderkey
             from lineitem
             group by l_orderkey
-            having count(l_suppkey) > 1
-        ), late_lineitems as (
-            select li.l_orderkey, li.l_suppkey
-            from lineitem li
-            join multi_supplier_orders mso on li.l_orderkey = mso.l_orderkey
-            where li.l_receiptdate > li.l_commitdate
-        ), late_supplier_counts as (
-            select l_orderkey, count(l_suppkey) as n_supp_by_order
-            from late_lineitems
-            group by l_orderkey
-        ), saudi_suppliers as (
-            select s_suppkey
-            from supplier
-            join nation on s_nationkey = n_nationkey
-            where n_name = 'SAUDI ARABIA'
+            having count(distinct l_suppkey) > 1
+               and count(distinct l_suppkey) filter (
+                   where l_receiptdate > l_commitdate
+               ) = 1
         )
-        select lli.l_suppkey as k
-        from late_supplier_counts lsc
-        join late_lineitems lli on lsc.l_orderkey = lli.l_orderkey
-        join orders o on lli.l_orderkey = o.o_orderkey
-        join saudi_suppliers ss on lli.l_suppkey = ss.s_suppkey
-        where lsc.n_supp_by_order = 1
-          and o.o_orderstatus = 'F'
+        select li.l_suppkey as k
+        from lineitem li
+        join eligible_orders e on e.l_orderkey = li.l_orderkey
+        join orders o on o.o_orderkey = li.l_orderkey
+        where o.o_orderstatus = 'F'
+          and li.l_receiptdate > li.l_commitdate
     """
-    probe_freq_sql = """
-        with multi_supplier_orders as (
-            select l_orderkey
-            from lineitem
-            group by l_orderkey
-            having count(l_suppkey) > 1
-        ), late_lineitems as (
-            select li.l_orderkey, li.l_suppkey
-            from lineitem li
-            join multi_supplier_orders mso on li.l_orderkey = mso.l_orderkey
-            where li.l_receiptdate > li.l_commitdate
-        ), late_supplier_counts as (
-            select l_orderkey, count(l_suppkey) as n_supp_by_order
-            from late_lineitems
-            group by l_orderkey
-        ), saudi_suppliers as (
-            select s_suppkey
-            from supplier
-            join nation on s_nationkey = n_nationkey
-            where n_name = 'SAUDI ARABIA'
-        )
-        select lli.l_suppkey as k, count(*) as cnt
-        from late_supplier_counts lsc
-        join late_lineitems lli on lsc.l_orderkey = lli.l_orderkey
-        join orders o on lli.l_orderkey = o.o_orderkey
-        join saudi_suppliers ss on lli.l_suppkey = ss.s_suppkey
-        where lsc.n_supp_by_order = 1
-          and o.o_orderstatus = 'F'
-        group by lli.l_suppkey
-    """
+    if postfilter:
+        name += "_postfilter"
+        probes += f" and li.l_suppkey in ({build_sql})"
+    # All late items on a qualifying order have the same supplier key.
+    probe_stream_sql = probes + " order by li.l_orderkey"
+    probe_freq_sql = f"select k, count(*) as cnt from ({probes}) p group by k"
 
     target_dir = output_root / name
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -410,6 +376,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset-root", required=True)
     parser.add_argument("--output-root", required=True)
+    parser.add_argument(
+        "--q21-postfilter",
+        action="store_true",
+        help="Emit only Q21 probes that match the Saudi supplier keys.",
+    )
     args = parser.parse_args()
 
     duckdb = import_duckdb()
@@ -426,7 +397,7 @@ def main():
     results = [
         extract_q5(con, output_root),
         extract_q8(con, output_root),
-        extract_q21(con, output_root),
+        extract_q21(con, output_root, postfilter=args.q21_postfilter),
     ]
 
     table_path = output_root / "summary.csv"
