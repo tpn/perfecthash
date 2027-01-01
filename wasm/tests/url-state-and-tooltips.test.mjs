@@ -701,6 +701,9 @@ test("live demo places progress and results ahead of the spec matrix on phones a
         syncSiblings();
         const origInsertBefore = splitNode.insertBefore.bind(splitNode);
         splitNode.insertBefore = (n, r) => {
+          if (document.activeElement === n) {
+            document.activeElement = null;
+          }
           origInsertBefore(n, r);
           syncSiblings();
         };
@@ -715,6 +718,10 @@ test("live demo places progress and results ahead of the spec matrix on phones a
         laySelect.value = "fastrange";
         liveNodes.layout = laySelect;
         host.include("#phb-layout", laySelect);
+        const capSelect = element({ id: "phb-solve-cap" });
+        capSelect.value = "512";
+        liveNodes.solveCap = capSelect;
+        host.include("#phb-solve-cap", capSelect);
         const staleBadge = element();
         staleBadge.hidden = value.includes("data-phb-results-stale hidden");
         liveNodes.stale = staleBadge;
@@ -1032,15 +1039,58 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   assert.equal(phone.scrollCalls[2].top, 530 - 72);
   assert.equal(phone.scrollCalls[2].behavior, "smooth");
 
-  // Changing layout or workload after a completed run keeps the provenance label
-  // and marks the results stale until another run executes.
+  // Changing Solve Budget, layout, or workload after a completed run keeps the provenance
+  // label and marks the results stale; restoring the original budget clears the badge.
+  phone.liveNodes.solveCap.value = "2048";
+  phone.liveNodes.solveCap.emit("change");
+  assert.equal(phone.liveNodes.stale.hidden, false);
+  phone.liveNodes.solveCap.value = "512";
+  phone.liveNodes.solveCap.emit("change");
+  assert.equal(phone.liveNodes.stale.hidden, true);
   phone.liveNodes.layout.value = "classic";
   phone.liveNodes.layout.emit("change");
   assert.equal(phone.liveNodes.stale.hidden, false);
-  phone.liveNodes.dataset.value = "mshtml-37209";
+  phone.liveNodes.dataset.value = "synth-100k-u64-full";
   phone.liveNodes.dataset.emit("change");
   assert.match(phone.host.innerHTML, /Measured:\s*<strong>HologramWorld-31016<\/strong>/);
   assert.equal(phone.liveNodes.stale.hidden, false);
+
+  // Running a CompactPilot-only workload (synth-100k-u64-full, where report.configuration.layoutId
+  // is "compact_pilot" while state.layoutId stays at the dropdown value) keeps the stale badge hidden.
+  phone.host.querySelector('[data-phb-action="run"]').emit("click");
+  const pilotRun = phone.suiteQueue[1];
+  pilotRun.worker.emitMessage({
+    id: pilotRun.id,
+    type: "result",
+    payload: {
+      ...sampleReport,
+      dataset: {
+        id: "synth-100k-u64-full",
+        label: "Synthetic-100K (64-bit Full-Entropy)",
+        numberOfKeys: 100000,
+        keyBits: 64,
+        keysVerified: true,
+      },
+      configuration: {
+        ...sampleReport.configuration,
+        layoutId: "compact_pilot",
+        layoutName: "CompactPilot MPHF",
+      },
+      chmTable: null,
+      compactPilotTable: {
+        numberOfKeys: 100000,
+        keyBits: 64,
+        numberOfParts: 4,
+        bucketsPerPart: 6000,
+        slotsPerPart: 25300,
+        remapCount: 1200,
+        tableBytes: 32512,
+        bitsPerKey: 2.6,
+      },
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(phone.liveNodes.stale.hidden, true);
 
   // 4. Deliberate user scrolling during a run suppresses mid-run nudges and completion auto-scroll.
   const navigated = await mountDemo({ compact: true, calm: true });
@@ -1087,9 +1137,9 @@ test("live demo places progress and results ahead of the spec matrix on phones a
     ["phb-spec-pane", "phb-run-output"]
   );
   const focusedChild = desktop.splitChildren[1];
-  let refocused = false;
-  focusedChild.focus = () => {
-    refocused = true;
+  let refocusedWith = null;
+  focusedChild.focus = (opts) => {
+    refocusedWith = opts;
     desktop.document.activeElement = focusedChild;
   };
   desktop.document.activeElement = focusedChild;
@@ -1099,13 +1149,14 @@ test("live demo places progress and results ahead of the spec matrix on phones a
     desktop.splitChildren.map((n) => n.id),
     ["phb-run-output", "phb-spec-pane"]
   );
+  assert.equal(refocusedWith?.preventScroll, true);
+  assert.equal(desktop.document.activeElement, focusedChild);
   desktop.document.activeElement = null;
   desktop.setCompact(false);
   assert.deepEqual(
     desktop.splitChildren.map((n) => n.id),
     ["phb-spec-pane", "phb-run-output"]
   );
-  assert.equal(refocused, false);
 
   desktop.host.querySelector('[data-phb-action="run"]').emit("click");
   assert.equal(desktop.scrollCalls.length, 0);

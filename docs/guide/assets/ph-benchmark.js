@@ -608,6 +608,8 @@
       deviceName: params.get("device") ?? envInfo.suggestedName,
       deviceEditedByUser: params.has("device"),
       customUpload: null, // parsed output of parseKeysOrBundle
+      uploadRevision: 0,
+      reportControlSnapshot: "",
       running: false,
       progress: null,
       error: null,
@@ -774,6 +776,7 @@
           state.presetId = report.configuration.presetId;
           state.maxSolveAttempts = report.configuration.maxSolveAttempts;
           state.solveCapEditedByUser = Boolean(redirectedRun.solveCapEditedByUser);
+          state.reportControlSnapshot = captureControlSnapshot();
           syncUrlQuery();
         }
         render();
@@ -1104,31 +1107,32 @@
       }
     }
 
+    function captureControlSnapshot() {
+      const dsInfo = resolveActiveDatasetInfo();
+      const layoutLocked =
+        dsInfo.pilotOnly ||
+        (state.datasetId === "custom" &&
+          state.customUpload?.kind === "bundle" &&
+          state.suiteMode === "tier_matrix");
+      const hashLocked =
+        state.suiteMode === "hash_sweep" ||
+        dsInfo.pilotOnly ||
+        (state.datasetId === "custom" && state.customUpload?.kind === "bundle");
+      return JSON.stringify({
+        suiteMode: state.suiteMode,
+        datasetId: state.datasetId,
+        uploadRevision: state.datasetId === "custom" ? state.uploadRevision : 0,
+        layoutId: layoutLocked ? null : state.layoutId,
+        hashFunctionId: hashLocked ? null : Number(state.hashFunctionId),
+        maxSolveAttempts: layoutLocked ? null : Number(state.maxSolveAttempts),
+        presetId: state.presetId,
+        contractMode: state.contractMode,
+      });
+    }
+
     function isReportStale(rep = state.report) {
-      if (!rep) return false;
-      const repSuite = rep.suiteMode || "tier_matrix";
-      const repDsId = rep.dataset?.id || "";
-      if (repDsId !== state.datasetId) return true;
-      if (state.datasetId === "custom") {
-        const repFile = rep.dataset?.label || "";
-        const curFile = state.customUpload?.fileName || "";
-        if (repFile !== curFile) return true;
-      }
-      if (repSuite !== state.suiteMode) return true;
-      if ((rep.configuration?.layoutId || "") !== state.layoutId) return true;
-      if ((rep.configuration?.presetId || "") !== state.presetId) return true;
-      if (
-        repSuite !== "hash_sweep" &&
-        !resolveActiveDatasetInfo().pilotOnly &&
-        Number(rep.configuration?.hashFunctionId || 0) !== Number(state.hashFunctionId)
-      ) {
-        return true;
-      }
-      const hasTp = Array.isArray(rep.results) && rep.results.some((r) => r.throughput);
-      const hasLat = Array.isArray(rep.results) && rep.results.some((r) => r.latency);
-      const repContract = hasTp && hasLat ? "both" : hasLat ? "latency" : "throughput";
-      if (repContract !== state.contractMode) return true;
-      return false;
+      if (!rep || !state.reportControlSnapshot) return false;
+      return captureControlSnapshot() !== state.reportControlSnapshot;
     }
 
     function updateResultsStaleDom() {
@@ -1164,6 +1168,8 @@
       } else if (state.chartMetric === "latency" && state.contractMode === "throughput") {
         state.chartMetric = "throughput";
       }
+      const activeRunSnapshot = captureControlSnapshot();
+      state.reportControlSnapshot = "";
       syncUrlQuery();
       render();
       revealProgressOnStart();
@@ -1345,6 +1351,9 @@
         const wasCancelled = Boolean(state.error && /cancelled/i.test(state.error));
         state.running = false;
         state.progress = null;
+        if (state.report) {
+          state.reportControlSnapshot = activeRunSnapshot;
+        }
         syncUrlQuery();
         render();
         if (!wasCancelled && !userScrolledDuringRun) {
@@ -1383,6 +1392,7 @@
         const buf = await file.arrayBuffer();
         const parsed = parseKeysOrBundle(buf, { fileName: file.name });
         state.customUpload = parsed;
+        state.uploadRevision += 1;
         state.datasetId = "custom";
         if (parsed.kind === "bundle" && parsed.header) {
           if (parsed.header.algorithmId === 1) {
