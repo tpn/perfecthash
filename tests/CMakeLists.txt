@@ -1099,6 +1099,9 @@ if(PERFECTHASH_HAS_CUDA)
             LABELS "cuda" ENVIRONMENT "PH_CUDA_LINK64=1")
 
         add_executable(perfecthash_cuda_link64_test CudaLink64Test.c)
+        # Like the CLI, the C test links to a library with a C++ runtime.
+        set_target_properties(perfecthash_cuda_link64_test PROPERTIES
+            LINKER_LANGUAGE CXX)
         target_link_libraries(perfecthash_cuda_link64_test PRIVATE
             PerfectHashCuda CUDA::cudart)
         target_compile_definitions(perfecthash_cuda_link64_test PRIVATE
@@ -1130,7 +1133,8 @@ if(PERFECTHASH_HAS_CUDA)
         # screen run that keeps its verdict readback honest.
         add_executable(perfecthash_cuda_link64_bench CudaLink64Bench.c)
         set_target_properties(perfecthash_cuda_link64_bench PROPERTIES
-            OUTPUT_NAME PhCudaLink64Bench)
+            OUTPUT_NAME PhCudaLink64Bench
+            LINKER_LANGUAGE CXX)
         target_link_libraries(perfecthash_cuda_link64_bench PRIVATE
             PerfectHashCuda CUDA::cudart)
         target_compile_definitions(perfecthash_cuda_link64_bench PRIVATE

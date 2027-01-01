@@ -306,15 +306,21 @@ jobs:
           "CUDA_PATH=$cuda" >> $env:GITHUB_ENV
           "$cuda\bin" >> $env:GITHUB_PATH
           "$cuda\bin\x64" >> $env:GITHUB_PATH
-      - name: Compile PerfectHashCuda without a GPU
+      - name: Compile PerfectHash CUDA targets without a GPU
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           cmake --preset ninja-multi-cuda -DCMAKE_CUDA_ARCHITECTURES=89 `
             "-DCMAKE_CUDA_COMPILER=$env:CUDA_PATH/bin/nvcc.exe" "-DCUDAToolkit_ROOT=$env:CUDA_PATH" `
-            -DBUILD_TESTING=OFF -DPERFECTHASH_ENABLE_LLVM=OFF
-          # Naming the target makes a skipped CUDA configuration fail the job.
-          cmake --build build-cuda --config Release --target PerfectHashCuda --parallel 2
+            -DPERFECTHASH_BUILD_PROFILE=full -DPERFECTHASH_ENABLE_LLVM=OFF
+          # Naming the targets makes a skipped CUDA configuration fail the job
+          # and exercises Windows CUDA host and internal C test targets.
+          cmake --build build-cuda --config Release --target `
+            PerfectHash PerfectHashOnlineCore PerfectHashCuda `
+            perfecthash_cuda_solve_failure_test perfecthash_cuda_link64_test `
+            perfecthash_cuda_link64_context perfecthash_cuda_coverage_test `
+            perfecthash_unit_tests `
+            --parallel 2
 
   masm:
     needs: lint

@@ -1753,6 +1753,9 @@ StageChm02Keys(
     PVOID Staging = NULL;
     ULONGLONG Count = Keys->NumberOfKeys.QuadPart;
     BOOLEAN InPlace;
+#ifdef PH_WINDOWS
+    PRTL Rtl = Keys->Rtl;
+#endif
 
     //
     // A bulk solve can move from independent workers to a single
@@ -2406,6 +2409,9 @@ Return Value:
     PPH_CU_DEVICE_CONTEXTS DeviceContexts;
     PH_CU_FIXED_SEED1_SEARCH Search;
     PH_CU_FIXED_SEED1_RESULT SearchResult;
+#ifdef PH_WINDOWS
+    PRTL Rtl = Context->Rtl;
+#endif
 
     ZeroStructInline(Search);
     ZeroStructInline(SearchResult);
