@@ -4009,8 +4009,8 @@ PhOnlineJitFreeCudaTableData(
     free(TableData);
 }
 
-PH_ONLINE_JIT_API
 _Success_(return == 0)
+PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitImportCompactPilot(
     _In_ const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR *Descriptor,
@@ -6925,16 +6925,14 @@ PhOnlineJitPrepareExactEntries(
 
 PH_ONLINE_JIT_API
 _Success_(return == 0)
+_Pre_satisfies_(NumberOfKeys == 0 || (Keys && Verify && Rows))
 int32_t
 PhOnlineJitLookupExact32(
     _In_ PH_ONLINE_JIT_TABLE *Table,
-    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
-    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const uint32_t *Keys,
+    _In_reads_opt_(NumberOfKeys) const uint32_t *Keys,
     _In_ size_t NumberOfKeys,
-    _When_(NumberOfKeys != 0, _In_)
-    _When_(NumberOfKeys == 0, _In_opt_) const PH_ONLINE_JIT_VERIFY *Verify,
-    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
-    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Rows
+    _In_opt_ const PH_ONLINE_JIT_VERIFY *Verify,
+    _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
     )
 {
     return PhLookupBatch(Table,
@@ -6947,16 +6945,14 @@ PhOnlineJitLookupExact32(
 
 PH_ONLINE_JIT_API
 _Success_(return == 0)
+_Pre_satisfies_(NumberOfKeys == 0 || (Keys && Verify && Rows))
 int32_t
 PhOnlineJitLookupExact64(
     _In_ PH_ONLINE_JIT_TABLE *Table,
-    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
-    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const uint64_t *Keys,
+    _In_reads_opt_(NumberOfKeys) const uint64_t *Keys,
     _In_ size_t NumberOfKeys,
-    _When_(NumberOfKeys != 0, _In_)
-    _When_(NumberOfKeys == 0, _In_opt_) const PH_ONLINE_JIT_VERIFY *Verify,
-    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
-    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Rows
+    _In_opt_ const PH_ONLINE_JIT_VERIFY *Verify,
+    _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
     )
 {
     return PhLookupBatch(Table,

@@ -639,8 +639,8 @@ PhIndexProjected128(
     return PhOnlineJitIndex64(Table, Projected, Index);
 }
 
-PH_ONLINE_JIT_API
 _Success_(return == 0)
+PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitIndex128(
     _In_ PH_ONLINE_JIT_TABLE *Table,
