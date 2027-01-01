@@ -211,7 +211,8 @@ public:
             auto wait_until = [&](uint64_t due) {
                 for (;;) {
                     const auto now = now_ns();
-                    require(now < deadline && !cancel.load(std::memory_order_relaxed),
+                    require(now < deadline, "Send trial timeout");
+                    require(!cancel.load(std::memory_order_relaxed),
                             "UD sender stopped");
                     if (now >= due) return now;
                 }
@@ -284,7 +285,8 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
     link.start(t, control_peer);
 
     const auto start = now_ns();
-    const auto deadline = start + 6 * second;
+    // Match receive_trial() until the duration has been announced.
+    auto deadline = start + 5 * second;
     unsigned offered = 0;
     uint64_t elapsed = 0, stop = deadline;
     bool announced = false;
@@ -306,8 +308,11 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
         }
         if (offered == t.packets && !announced &&
             (t.dedicated || now_ns() - start >= elapsed)) {
+            // The final submit or worker handoff can cross the deadline.
+            require(now_ns() < deadline, "Send trial timeout");
             control_send(*link.control, elapsed);
             announced = true;
+            deadline += second; // Extra time is only for draining echoes.
             stop = now_ns() + second / 4;
         }
 
@@ -384,6 +389,18 @@ void test_dedicated_sender() {
     while (!sender.finished(ns)) {}
     require(offered == t.packets && ns >= second * t.packets / t.rate,
             "Incomplete paced send");
+
+    DedicatedSender expired(t);
+    expired.start(now_ns(), [](unsigned, unsigned) {
+        throw std::logic_error("Submitted after deadline");
+    });
+    bool timed_out = false;
+    try {
+        while (!expired.finished(ns)) {}
+    } catch (const std::runtime_error&) {
+        timed_out = true;
+    }
+    require(timed_out, "Expired sender did not time out");
 
     DedicatedSender failed(t);
     failed.start(now_ns() + 6 * second, [](unsigned, unsigned) {
