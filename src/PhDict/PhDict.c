@@ -529,11 +529,12 @@ PhDictCompareSlots(
 }
 
 static inline
+_Success_(return != 0)
 int
 PhDictPack(
     _In_ PCPH_DICT Dict,
     _Inout_ uint8_t *Data,
-    _Out_ uint8_t *Record,
+    _Inout_updates_bytes_(Dict->Stride) uint8_t *Record,
     _In_ uint64_t Key,
     _In_ uint32_t Row,
     _In_ uint32_t Slot,

@@ -165,6 +165,9 @@ Abstract:
 #ifndef _Out_writes_bytes_opt_
 #define _Out_writes_bytes_opt_(Bytes)
 #endif
+#ifndef _Out_writes_bytes_to_
+#define _Out_writes_bytes_to_(Capacity, Written)
+#endif
 #ifndef _Out_writes_bytes_to_opt_
 #define _Out_writes_bytes_to_opt_(Capacity, Written)
 #endif

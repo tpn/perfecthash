@@ -17,6 +17,7 @@ SPDX-License-Identifier: Apache-2.0
 #include <vector>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <random>
 
 extern "C" HRESULT TestCreateArgvW(
@@ -611,6 +612,124 @@ TEST_F(PerfectHashArgvTests, BinaryPublicationCountsUtf8Bytes) {
 }
 #endif
 
+UNICODE_STRING AsString(std::wstring &Name) {
+  UNICODE_STRING String = {};
+  String.Buffer = Name.data();
+  String.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
+  String.MaximumLength = String.Length + sizeof(WCHAR);
+  return String;
+}
+
+auto NewTestPath(PICLASSFACTORY Factory) {
+  PPERFECT_HASH_PATH Path = nullptr;
+  EXPECT_EQ(S_OK, Factory->Vtbl->CreateInstance(
+      Factory, nullptr, PH_TEST_IID(IID_PERFECT_HASH_PATH),
+      reinterpret_cast<void **>(&Path)));
+  auto Release = [](PPERFECT_HASH_PATH Value) { Value->Vtbl->Release(Value); };
+  return std::unique_ptr<PERFECT_HASH_PATH, decltype(Release)>(Path, Release);
+}
+
+TEST_F(PerfectHashArgvTests, PathCreateSizesParsedBaseAndClearsStream) {
+  auto Source = NewTestPath(classFactory_);
+  auto Dest = NewTestPath(classFactory_);
+  if (!Source || !Dest) {
+    FAIL() << "CreateInstance returned no path";
+  }
+#ifdef PH_WINDOWS
+  std::wstring Name = L"C:\\tmp\\A.keys:old";
+#else
+  std::wstring Name = L"/tmp/A.keys:old";
+#endif
+  auto Input = AsString(Name);
+  ASSERT_EQ(S_OK, Source->Vtbl->Copy(Source.get(), &Input, nullptr, nullptr));
+  std::wstring Suffix = L"abcdefghijklmnop.bin";
+  auto Extension = AsString(Suffix);
+  UNICODE_STRING Empty = {};
+  PCPERFECT_HASH_PATH_PARTS Parts = nullptr;
+  ASSERT_EQ(S_OK, Dest->Vtbl->Create(Dest.get(), Source.get(), nullptr, nullptr,
+                                     nullptr, nullptr, &Extension, &Empty,
+                                     &Parts, nullptr));
+  if (!Parts || !Parts->BaseNameA.Buffer || !Parts->BaseNameUpperA.Buffer) {
+    FAIL() << "Missing parsed base name";
+  }
+  EXPECT_EQ(0, Parts->StreamName.Length);
+  EXPECT_EQ(3 * sizeof(WCHAR), Parts->Extension.Length);
+  EXPECT_STREQ("A_abcdefghijklmnop", Parts->BaseNameA.Buffer);
+  EXPECT_STREQ("A_ABCDEFGHIJKLMNOP", Parts->BaseNameUpperA.Buffer);
+
+  auto Wide = NewTestPath(classFactory_);
+  if (!Wide) {
+    FAIL() << "CreateInstance returned no path";
+  }
+  std::wstring Base = L"\u0141-name";
+  auto Replacement = AsString(Base);
+  ASSERT_EQ(S_OK, Wide->Vtbl->Create(Wide.get(), Source.get(), nullptr, nullptr,
+                                     &Replacement, nullptr, nullptr, &Empty,
+                                     &Parts, nullptr));
+  if (!Parts || !Parts->BaseName.Buffer) {
+    FAIL() << "Missing wide base name";
+  }
+  EXPECT_EQ(L"\u0141_name", std::wstring(Parts->BaseName.Buffer,
+                                      Parts->BaseName.Length / sizeof(WCHAR)));
+  EXPECT_EQ(nullptr, Parts->BaseNameA.Buffer);
+}
+
+#ifdef PH_WINDOWS
+TEST_F(PerfectHashArgvTests, PathCreateChecksLengthAfterAddingDevicePrefix) {
+  auto Source = NewTestPath(classFactory_);
+  auto Dest = NewTestPath(classFactory_);
+  if (!Source || !Dest) {
+    FAIL() << "CreateInstance returned no path";
+  }
+  std::wstring Name = L"C:\\tmp\\A.keys";
+  auto Input = AsString(Name);
+  ASSERT_EQ(S_OK, Source->Vtbl->Copy(Source.get(), &Input, nullptr, nullptr));
+  std::wstring Dir = L"C:\\";
+  Dir.resize(32764, L'x');
+  auto Directory = AsString(Dir);
+  EXPECT_EQ(PH_E_STRING_BUFFER_OVERFLOW, Dest->Vtbl->Create(
+      Dest.get(), Source.get(), &Directory, nullptr, nullptr, nullptr,
+      nullptr, nullptr, nullptr, nullptr));
+}
+
+TEST_F(PerfectHashArgvTests, CreatesExtendedDrivePathParents) {
+  std::random_device Entropy;
+  retryDirectory_ = std::filesystem::temp_directory_path() /
+      ("ph-drive-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(retryDirectory_));
+  const auto Target = retryDirectory_ / "new" / "child" / "out";
+  auto Name = L"\\\\?\\" + Target.wstring();
+  auto Directory = AsString(Name);
+  ASSERT_EQ(S_OK, context_->Vtbl->SetBaseOutputDirectory(context_, &Directory));
+  EXPECT_TRUE(std::filesystem::is_directory(Target));
+}
+#else
+TEST_F(PerfectHashArgvTests, PathCopyAndCreateKeepRootAndRelativeNames) {
+  for (std::wstring Name : {L"/k.keys", L"/tmp", L"k.keys", L"k", L"ab"}) {
+    auto Source = NewTestPath(classFactory_);
+    auto Dest = NewTestPath(classFactory_);
+    if (!Source || !Dest) {
+      FAIL() << "CreateInstance returned no path";
+    }
+    auto Input = AsString(Name);
+    Input.MaximumLength = Input.Length;
+    PCPERFECT_HASH_PATH_PARTS Parts = nullptr;
+    ASSERT_EQ(S_OK, Source->Vtbl->Copy(Source.get(), &Input, &Parts, nullptr));
+    if (!Parts) {
+      FAIL() << "Missing path parts";
+    }
+    EXPECT_EQ(Name.front() == L'/' ? sizeof(WCHAR) : 0, Parts->Directory.Length);
+    ASSERT_EQ(S_OK, Dest->Vtbl->Create(Dest.get(), Source.get(), nullptr, nullptr,
+                                       nullptr, nullptr, nullptr, nullptr,
+                                       &Parts, nullptr));
+    if (!Parts || !Parts->FullPath.Buffer) {
+      FAIL() << "Missing full path";
+    }
+    EXPECT_EQ(Name, Parts->FullPath.Buffer);
+  }
+}
+#endif
+
 TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
   std::random_device Entropy;
   const auto Root = std::filesystem::temp_directory_path() /
@@ -630,13 +749,6 @@ TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
                          PerfectHashHashMultiplyShiftRFunctionId,
                          PerfectHashAndMaskFunctionId, retryKeys_, &Flags, nullptr));
 
-  auto AsString = [](std::wstring &Name) {
-    UNICODE_STRING String = {};
-    String.Buffer = Name.data();
-    String.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
-    String.MaximumLength = String.Length + sizeof(WCHAR);
-    return String;
-  };
   const auto File = Root / "Existing.txt";
   std::ofstream(File) << "keep";
   ASSERT_TRUE(std::filesystem::is_regular_file(File));
@@ -2221,7 +2333,9 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
            "--BestCoverageType=HighestGpuSectorRank",
            "--BestCoverageAttempts=1"}));
   {
-    const auto [headers, row] = parseFirstCsv(tableOut);
+    const auto Csv = parseFirstCsv(tableOut);
+    const auto &headers = Csv.first;
+    const auto &row = Csv.second;
     ASSERT_EQ(headers.size(), row.size());
     auto colVal = [&](const std::string &name) -> std::string {
       for (size_t i = 0; i < headers.size(); ++i) {
@@ -2350,7 +2464,9 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
         Args.push_back("--BestCoverageAttempts=1");
       }
       ASSERT_EQ(S_OK, runFreshContext(false, Args));
-      const auto [Columns, Values] = parseFirstCsv(Output);
+      const auto Row = parseFirstCsv(Output);
+      const auto &Columns = Row.first;
+      const auto &Values = Row.second;
       ASSERT_EQ(Columns.size(), Values.size());
       auto Field = [&](const std::string &Name) -> std::string {
         for (size_t Index = 0; Index < Columns.size(); ++Index) {
@@ -2678,7 +2794,9 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
            "--BestCoverageType=HighestGpuSectorRank",
            "--BestCoverageAttempts=1"}));
   {
-    const auto [headers, row] = parseFirstCsv(bulkOut);
+    const auto Csv = parseFirstCsv(bulkOut);
+    const auto &headers = Csv.first;
+    const auto &row = Csv.second;
     ASSERT_EQ(headers.size(), row.size());
     auto colVal = [&](const std::string &name) -> std::string {
       for (size_t i = 0; i < headers.size(); ++i) {
@@ -2749,7 +2867,9 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
            "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
            "--SkipTestAfterCreate", "--FixedAttempts=5"}));
   {
-    const auto [headers, row] = parseFirstCsv(ordinaryOut);
+    const auto Csv = parseFirstCsv(ordinaryOut);
+    const auto &headers = Csv.first;
+    const auto &row = Csv.second;
     ASSERT_EQ(headers.size(), row.size());
     auto colVal = [&](const std::string &name) -> std::string {
       for (size_t i = 0; i < headers.size(); ++i) {

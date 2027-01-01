@@ -274,7 +274,6 @@ Return Value:
     PRTL Rtl;
     USHORT Index;
     USHORT Count;
-    USHORT BaseNameSubtract = 0;
     PWSTR Start;
     PWSTR End;
     PWSTR Char;
@@ -285,7 +284,6 @@ Return Value:
     PWSTR LastSlash = NULL;
     PWSTR LastColon = NULL;
     HRESULT Result = S_OK;
-    BOOLEAN Found = FALSE;
     BOOLEAN Valid;
     HRESULT ResetResult;
 
@@ -313,242 +311,105 @@ Return Value:
     End = (PWSTR)RtlOffsetToPointer(Start, Path->FullPath.Length);
 
     //
-    // Reverse through the string and find the first dot or slash.
+    // Look for the last separator, including a possible root at Start.
+    // A dot in the stream name does not delimit the extension.
     //
 
-    Count = Path->FullPath.Length / sizeof(WCHAR);
-
-    for (Index = 0, Char = End; Index < Count; Index++, Char--) {
-        if (*Char == L'.') {
-            LastDot = Char;
-            Found = TRUE;
-            break;
-        } else if (*Char == PATHSEP) {
+    Char = End;
+    while (Char > Start) {
+        Char--;
+        if (*Char == PATHSEP) {
             LastSlash = Char;
-            Found = TRUE;
             break;
+        } else if (*Char == L':') {
+            LastColon = Char;
+            LastDot = NULL;
+        } else if (*Char == L'.' && !LastDot) {
+            LastDot = Char;
         }
     }
 
-    if (!Found) {
+#ifdef PH_WINDOWS
+    if (!LastSlash) {
         goto Error;
     }
+#endif
 
-    ASSERT((LastSlash && !LastDot) || (!LastSlash && LastDot));
+    Path->FileName.Buffer = LastSlash ? LastSlash + 1 : Start;
+    Path->FileName.Length = (USHORT)RtlPointerToOffset(Path->FileName.Buffer,
+                                                       End);
+    Path->FileName.MaximumLength = Path->FileName.Length;
 
-    Char++;
+    //
+    // Strip the stream and extension in order. Char always points one
+    // character past the part of the file name still to be parsed.
+    //
+
+    Char = End;
+    if (LastColon) {
+        if (LastColon + 1 == End) {
+            goto Error;
+        }
+        Path->StreamName.Buffer = LastColon + 1;
+        Path->StreamName.Length = (USHORT)RtlPointerToOffset(LastColon + 1,
+                                                              Char);
+        Path->StreamName.MaximumLength = Path->StreamName.Length;
+        Char = LastColon;
+    }
 
     if (LastDot) {
-        Path->Extension.Buffer = Char;
-        Path->Extension.Length = (USHORT)RtlPointerToOffset(Char, End);
+        Path->Extension.Buffer = LastDot + 1;
+        Path->Extension.Length = (USHORT)RtlPointerToOffset(LastDot + 1, Char);
         Path->Extension.MaximumLength = Path->Extension.Length;
-        BaseNameSubtract = sizeof(WCHAR) + Path->Extension.Length;
+        Char = LastDot;
     }
 
-    //
-    // Advance through the string and try see if there's a colon, indicating
-    // an NTFS stream.
-    //
-
-    Found = FALSE;
-
-    while (Char != End) {
-        if (*Char == L':') {
-            LastColon = Char;
-            Found = TRUE;
-            break;
-        }
-        Char++;
-    }
-
-    ASSERT(!Path->StreamName.Buffer);
-
-    if (Found) {
-        ASSERT(*LastColon == L':');
-        Char++;
-        ASSERT((ULONG_PTR)Char <= (ULONG_PTR)End);
-        Path->StreamName.Buffer = Char;
-        Path->StreamName.Length = (USHORT)RtlPointerToOffset(Char, End);
-        BaseNameSubtract += sizeof(WCHAR) + Path->StreamName.Length;
-
-        //
-        // Verify the stream name is at least one character long.
-        //
-
-        if (Path->StreamName.Length == 0) {
-            goto Error;
-        }
-
-        Path->StreamName.MaximumLength = Path->StreamName.Length;
-        ASSERT(RTL_LAST_CHAR(&Path->StreamName) == L'\0');
-
-        if (LastDot) {
-
-            USHORT OldLength;
-            USHORT Diff;
-
-            //
-            // Remove the stream name and ':' from the extension length.
-            //
-
-            OldLength = Path->Extension.Length;
-
-            Path->Extension.Length = (USHORT)(
-                RtlPointerToOffset(
-                    Path->Extension.Buffer,
-                    Path->StreamName.Buffer - 1
-                )
-            );
-            Path->Extension.MaximumLength = Path->Extension.Length;
-            ASSERT(RTL_LAST_CHAR(&Path->Extension) == L':');
-
-            Diff = OldLength - Path->Extension.Length;
-            BaseNameSubtract -= Diff;
-        }
-    }
-
-    //
-    // If we previously didn't find the last slash, find it now.
-    //
-
-    if (!LastSlash) {
-
-        //
-        // Reset the Char pointer back to the dot, then reverse backward looking
-        // for the first directory slash.
-        //
-
-        Found = FALSE;
-        Char = Path->Extension.Buffer - 2;
-        while (Char != Start) {
-            if (*Char == PATHSEP) {
-                Found = TRUE;
-                break;
-            }
-            Char--;
-        }
-
-        if (!Found) {
-            goto Error;
-        }
-    } else {
-        Char = LastSlash;
-    }
-
-    //
-    // Fill out the base name, file name and directory strings now that we know
-    // where the first directory separator occurs.
-    //
-
-    ASSERT(*Char == PATHSEP);
-    Char++;
-    Path->BaseName.Buffer = Char;
-    Path->BaseName.Length = (USHORT)(
-        RtlPointerToOffset(
-            Path->BaseName.Buffer,
-            End
-        )
-    );
-    Path->BaseName.Length -= BaseNameSubtract;
+    Path->BaseName.Buffer = Path->FileName.Buffer;
+    Path->BaseName.Length = (USHORT)RtlPointerToOffset(Path->BaseName.Buffer,
+                                                       Char);
     Path->BaseName.MaximumLength = Path->BaseName.Length;
 
-    if (LastDot) {
-        ASSERT(RTL_LAST_CHAR(&Path->BaseName) == L'.');
-    } else if (LastColon) {
-        ASSERT(RTL_LAST_CHAR(&Path->BaseName) == L':');
-    } else {
-        ASSERT(RTL_LAST_CHAR(&Path->BaseName) == L'\0');
-    }
-
-    Path->FileName.Buffer = Char;
-    Path->FileName.Length = (USHORT)(
-        RtlPointerToOffset(
-            Path->FileName.Buffer,
-            End
-        )
-    );
-    Path->FileName.MaximumLength = Path->FileName.Length;
-    ASSERT(RTL_LAST_CHAR(&Path->FileName) == L'\0');
+    //
+    // A bare name has no directory. Preserve the root for a name like /k.
+    //
 
     Path->Directory.Buffer = Start;
-    Path->Directory.Length = (USHORT)(
-        RtlPointerToOffset(
-            Path->Directory.Buffer,
-            Path->FileName.Buffer
-        )
-    ) - sizeof(WCHAR);
+    if (LastSlash) {
+        Path->Directory.Length = (LastSlash == Start ?
+                                  sizeof(WCHAR) :
+                                  (USHORT)RtlPointerToOffset(Start, LastSlash));
+    }
     Path->Directory.MaximumLength = Path->Directory.Length;
-    ASSERT(RTL_LAST_CHAR(&Path->Directory) == PATHSEP);
 
 #ifdef PH_WINDOWS
     //
-    // Extract the drive depending on where the first colon lives.
+    // The drive letter follows the optional extended path prefix.
     //
 
-    if (Path->Directory.Buffer[1] == L':') {
-
-        //
-        // Path is in the normal Windows format, e.g. C:\Temp.
-        //
-
+    Char = Start;
+    if (IsDevicePathInDrivePathFormat(Start, End)) {
+        Char += 4;
+    }
+    if (LastSlash - Char >= 2 && Char[1] == L':') {
+        Path->Drive.Buffer = Char;
         Path->Drive.Length = sizeof(WCHAR);
         Path->Drive.MaximumLength = Path->Drive.Length;
-        Path->Drive.Buffer = Start;
-
-    } else {
-
-        //
-        // Check for device path format where the drive is explicit,
-        // e.g. \\?\C:\Temp.
-        //
-
-        if (IsDevicePathInDrivePathFormat(Start, End)) {
-
-            //
-            // Path is in the drive path format, e.g. \\?\C:\Temp.  Scan
-            // forward from the current position to the start of the file
-            // name buffer and look for a colon.
-            //
-
-            Found = FALSE;
-            while (Char != Path->FileName.Buffer) {
-                if (*Char == L':') {
-                    Found = TRUE;
-                    break;
-                }
-                Char++;
-            }
-
-            ASSERT(!Path->Drive.Buffer);
-
-            if (Found) {
-                ASSERT(*Char == L':');
-                Char--;
-                Path->Drive.Buffer = Char;
-                Path->Drive.Length = sizeof(WCHAR);
-                Path->Drive.MaximumLength = Path->Drive.Length;
-            }
-
-        } else {
-
-            //
-            // We couldn't find a conventional "drive" letter (perhaps because
-            // the path was a network share, e.g. \\foo\bar), so, don't fill
-            // out anything for the Path->Drive member.
-            //
-
-            NOTHING;
-        }
     }
-#endif // PH_WINDOWS
+#endif
 
     //
     // Verify the base name is a valid C identifier.  (Handle the first char
     // separately, ensuring it doesn't start with a number.)
     //
 
-    Char = Path->BaseName.Buffer;
+    Count = Path->BaseName.Length / sizeof(WCHAR);
+    if (Count >= Path->BaseNameA.MaximumLength ||
+        Count >= Path->BaseNameUpperA.MaximumLength) {
+        Result = PH_E_STRING_BUFFER_OVERFLOW;
+        goto Error;
+    }
 
+    Char = Path->BaseName.Buffer;
     Wide = *Char++;
 
     Valid = (
@@ -567,7 +428,6 @@ Return Value:
 
         Path->BaseNameA.Buffer[0] = (CHAR)Wide;
 
-        Count = Path->BaseName.Length / sizeof(WCHAR);
         Path->BaseNameA.Length = Count;
 
         for (Index = 1; Index < Count; Index++) {
@@ -648,7 +508,6 @@ Return Value:
         //
 
         Path->BaseNameUpperA.Length = Path->BaseNameA.Length;
-        Path->BaseNameUpperA.MaximumLength = Path->BaseNameA.MaximumLength;
 
         Base = Path->BaseNameA.Buffer;
         for (Index = 0; Index < Path->BaseNameUpperA.Length; Index++) {
@@ -660,6 +519,8 @@ Return Value:
 
             Path->BaseNameUpperA.Buffer[Index] = Upper;
         }
+
+        Path->BaseNameUpperA.Buffer[Path->BaseNameUpperA.Length] = '\0';
 
         //
         // Wire up the uppercase table name in the same fashion as the table
@@ -700,6 +561,15 @@ Error:
 End:
 
     return Result;
+}
+
+static
+BOOLEAN
+IsValidPathString(
+    _In_ PCUNICODE_STRING String
+    )
+{
+    return IsValidUnicodeString(String) && String->Length % sizeof(WCHAR) == 0;
 }
 
 PERFECT_HASH_PATH_COPY PerfectHashPathCopy;
@@ -744,6 +614,7 @@ Return Value:
     PRTL Rtl;
     ULONG AllocSize;
     ULONG AlignedMaxLength;
+    ULONG BaseNameCapacity;
     PVOID BaseAddress;
     HRESULT ResetResult;
     HRESULT Result = S_OK;
@@ -763,7 +634,7 @@ Return Value:
         return E_POINTER;
     }
 
-    if (!IsValidUnicodeString(Source)) {
+    if (!IsValidPathString(Source)) {
         return E_INVALIDARG;
     }
 
@@ -788,14 +659,13 @@ Return Value:
     Allocator = Path->Allocator;
 
     //
-    // We need to allocate space for the BaseNameA and BaseNameUpperA buffers,
-    // but we haven't extracted the parts of the path yet to know how long the
-    // base name is.  So, just triple the size of the incoming source string.
-    // It's a bit wasteful, but it's not the end of the world.
+    // A counted source may have no spare WCHAR for the terminator.
+    // Allow both ASCII buffers to hold the entire name plus a terminator.
     //
 
-    AlignedMaxLength = ALIGN_UP_POINTER(Source->MaximumLength);
-    AllocSize = (AlignedMaxLength * sizeof(WCHAR)) + AlignedMaxLength;
+    AlignedMaxLength = ALIGN_UP_POINTER(Source->MaximumLength + sizeof(WCHAR));
+    BaseNameCapacity = ALIGN_UP_POINTER(Source->Length / sizeof(WCHAR) + 1);
+    AllocSize = AlignedMaxLength + 2 * BaseNameCapacity;
 
     BaseAddress = Allocator->Vtbl->Calloc(Allocator, 1, AllocSize);
 
@@ -819,11 +689,11 @@ Return Value:
     Path->BaseNameA.Buffer = (PSTR)(
         RtlOffsetToPointer(
             BaseAddress,
-            ALIGN_UP_POINTER(Source->MaximumLength)
+            AlignedMaxLength
         )
     );
     Path->BaseNameA.Length = 0;
-    Path->BaseNameA.MaximumLength = ALIGN_UP_POINTER(Source->MaximumLength);
+    Path->BaseNameA.MaximumLength = (USHORT)BaseNameCapacity;
 
     Path->BaseNameUpperA.Buffer = (PSTR)(
         RtlOffsetToPointer(
@@ -967,7 +837,8 @@ Return Value:
     USHORT Index;
     USHORT FullPathLength;
     USHORT BaseNameLength;
-    USHORT DirectoryLength;
+    ULONG DirectoryLength;
+    ULONG SeparatorLength = sizeof(WCHAR);
     USHORT ExtensionLength;
     USHORT StreamNameLength;
     USHORT BaseNameSuffixLength;
@@ -1052,7 +923,7 @@ Return Value:
     if (!ARGUMENT_PRESENT(NewDirectory)) {
         Directory = &ExistingPath->Directory;
     } else {
-        if (!IsValidUnicodeString(NewDirectory)) {
+        if (!IsValidPathString(NewDirectory)) {
             Result = E_INVALIDARG;
             PH_ERROR(PerfectHashPathCreate_NewDirectory, Result);
             goto Error;
@@ -1065,8 +936,10 @@ Return Value:
     // Verify the length of the directory does not include a trailing slash.
     //
 
-    Wide = RTL_SECOND_LAST_CHAR(Directory);
-    if (Wide == PATHSEP) {
+    if (Directory->Length == 0 ||
+        (Directory->Length == sizeof(WCHAR) && *Directory->Buffer == PATHSEP)) {
+        SeparatorLength = 0;
+    } else if (RTL_SECOND_LAST_CHAR(Directory) == PATHSEP) {
         Result = E_INVALIDARG;
         PH_ERROR(PerfectHashPathCreate_DirectorySlash, Result);
         goto Error;
@@ -1091,7 +964,7 @@ Return Value:
     //
 
     if (!HasDrivePath) {
-        DirectoryLength += ((USHORT)strlen("\\\\?\\") * sizeof(WCHAR));
+        DirectoryLength += 4 * sizeof(WCHAR);
     }
 
 #else // PH_WINDOWS
@@ -1103,7 +976,7 @@ Return Value:
     //
 
     if (ARGUMENT_PRESENT(DirectorySuffix)) {
-        if (!IsValidUnicodeString(DirectorySuffix)) {
+        if (!IsValidPathString(DirectorySuffix)) {
             Result = E_INVALIDARG;
             PH_ERROR(PerfectHashPathCreate_DirectorySuffix, Result);
             goto Error;
@@ -1134,7 +1007,7 @@ Return Value:
     //
 
     if (ARGUMENT_PRESENT(NewBaseName)) {
-        if (!IsValidUnicodeString(NewBaseName)) {
+        if (!IsValidPathString(NewBaseName)) {
             Result = E_INVALIDARG;
             PH_ERROR(PerfectHashPathCreate_NewBaseName, Result);
             goto Error;
@@ -1166,14 +1039,13 @@ Return Value:
     }
 
     BaseNameLength = BaseName->Length;
-    BaseNameALength.LongPart = BaseNameLength / sizeof(WCHAR);
 
     //
     // BaseNameSuffix
     //
 
     if (ARGUMENT_PRESENT(BaseNameSuffix)) {
-        if (!IsValidUnicodeString(BaseNameSuffix)) {
+        if (!IsValidPathString(BaseNameSuffix)) {
             Result = E_INVALIDARG;
             PH_ERROR(PerfectHashPathCreate_BaseNameSuffix, Result);
             goto Error;
@@ -1185,14 +1057,14 @@ Return Value:
     }
 
     BaseNameSuffixLength = NewBaseNameSuffix->Length;
-    BaseNameALength.LongPart += BaseNameSuffixLength / sizeof(WCHAR);
 
     //
     // NewExtension
     //
 
     if (ARGUMENT_PRESENT(NewExtension)) {
-        if (!IsValidOrEmptyUnicodeString(NewExtension)) {
+        if (!IsEmptyUnicodeString(NewExtension) &&
+            !IsValidPathString(NewExtension)) {
             Result = E_INVALIDARG;
             PH_ERROR(PerfectHashPathCreate_NewExtension, Result);
             goto Error;
@@ -1213,35 +1085,29 @@ Return Value:
     //
 
     if (ARGUMENT_PRESENT(NewStreamName)) {
-        if (!IsValidOrEmptyUnicodeString(NewStreamName)) {
+        if (!IsEmptyUnicodeString(NewStreamName) &&
+            !IsValidPathString(NewStreamName)) {
             Result = E_INVALIDARG;
             PH_ERROR(PerfectHashPathCreate_NewStreamName, Result);
             goto Error;
         } else {
-            HasStream = TRUE;
             StreamName = NewStreamName;
         }
     } else if (IsValidUnicodeString(&ExistingPath->StreamName)) {
-        HasStream = TRUE;
         StreamName = &ExistingPath->StreamName;
     } else {
         StreamName = &EmptyString;
     }
 
     StreamNameLength = StreamName->Length;
-    if (HasStream) {
-        ASSERT(StreamNameLength > 0);
-    } else {
-        ASSERT(StreamNameLength == 0);
-    }
+    HasStream = (StreamNameLength > 0);
 
     //
     // Calculate the allocation size.  Things are broken down explicitly to
     // aid debugging.
     //
 
-    AllocSize.LongPart = DirectoryLength;
-    AllocSize.LongPart += sizeof(WCHAR);
+    AllocSize.LongPart = DirectoryLength + SeparatorLength;
 
     if (DirectorySuffixLength) {
         AllocSize.LongPart += DirectorySuffixLength;
@@ -1304,11 +1170,12 @@ Return Value:
     FullPathMaximumLength = AllocSize.LowPart;
 
     //
-    // Align the base name ASCII representation length up to an 8-byte boundary
-    // and verify we haven't overflowed.  We add 1 to account for the trailing
-    // NULL (which *isn't* included in BaseNameA.Length).
+    // ExtractParts uses the last dot before the stream. A compound
+    // extension may therefore contribute to the parsed base name.
     //
 
+    BaseNameALength.LongPart = (BaseNameLength + BaseNameSuffixLength +
+                                ExtensionLength) / sizeof(WCHAR);
     BaseNameAMaximumLength.LongPart = ALIGN_UP_POINTER(
         ((ULONG_PTR)BaseNameALength.LongPart + 1)
     );
@@ -1383,7 +1250,9 @@ Return Value:
     ExpectedDest = (PWSTR)RtlOffsetToPointer(BaseAddress, DirectoryLength);
     CHECK_DEST();
 
-    *Dest++ = PATHSEP;
+    if (SeparatorLength) {
+        *Dest++ = PATHSEP;
+    }
 
     //
     // Copy the directory suffix, if applicable.
@@ -1399,7 +1268,7 @@ Return Value:
                 BaseAddress,
                 (
                     DirectoryLength +
-                    sizeof(WCHAR) +
+                    SeparatorLength +
                     DirectorySuffixLength
                 )
             )
@@ -1431,7 +1300,7 @@ Return Value:
                 Wide = L'_';
             }
 
-            *Dest++ = (CHAR)Wide;
+            *Dest++ = Wide;
         }
 
     }
@@ -1441,7 +1310,7 @@ Return Value:
             BaseAddress,
             (
                 DirectoryLength +
-                sizeof(WCHAR) +
+                SeparatorLength +
                 (
                     DirectorySuffixLength ?
                     DirectorySuffixLength + sizeof(WCHAR) :
@@ -1790,7 +1659,7 @@ Return Value:
         goto Error;
     }
 
-    Index = Path->Drive.Length / sizeof(WCHAR);
+    Index = (USHORT)(Path->Drive.Buffer - Part.Buffer + 1);
 
     //
     // Sanity check we're pointing at a colon.

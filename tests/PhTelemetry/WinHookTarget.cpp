@@ -463,8 +463,13 @@ main(
 {
     std::thread Held;
 #if PH_A64
-    const BYTE *Landing = (const BYTE *)PhHot;
-    BYTE OriginalLanding[8];
+    //
+    // The entry is only instruction-aligned. Read individual A64 words
+    // so the linker never needs a scaled 64-bit load from this symbol.
+    //
+
+    const volatile ULONG *Landing = (const volatile ULONG *)PhHot;
+    ULONG OriginalLanding[2] = { Landing[0], Landing[1] };
 #else
     PVOID Handler = nullptr;
     PRUNTIME_FUNCTION Table = nullptr;
@@ -476,7 +481,9 @@ main(
     char Command[32];
     const char *Reply;
 
+#if !PH_A64
     memcpy(OriginalLanding, Landing, sizeof(OriginalLanding));
+#endif
     printf("%llx", reinterpret_cast<ULONG_PTR>(GetModuleHandleW(nullptr)));
     ReportFunction((ULONG_PTR)PhRip, (ULONG_PTR)&PhRipEnd);
     ReportFunction((ULONG_PTR)PhBranch, (ULONG_PTR)&PhBranchEnd);
@@ -656,13 +663,17 @@ main(
         } else if (!strcmp(Command, "fault")) {
             Reply = PhHandled(nullptr) == 42 ? "handled" : "failed";
         } else if (!strcmp(Command, "landing")) {
+#if PH_A64
+            ULONG First = Landing[0];
+            ULONG Second = Landing[1];
+
+            if (First == OriginalLanding[0] && Second == OriginalLanding[1]) {
+                Reply = "original";
+            } else if (First == 0xd503245f &&
+                       (Second & 0xfc000000) == 0x14000000) {
+#else
             if (!memcmp(Landing, OriginalLanding, sizeof(OriginalLanding))) {
                 Reply = "original";
-#if PH_A64
-            } else if (*(const ULONG *)Landing == 0xd503245f &&
-                       (*(const ULONG *)(Landing + 4) & 0xfc000000) ==
-                       0x14000000) {
-#else
             } else if (Landing[0] == 0xe9 && Landing[5] == 0xeb &&
                        Landing[6] == 0xf9) {
 #endif

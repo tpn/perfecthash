@@ -1676,6 +1676,39 @@ TestDtoaFree(
     UNREFERENCED_PARAMETER(Allocator);
     free(Address);
 }
+
+static
+BOOLEAN
+TestDtoaFixedPointLimits(
+    VOID
+    )
+{
+    INT Mode;
+
+    for (Mode = 3; Mode <= 9; Mode += 2) {
+        INT Decimal = 0;
+        INT Sign = -1;
+        PCHAR End = NULL;
+        PCHAR Digits;
+
+        Digits = _dtoa(1.0, Mode, INT_MIN, &Decimal, &Sign, &End);
+        if (Digits) {
+            _freedtoa(Digits);
+            return FALSE;
+        }
+
+        Digits = _dtoa(1.0, Mode, INT_MIN + 1, &Decimal, &Sign, &End);
+        if (!Digits) {
+            return FALSE;
+        }
+        if (*Digits || End != Digits || Decimal != INT_MAX || Sign != 0) {
+            _freedtoa(Digits);
+            return FALSE;
+        }
+        _freedtoa(Digits);
+    }
+    return TRUE;
+}
 #endif
 
 static
@@ -1713,6 +1746,10 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
     DtoaVtbl.Free = TestDtoaFree;
     DtoaAllocator.Vtbl = &DtoaVtbl;
     _dtoa_Allocator = &DtoaAllocator;
+    if (!TestDtoaFixedPointLimits()) {
+        _dtoa_Allocator = NULL;
+        return 112;
+    }
 #endif
 
     for (Index = 0; Index < ARRAYSIZE(DoubleInputs); Index++) {

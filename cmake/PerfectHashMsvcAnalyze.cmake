@@ -14,10 +14,15 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
             continue()
         endif()
         if(NOT line MATCHES "/WX " OR NOT line MATCHES "/analyze:external- " OR
-           NOT line MATCHES "PerfectHashSal.ruleset" OR
+           NOT line MATCHES "/analyze:plugin EspXEngine[.]dll " OR
+           NOT line MATCHES "/analyze:ruleset " OR
+           NOT line MATCHES "PerfectHashSal[.]ruleset" OR
+           NOT line MATCHES "/external:W0 " OR
            NOT line MATCHES "/external:env:INCLUDE " OR
            NOT line MATCHES "/external:env:EXTERNAL_INCLUDE " OR
            line MATCHES "anglebrackets|/FAcs|/GL " OR
+           (sarif AND NOT line MATCHES "/analyze:log:format:sarif /analyze:log ") OR
+           (NOT sarif AND NOT line MATCHES "/analyze:autolog- ") OR
            (mode STREQUAL "only" AND NOT line MATCHES "/analyze:only ") OR
            (mode STREQUAL "full" AND NOT line MATCHES "/analyze "))
             message(FATAL_ERROR "Incorrect analysis flags: ${line}")
@@ -27,6 +32,12 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
     if(count EQUAL 0)
         message(FATAL_ERROR "No MSVC analysis commands found")
     endif()
+    foreach(item IN LISTS required)
+        string(FIND "${lines}" "${item}" position)
+        if(position EQUAL -1)
+            message(FATAL_ERROR "Missing MSVC analysis input: ${item}")
+        endif()
+    endforeach()
     message(STATUS "Checked ${count} MSVC analysis commands")
     return()
 endif()
@@ -58,6 +69,19 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CMAKE_CXX_FLAGS MATCHES "(^| )/EHsc
     cmake_language(DEFER CALL perfecthash_select_exception_model)
 endif()
 
+# The freestanding libraries explicitly choose /ZI or /Zi. Apply the
+# default /Zi only to the other targets to avoid D9025 in Debug.
+if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+    foreach(lang IN ITEMS C CXX)
+        set(var CMAKE_${lang}_FLAGS_DEBUG)
+        if("${${var}}" MATCHES "(^| )/Zi( |$)")
+            string(REGEX REPLACE "(^| )/Zi( |$)" " " ${var} "${${var}}")
+            add_compile_options(
+                "$<$<AND:$<CONFIG:Debug>,$<COMPILE_LANGUAGE:${lang}>,$<NOT:$<BOOL:$<TARGET_PROPERTY:PERFECTHASH_USES_NODEFAULTLIB>>>>:/Zi>")
+        endif()
+    endforeach()
+endif()
+
 if(NOT PERFECTHASH_ENABLE_MSVC_ANALYZE)
     return()
 endif()
@@ -65,6 +89,9 @@ endif()
 if(NOT CMAKE_C_COMPILER_ID STREQUAL "MSVC" OR
    NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     message(FATAL_ERROR "PERFECTHASH_ENABLE_MSVC_ANALYZE requires MSVC cl.exe for C and C++.")
+endif()
+if(PERFECTHASH_PGO_ACTIVE)
+    message(FATAL_ERROR "MSVC analysis and profile-guided optimization require separate builds.")
 endif()
 if(NOT PERFECTHASH_MSVC_ANALYZE_MODE MATCHES "^(full|only)$")
     message(FATAL_ERROR "PERFECTHASH_MSVC_ANALYZE_MODE must be full or only.")

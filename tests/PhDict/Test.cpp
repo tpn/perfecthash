@@ -768,7 +768,9 @@ CheckExceptions(
     const size_t Table = Bitmap + 8 * ((Count + 63) / 64);
     const size_t End = Table + Outliers * (4 + sizeof(Key));
     size_t Patch = Table;
-    Image Copy(ImageBytes.Size + 1);
+    Image Copy(ImageBytes.Size);
+
+    Copy.push_back(0);
 
     CHECK(Read<uint32_t>(Data + 60) == 2);
     CHECK(Read<uint32_t>(Data + 64) == 3);

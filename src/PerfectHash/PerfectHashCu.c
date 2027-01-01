@@ -1678,7 +1678,10 @@ FreeCuDeviceContextBuffers(
             if (!DeviceContext->MemoryPool || Drained) {
                 CuResult = ReleaseChm02Buffer(DeviceContext, Buffer);
             } else if (!DeviceContext->Stream) {
+                //
                 // Never enqueue an asynchronous free on an unrelated stream.
+                //
+
                 Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
                 continue;
             } else {

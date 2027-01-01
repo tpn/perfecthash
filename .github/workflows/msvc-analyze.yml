@@ -51,10 +51,11 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           ninja --version
           cmake -S . -B fast -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
             -DPERFECTHASH_ENABLE_PENTER=ON -DPERFECTHASH_ENABLE_LLVM=OFF `
             -DPERFECTHASH_ENABLE_MSVC_ANALYZE=ON -DPERFECTHASH_MSVC_ANALYZE_MODE=only `
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-          cmake -Dbuild=fast -Dmode=only -P cmake/PerfectHashMsvcAnalyze.cmake
+          cmake -Dbuild=fast -Dmode=only -Drequired=FunctionHook.dir -P cmake/PerfectHashMsvcAnalyze.cmake
           cmake --build fast --parallel
 
   deep-sal-x64:
@@ -104,7 +105,7 @@ jobs:
             -DPERFECTHASH_ENABLE_LLVM=ON "-DLLVM_DIR=$env:LLVM_DIR" -DPERFECTHASH_STATIC_LLVM=OFF `
             -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89 `
             "-DCMAKE_CUDA_COMPILER=$env:CUDA_PATH/bin/nvcc.exe" "-DCUDAToolkit_ROOT=$env:CUDA_PATH"
-          cmake -Dbuild=full -Dmode=full -P cmake/PerfectHashMsvcAnalyze.cmake
+          cmake -Dbuild=full -Dmode=full -Dsarif=ON -P cmake/PerfectHashMsvcAnalyze.cmake
           cmake --build full --parallel 2 --target all FunctionHook PerfectHashCuda PerfectHashCudaLocality PerfectHashLLVM
       - name: Check standalone examples and an offline table
         run: |
@@ -116,7 +117,7 @@ jobs:
                      "$PWD\cmake\PerfectHashSal.ruleset", '/analyze:log:format:sarif')
           foreach ($example in 'cpp-console-online-rawdog-jit','cpp-console-online-jit','sqlite-online-jit') {
             $dir = New-Item -ItemType Directory "full/sarif/$example"
-            $files = (Get-ChildItem "examples/$example/src/*.cpp").FullName
+            $files = @((Get-ChildItem "examples/$example/src/*.cpp").FullName)
             cl.exe @flags /std:c++17 /EHsc /Iinclude /external:Iexamples/sqlite-online-jit/sqlite /analyze:log "$dir\" @files
           }
           Copy-Item keys/HologramWorld-31016.keys Demo.keys
@@ -162,5 +163,7 @@ jobs:
             -DPERFECTHASH_ENABLE_MSVC_ANALYZE=ON -DPERFECTHASH_MSVC_ANALYZE_MODE=only `
             -DPERFECTHASH_ENABLE_LLVM=ON "-DLLVM_DIR=$env:LLVM_DIR" -DPERFECTHASH_STATIC_LLVM=OFF `
             -DPERFECTHASH_ENABLE_GBENCH=ON -DPERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD=ON
-          cmake -Dbuild=arm -Dmode=only -P cmake/PerfectHashMsvcAnalyze.cmake
+          cmake -Dbuild=arm -Dmode=only `
+            "-Drequired=PerfectHashLLVM.dir;Downsize64Sve2.c;GraphNeon.cpp;WinDisasmArm64.c" `
+            -P cmake/PerfectHashMsvcAnalyze.cmake
           cmake --build arm --parallel

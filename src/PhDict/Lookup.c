@@ -344,13 +344,14 @@ PhDictFind64(
 //
 
 static inline
+_Success_(return != 0)
 uint32_t
 PhDictSelect(
     _In_ PCPH_DICT Dict,
     _In_ uint64_t Key,
     _In_ uint32_t Slot,
     _In_ int Frame,
-    _Out_ uint64_t *Remainder
+    _When_(Frame != 0, _Out_) uint64_t *Remainder
     )
 {
     uint32_t Tag;
@@ -376,7 +377,7 @@ PhDictRetire(
     _In_ size_t Matches,
     _In_reads_(Matches) const uint32_t *Survivors,
     _In_ const uint32_t *Slots,
-    _In_ const uint64_t *Remainders,
+    _When_(Frame != 0, _In_) const uint64_t *Remainders,
     _In_ int Frame,
     _Inout_ uint32_t *Rows
     )
@@ -452,9 +453,10 @@ PhDictProbeBlock(
     _In_ PCPH_DICT Dict,
     _In_ const void *Keys,
     _In_ uint32_t Width,
-    _In_ size_t Block,
+    _In_range_(1, PH_DICT_BLOCK) size_t Block,
     _In_opt_ PH_ONLINE_JIT_TABLE *Compiled,
-    _Inout_updates_(Block) uint32_t *Slots,
+    _When_(Compiled != NULL, _In_reads_(Block))
+    _When_(Compiled == NULL, _Out_writes_(Block)) uint32_t *Slots,
     _Out_writes_(Block) uint32_t *Rows,
     _In_ uint32_t Layout
     )
@@ -537,7 +539,7 @@ PhDictProbeBlock(
         }
     }
     Index = Block > PH_DICT_DISTANCE ? Block - PH_DICT_DISTANCE : 0;
-    for (; Index < Block; Index++) {
+    do {
         Key = PhDictKey(Keys, Width, Index);
         if (Tagged) {
             Rows[Index] = PH_DICT_MISS;
@@ -548,8 +550,8 @@ PhDictProbeBlock(
             Rows[Index] = PhDictFullRow(Dict, Key, Slots[Index],
                                        Width, Layout);
         }
-    }
-    if (Tagged) {
+    } while (++Index < Block);
+    if (Matches) {
         PhDictRetire(Dict, Keys, Width, Matches, Survivors, Slots,
                      Remainders, Frame, Rows);
     }

@@ -80,6 +80,7 @@ PhDictKey(
 }
 
 static inline
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictIndexBatch(
     _In_ PH_ONLINE_JIT_TABLE *Table,

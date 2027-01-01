@@ -1152,7 +1152,7 @@ RunFullMatrixAndCollisionLanes(
                  ShiftIndex < ARRAYSIZE(CollisionShifts);
                  ShiftIndex++) {
                 ULONG_BYTES Seed3;
-                KEY WorkingKeys[55];
+                KEY WorkingKeys[55] = { 0 };
                 ULONG FillIndex;
                 ULONG Candidate;
                 ULONG TargetLane;

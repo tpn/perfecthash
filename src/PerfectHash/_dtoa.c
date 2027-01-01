@@ -2172,7 +2172,8 @@ _strtod(const char *s00, char **se)
 
 //
 // Fixed-point modes need both the requested digit limit and one fewer
-// digit if the decimal exponent estimate is high.
+// digit if the decimal exponent estimate is high.  When no digits
+// remain, the decimal point is -Precision, which must fit in an int.
 //
 
 static
@@ -2186,7 +2187,7 @@ DtoaGetDigitLimit(
 {
     LONGLONG Digits = (LONGLONG)Precision + Exponent + 1;
 
-    if (Digits <= INT_MIN || Digits > INT_MAX) {
+    if (Precision == INT_MIN || Digits <= INT_MIN || Digits > INT_MAX) {
         return FALSE;
     }
     *Limit = (int)Digits;

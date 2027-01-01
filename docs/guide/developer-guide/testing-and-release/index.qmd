@@ -186,6 +186,7 @@ including those included with angle brackets, and treats warnings as errors.
 
 ```powershell
 cmake -S . -B analyze -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
   -DPERFECTHASH_ENABLE_MSVC_ANALYZE=ON -DPERFECTHASH_MSVC_ANALYZE_MODE=only `
   -DPERFECTHASH_ENABLE_PENTER=ON -DPERFECTHASH_ENABLE_LLVM=OFF
 cmake --build analyze --parallel
@@ -195,6 +196,7 @@ The `only` mode runs `/analyze:only` on first-party C and C++ sources and
 tests without linking. To build binaries, select `full` (the default when
 analysis is enabled). Add `-DPERFECTHASH_MSVC_ANALYZE_SARIF=ON` to write
 reports under `sarif/` in the build directory. Analysis is off by default.
+Use separate builds for analysis and profile-guided optimization.
 
 The MSVC analysis workflow runs the x64 fast check in parallel with
 regular CI on native pull requests and pushes. Nightly runs, release branch

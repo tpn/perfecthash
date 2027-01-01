@@ -1185,7 +1185,7 @@ TEST_F(PerfectHashOnlineTests, RawDogMulshrolate4RXIndex32x8NeonAndScalarFallbac
         PERFECT_HASH_TABLE_JIT_INFO info = {};
         result = jit->Vtbl->GetInfo(jit, &info);
         jit->Vtbl->Release(jit);
-        ASSERT_GE(result, 0);
+        PH_ASSERT_SUCCEEDED(result);
         EXPECT_TRUE(info.Flags.BackendRawDog);
         EXPECT_TRUE(info.Flags.Index32x8Compiled);
         EXPECT_EQ(!!info.Flags.Index32x8Vector, use_neon);
@@ -4368,7 +4368,7 @@ TEST_F(PerfectHashOnlineTests, RawDogJitMulshrolate4RXStrictWidthsMatchIndex) {
         PERFECT_HASH_TABLE_JIT_INFO jit_info = {};
         result = jit->Vtbl->GetInfo(jit, &jit_info);
         jit->Vtbl->Release(jit);
-        ASSERT_GE(result, 0);
+        PH_ASSERT_SUCCEEDED(result);
 #if defined(PH_HAS_RAWDOG_JIT_BLOBS)
         EXPECT_EQ(jit_info.JitMaxIsa,
                   width == 4 ? PerfectHashJitMaxIsaAvx : PerfectHashJitMaxIsaAvx512);
@@ -4749,7 +4749,7 @@ TEST_F(PerfectHashOnlineTests,
     ASSERT_GE(result, 0);
 
     result = jit->Vtbl->Index32x2(jit, keys[i], keys[i + 1], &index1, &index2);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected1, index1);
     EXPECT_EQ(expected2, index2);
@@ -4783,7 +4783,7 @@ TEST_F(PerfectHashOnlineTests,
                                &index2,
                                &index3,
                                &index4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected1, index1);
     EXPECT_EQ(expected2, index2);
@@ -4843,7 +4843,7 @@ TEST_F(PerfectHashOnlineTests,
                                &index6,
                                &index7,
                                &index8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected1, index1);
     EXPECT_EQ(expected2, index2);
@@ -4900,7 +4900,7 @@ TEST_F(PerfectHashOnlineTests,
 
   PERFECT_HASH_TABLE_JIT_INFO info = {0};
   result = jit->Vtbl->GetInfo(jit, &info);
-  ASSERT_GE(result, 0);
+  PH_ASSERT_SUCCEEDED(result);
   EXPECT_TRUE(info.Flags.Index32x2Vector);
   EXPECT_TRUE(info.Flags.Index32x4Vector);
   EXPECT_TRUE(info.Flags.Index32x8Vector);
@@ -4917,7 +4917,7 @@ TEST_F(PerfectHashOnlineTests,
     ASSERT_GE(result, 0);
 
     result = jit->Vtbl->Index32x2(jit, keys[i], keys[i + 1], &index1, &index2);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected1, index1);
     EXPECT_EQ(expected2, index2);
@@ -4951,7 +4951,7 @@ TEST_F(PerfectHashOnlineTests,
                                &index2,
                                &index3,
                                &index4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected1, index1);
     EXPECT_EQ(expected2, index2);
@@ -5011,7 +5011,7 @@ TEST_F(PerfectHashOnlineTests,
                                &index6,
                                &index7,
                                &index8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected1, index1);
     EXPECT_EQ(expected2, index2);
@@ -5075,7 +5075,7 @@ TEST_F(PerfectHashOnlineTests, JitInterfaceIndex32x16MatchesSlowIndex) {
 
   PERFECT_HASH_TABLE_JIT_INFO info = {0};
   result = jit->Vtbl->GetInfo(jit, &info);
-  ASSERT_GE(result, 0);
+  PH_ASSERT_SUCCEEDED(result);
 
   if (!info.Flags.Index32x16Compiled) {
     jit->Vtbl->Release(jit);
@@ -5130,7 +5130,7 @@ TEST_F(PerfectHashOnlineTests, JitInterfaceIndex32x16MatchesSlowIndex) {
                                    &index[13],
                                    &index[14],
                                    &index[15]);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     for (size_t lane = 0; lane < 16; ++lane) {
       EXPECT_EQ(expected[lane], index[lane]);
@@ -5208,7 +5208,7 @@ void PerfectHashOnlineTests::CheckJitIndex64(
   for (size_t i = 0; i < keys.size(); ++i) {
     ULONG index = 0;
     result = jit->Vtbl->Index64(jit, keys[i], &index);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
     EXPECT_EQ(expected[i], index);
   }
 
@@ -5221,7 +5221,7 @@ void PerfectHashOnlineTests::CheckJitIndex64(
                                   keys[i + 1],
                                   &index1,
                                   &index2);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], index1);
     EXPECT_EQ(expected[i + 1], index2);
@@ -5242,7 +5242,7 @@ void PerfectHashOnlineTests::CheckJitIndex64(
                                   &index2,
                                   &index3,
                                   &index4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], index1);
     EXPECT_EQ(expected[i + 1], index2);
@@ -5277,7 +5277,7 @@ void PerfectHashOnlineTests::CheckJitIndex64(
                                   &index6,
                                   &index7,
                                   &index8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], index1);
     EXPECT_EQ(expected[i + 1], index2);
@@ -5348,7 +5348,7 @@ TEST_F(PerfectHashOnlineTests,
 
   PERFECT_HASH_TABLE_JIT_INFO info = {0};
   result = jit->Vtbl->GetInfo(jit, &info);
-  ASSERT_GE(result, 0);
+  PH_ASSERT_SUCCEEDED(result);
   EXPECT_TRUE(info.Flags.Index64x2Vector);
   EXPECT_TRUE(info.Flags.Index64x4Vector);
   EXPECT_TRUE(info.Flags.Index64x8Vector);
@@ -5356,7 +5356,7 @@ TEST_F(PerfectHashOnlineTests,
   for (size_t i = 0; i < keys.size(); ++i) {
     ULONG index = 0;
     result = jit->Vtbl->Index64(jit, keys[i], &index);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
     EXPECT_EQ(expected[i], index);
   }
 
@@ -5369,7 +5369,7 @@ TEST_F(PerfectHashOnlineTests,
                                   keys[i + 1],
                                   &index1,
                                   &index2);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], index1);
     EXPECT_EQ(expected[i + 1], index2);
@@ -5390,7 +5390,7 @@ TEST_F(PerfectHashOnlineTests,
                                   &index2,
                                   &index3,
                                   &index4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], index1);
     EXPECT_EQ(expected[i + 1], index2);
@@ -5425,7 +5425,7 @@ TEST_F(PerfectHashOnlineTests,
                                   &index6,
                                   &index7,
                                   &index8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], index1);
     EXPECT_EQ(expected[i + 1], index2);

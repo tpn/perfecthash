@@ -84,6 +84,7 @@ PrepareCMakeListsTextFileChm01(
     OUTPUT_RAW("        set(${var} \"${${var}}\" CACHE STRING \"\" FORCE)\n");
     OUTPUT_RAW("    endforeach()\n");
     OUTPUT_RAW("    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/Oi>)\n");
+    OUTPUT_RAW("    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/EHsc>)\n");
     OUTPUT_RAW("endif()\n\n");
 
     OUTPUT_RAW("set(PCH_HEADER ");
