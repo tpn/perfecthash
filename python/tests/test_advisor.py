@@ -124,6 +124,44 @@ def test_online_snippet_propagates_failures(
     )
 
 
+@pytest.mark.parametrize("domain,width", [("u32-nonzero", 32), ("u64-dense", 64)])
+@pytest.mark.parametrize("checked", [False, True])
+def test_pilot_snippet_verification(domain: str, width: int, checked: bool) -> None:
+    snippets = advise_configuration(
+        answers={
+            "key_domain": domain,
+            "membership": "checked-exact" if checked else "guaranteed-member",
+            "priority": "memory-footprint",
+            "platform": "cuda",
+            "lifecycle": "gpu-device",
+        },
+        key_count=4096,
+    ).snippets
+    c, gpu = snippets.c_cpp, snippets.cuda_cpp
+    if checked:
+        assert (
+            c.index(f"Status = PhOnlineJitIndex{width}(Table, Keys[Row]")
+            < c.index(f"OrderedKeys{width}[Slot] = Keys[Row]")
+            < c.index("SlotToRowId[Slot] = (uint32_t)Row")
+            < c.index(f"PhOnlineJitLookupExact{width}(")
+        )
+        assert f"device_view<uint{width}_t>" in gpu
+        assert "View.find(Probes[I])" in gpu
+        assert "Slot == UINT32_MAX ? UINT32_MAX : Rows[Slot]" in gpu
+        assert "View, Snap.SlotToRowId, Probes" in gpu
+    else:
+        assert "SlotToRowId" not in c + gpu
+        assert f"static_mphf_ref<uint{width}_t>" in gpu
+        assert "View.lookup(Probes[I])" in gpu
+    assert (
+        gpu.index("Status = PhOnlineJitGetCudaDeviceTable(")
+        < gpu.index("!PilotView::make(View, Snap)")
+        < gpu.index("Probe<<<")
+        < gpu.index("cudaStreamSynchronize(")
+        < gpu.index("PhOnlineJitReleaseCudaTable(")
+    )
+
+
 @pytest.mark.parametrize(
     "domain,width", [("u32-nonzero", 4), ("u32-clustered", 4), ("u64-sparse", 8)]
 )
@@ -838,7 +876,9 @@ def test_wide_pilot_and_chm_projections() -> None:
     assert "--KeySizeInBytes=8" not in snippets.c_cli
     assert "Chm01 XorShiftMultiplyRX And" in snippets.c_cli
     assert "PhOnlineJitCreateTableFromDeviceKeys128Ex" in snippets.cuda_cpp
-    assert "device_view128::make" in snippets.cuda_cpp
+    assert "perfecthash::cuda::device_view128" in snippets.cuda_cpp
+    assert "View.find128(Probes[I])" in snippets.cuda_cpp
+    assert "Slot == UINT32_MAX ? UINT32_MAX : Rows[Slot]" in snippets.cuda_cpp
     assert "Opts.Flags.SlotToRowId = 1;" in snippets.cuda_cpp
     assert "Opts.Flags.OrderedKeys" not in snippets.cuda_cpp
     assert "&CreateFlags, &Table" in snippets.c_cpp

@@ -306,6 +306,8 @@ typedef union _PH_ONLINE_JIT_CREATE_FLAGS {
         // Bit 12. Request large pages even for small lookup buffers and allow
         // FastRange to size banks for them. Allocation is best effort. Linux
         // may accept transparent huge page advice before backing the mapping.
+        // 128-bit CompactPilot rejects both page overrides, including when
+        // PilotAes hashes the original key directly.
         //
 
         uint32_t LargePages:1;
@@ -381,7 +383,7 @@ IsValidPhOnlineJitCreateFlags(
     PH_ONLINE_JIT_CREATE_FLAGS Copy;
 #endif
 
-    if (Flags == NULL) {
+    if (!Flags) {
         return 0;
     }
 
@@ -491,7 +493,7 @@ IsValidPhOnlineJitCompileFlags(
     PH_ONLINE_JIT_COMPILE_FLAGS Copy;
 #endif
 
-    if (Flags == NULL) {
+    if (!Flags) {
         return 0;
     }
 
@@ -574,7 +576,7 @@ IsValidPhOnlineJitCudaSourceFlags(
     PH_ONLINE_JIT_CUDA_SOURCE_FLAGS Copy;
 #endif
 
-    if (Flags == NULL) {
+    if (!Flags) {
         return 0;
     }
 
@@ -787,7 +789,7 @@ IsValidPhOnlineJitBestGraphFlags(
     PH_ONLINE_JIT_BEST_GRAPH_FLAGS Copy;
 #endif
 
-    if (Flags == NULL) {
+    if (!Flags) {
         return 0;
     }
 
@@ -1445,7 +1447,7 @@ IsValidPhOnlineJitCudaPtxFlags(
     PH_ONLINE_JIT_CUDA_PTX_FLAGS Copy;
 #endif
 
-    if (Flags == NULL) {
+    if (!Flags) {
         return 0;
     }
 
@@ -1738,7 +1740,7 @@ IsValidPhOnlineJitCudaBuildFlags(
     PH_ONLINE_JIT_CUDA_BUILD_FLAGS Copy;
 #endif
 
-    if (Flags == NULL) {
+    if (!Flags) {
         return 0;
     }
 
@@ -1794,8 +1796,8 @@ PhOnlineJitCreateTableFromDeviceKeys64Ex(
 // Plan is a host projection, e.g. from PhDownsizeKeys128. Distinct
 // device keys must also project distinctly. The builder rejects either
 // collision as E_DUPLICATE_KEYS. OrderedKeys (16 bytes per key) is always
-// built. Leave OrderedKeys NULL for table-owned storage. A non-NULL
-// destination requires OrderedKeys.
+// built. Leave Options->OrderedKeys NULL for table-owned storage. A
+// caller-provided buffer requires Options->Flags.OrderedKeys to be set.
 // Use device_view128::make on the resulting snapshot. In WIDE mode
 // MoveMask[0..4] holds Mask.Low, Mask.High, Seed, LowBits, OutputBits.
 // CompactPilot hashes the projected word zero-extended to 64 bits.
@@ -1981,7 +1983,7 @@ IsValidPhOnlineJitCpuAffinityFlags(
     PH_ONLINE_JIT_CPU_AFFINITY_FLAGS Copy;
 #endif
 
-    if (Flags == NULL) {
+    if (!Flags) {
         return 0;
     }
 

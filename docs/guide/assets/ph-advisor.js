@@ -606,7 +606,22 @@
       }
       const isaCap = platform === "arm64" ? "PhOnlineJitMaxIsaNeon" : "PhOnlineJitMaxIsaAuto";
       const lookupDecl = checked
-        ? `PH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys${width}, SlotToRowId, NULL, NULL};\n`
+        ? "size_t Row;\n" +
+          "uint32_t Slot;\n" +
+          "// Supply separate writable arrays of Count keys and row IDs.\n" +
+          "PH_ONLINE_JIT_VERIFY Verify = {\n" +
+          `    sizeof(Verify), 0, Count, OrderedKeys${width}, SlotToRowId,\n` +
+          "    NULL, NULL\n" +
+          "};\n"
+        : "";
+      const lookupSetup = checked
+        ? "for (Row = 0; Status == 0 && Row < Count; Row++) {\n" +
+          `    Status = PhOnlineJitIndex${width}(Table, Keys[Row], &Slot);\n` +
+          "    if (Status == 0) {\n" +
+          `        OrderedKeys${width}[Slot] = Keys[Row];\n` +
+          "        SlotToRowId[Slot] = (uint32_t)Row;\n" +
+          "    }\n" +
+          "}\n"
         : "";
       const lookupTail = checked
         ? "    // Non-members write UINT32_MAX to OutRows[i].\n" +
@@ -635,6 +650,7 @@
           `        Ctx, Table, PhOnlineJitBackendRawDogJit, 16, ${isaCap},\n` +
           `        ${compileArg}, NULL, NULL);\n` +
           "}\n") +
+        lookupSetup +
         "if (Status == 0) {\n" +
         lookupTail +
         "}\n" +
@@ -693,50 +709,86 @@
     }
 
     let cudaCpp;
-    if (widePilot) {
-      cudaCpp =
-        "#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n" +
-        "\n" +
-        "// Use the verified host Plan for these PH_KEY128 keys (64-bit output).\n" +
-        "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts{};\n" +
-        "Opts.SizeOfStruct = sizeof(Opts);\n" +
-        "Opts.Flags.SlotToRowId = 1;\n" +
-        "PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n" +
-        "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap{};\n" +
-        "Snap.SizeOfStruct = sizeof(Snap);\n" +
-        "perfecthash::cuda::device_view128 View{};\n" +
-        "if (PhOnlineJitCreateTableFromDeviceKeys128Ex(\n" +
-        "        d_keys, count, &Plan, &Opts, &GpuTable) == 0) {\n" +
-        "    if (PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap) == 0 &&\n" +
-        "        perfecthash::cuda::device_view128::make(View, Snap)) {\n" +
-        "        // Probe with View.find128(Key) and finish all kernels here.\n" +
-        "    }\n" +
-        "    PhOnlineJitReleaseCudaTable(GpuTable, nullptr);\n" +
-        "}";
-    } else if (compact_pilot) {
-      const cudaWidth = is64 ? "64" : "32";
-      const cudaType = `uint${cudaWidth}_t`;
+    if (compact_pilot) {
+      const cudaWidth = widePilot ? "128" : is64 ? "64" : "32";
+      const cudaType = widePilot ? "PH_KEY128" : `uint${cudaWidth}_t`;
+      const planParam = widePilot ? " const PH_DOWNSIZE_PLAN128 &Plan," : "";
+      const planArg = widePilot ? "&Plan, " : "";
+      const planComment = widePilot ? "// Plan is a verified host projection to 64 bits.\n" : "";
       const stageMode =
         selected_fp.index_bytes <= 96 * 1024
           ? "perfecthash::cuda::staging::table"
           : Math.floor(selected_fp.index_bytes / 2) <= 96 * 1024
           ? "perfecthash::cuda::staging::pilots"
           : "perfecthash::cuda::staging::none";
-      const buildFlags = checked
-        ? "Opts.Flags.OrderedKeys = 1;\nOpts.Flags.SlotToRowId = 1;\n"
-        : "";
+      let buildFlags = "", rowParam = "", rowArg = "", rowCheck = "";
+      let view, probe;
+      if (checked || widePilot) {
+        view = widePilot ? "device_view128" : `device_view<${cudaType}>`;
+        const find = widePilot ? "find128" : "find";
+        if (!widePilot) buildFlags = "    Opts.Flags.OrderedKeys = 1;\n";
+        buildFlags += "    Opts.Flags.SlotToRowId = 1;\n";
+        rowParam = "const uint32_t *Rows, ";
+        rowArg = "Snap.SlotToRowId, ";
+        rowCheck = "!Snap.SlotToRowId || ";
+        probe =
+          `        const uint32_t Slot = View.${find}(Probes[I]);\n` +
+          "        Out[I] = Slot == UINT32_MAX ? UINT32_MAX : Rows[Slot];\n";
+      } else {
+        view = `static_mphf_ref<${cudaType}>`;
+        probe = "        Out[I] = View.lookup(Probes[I]);  // Members only.\n";
+      }
       cudaCpp =
-        `#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n\n` +
-        "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts{};\n" +
-        "Opts.SizeOfStruct = sizeof(Opts);\n" +
+        "#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n\n" +
+        `using PilotView = perfecthash::cuda::${view};\n\n` +
+        "__global__ void Probe(PilotView View,\n" +
+        `                      ${rowParam}const ${cudaType} *Probes,\n` +
+        "                      size_t Count, uint32_t *Out)\n" +
+        "{\n" +
+        "    for (size_t I = blockIdx.x * blockDim.x + threadIdx.x;\n" +
+        "         I < Count; I += blockDim.x * gridDim.x) {\n" +
+        probe +
+        "    }\n" +
+        "}\n\n" +
+        "// Supply device arrays on the default stream.\n" +
+        planComment +
+        "int32_t BuildAndProbe(\n" +
+        `    const ${cudaType} *Keys, size_t Count,${planParam}\n` +
+        `    const ${cudaType} *Probes, size_t ProbeCount, uint32_t *Out)\n` +
+        "{\n" +
+        "    PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts{};\n" +
+        "    PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n" +
+        "    PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap{};\n" +
+        "    PilotView View{};\n" +
+        "    int32_t Status;\n" +
+        "    if (ProbeCount && (!Probes || !Out)) {\n" +
+        "        return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;\n" +
+        "    }\n" +
+        "    Opts.SizeOfStruct = sizeof(Opts);\n" +
         buildFlags +
-        `PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n` +
-        `PhOnlineJitCreateTableFromDeviceKeys${cudaWidth}Ex(d_keys, count, &Opts, &GpuTable);\n` +
-        "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap{};\n" +
-        "Snap.SizeOfStruct = sizeof(Snap);\n" +
-        `PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap);\n` +
-        `perfecthash::cuda::static_mphf_ref<${cudaType}> View{};\n` +
-        `perfecthash::cuda::static_mphf_ref<${cudaType}>::make(View, Snap);\n` +
+        `    Status = PhOnlineJitCreateTableFromDeviceKeys${cudaWidth}Ex(\n` +
+        `        Keys, Count, ${planArg}&Opts, &GpuTable);\n` +
+        "    if (Status != 0) {\n" +
+        "        return Status;\n" +
+        "    }\n" +
+        "    Snap.SizeOfStruct = sizeof(Snap);\n" +
+        "    Status = PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap);\n" +
+        "    if (Status == 0) {\n" +
+        `        if (${rowCheck}!PilotView::make(View, Snap)) {\n` +
+        "            Status = PH_ONLINE_JIT_CUDA_E_INVARIANT;\n" +
+        "        } else {\n" +
+        "            Probe<<<128, 256>>>(\n" +
+        `                View, ${rowArg}Probes, ProbeCount, Out);\n` +
+        "            const auto Launch = cudaGetLastError();\n" +
+        "            const auto Sync = cudaStreamSynchronize(nullptr);\n" +
+        "            if (Launch != cudaSuccess || Sync != cudaSuccess) {\n" +
+        "                Status = PH_ONLINE_JIT_CUDA_E_RUNTIME;\n" +
+        "            }\n" +
+        "        }\n" +
+        "    }\n" +
+        "    const auto Release = PhOnlineJitReleaseCudaTable(GpuTable, nullptr);\n" +
+        "    return Status != 0 ? Status : Release;\n" +
+        "}\n" +
         `// Recommended kernel staging for ${formatInt(key_count)} keys: ${stageMode}`;
     } else {
       cudaCpp =

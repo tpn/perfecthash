@@ -1770,12 +1770,25 @@ def _build_snippets(
             f"        {compile_arg}, NULL, NULL);\n"
             "}\n"
         )
-        lookup_decl = ""
+        lookup_decl = lookup_setup = ""
         if checked:
             lookup_decl = (
-                "PH_ONLINE_JIT_VERIFY Verify = "
-                f"{{sizeof(Verify), 0, Count, OrderedKeys{width}, "
-                "SlotToRowId, NULL, NULL};\n"
+                "size_t Row;\n"
+                "uint32_t Slot;\n"
+                "// Supply separate writable arrays of Count keys and row IDs.\n"
+                "PH_ONLINE_JIT_VERIFY Verify = {\n"
+                f"    sizeof(Verify), 0, Count, OrderedKeys{width}, SlotToRowId,\n"
+                "    NULL, NULL\n"
+                "};\n"
+            )
+            lookup_setup = (
+                "for (Row = 0; Status == 0 && Row < Count; Row++) {\n"
+                f"    Status = PhOnlineJitIndex{width}(Table, Keys[Row], &Slot);\n"
+                "    if (Status == 0) {\n"
+                f"        OrderedKeys{width}[Slot] = Keys[Row];\n"
+                "        SlotToRowId[Slot] = (uint32_t)Row;\n"
+                "    }\n"
+                "}\n"
             )
             lookup_tail = (
                 "    // Non-members write UINT32_MAX to OutRows[i].\n"
@@ -1803,7 +1816,7 @@ def _build_snippets(
             f"        Ctx, PhOnlineJitHash{hash_function}, Keys, Count,\n"
             "        &CreateFlags, &Table);\n"
             "}\n"
-            f"{compile_call}"
+            f"{compile_call}{lookup_setup}"
             "if (Status == 0) {\n"
             f"{lookup_tail}"
             "}\n"
@@ -1872,29 +1885,14 @@ def _build_snippets(
             f"{python_api}"
         )
 
-    if wide_pilot:
-        cuda_cpp = (
-            "#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n\n"
-            "// Use the verified host Plan for these PH_KEY128 keys (64-bit output).\n"
-            "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts{};\n"
-            "Opts.SizeOfStruct = sizeof(Opts);\n"
-            "Opts.Flags.SlotToRowId = 1;\n"
-            "PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n"
-            "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap{};\n"
-            "Snap.SizeOfStruct = sizeof(Snap);\n"
-            "perfecthash::cuda::device_view128 View{};\n"
-            "if (PhOnlineJitCreateTableFromDeviceKeys128Ex(\n"
-            "        d_keys, count, &Plan, &Opts, &GpuTable) == 0) {\n"
-            "    if (PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap) == 0 &&\n"
-            "        perfecthash::cuda::device_view128::make(View, Snap)) {\n"
-            "        // Probe with View.find128(Key) and finish all kernels here.\n"
-            "    }\n"
-            "    PhOnlineJitReleaseCudaTable(GpuTable, nullptr);\n"
-            "}"
+    if compact_pilot:
+        cuda_width = "128" if wide_pilot else "64" if is_64 else "32"
+        cuda_type = "PH_KEY128" if wide_pilot else f"uint{cuda_width}_t"
+        plan_param = " const PH_DOWNSIZE_PLAN128 &Plan," if wide_pilot else ""
+        plan_arg = "&Plan, " if wide_pilot else ""
+        plan_comment = (
+            "// Plan is a verified host projection to 64 bits.\n" if wide_pilot else ""
         )
-    elif compact_pilot:
-        cuda_width = "64" if is_64 else "32"
-        cuda_type = f"uint{cuda_width}_t"
         stage_mode = (
             "perfecthash::cuda::staging::table"
             if selected_fp.index_bytes <= 96 * 1024
@@ -1904,27 +1902,75 @@ def _build_snippets(
                 else "perfecthash::cuda::staging::none"
             )
         )
-        build_flags = (
-            "Opts.Flags.OrderedKeys = 1;\nOpts.Flags.SlotToRowId = 1;\n"
-            if checked
-            else ""
-        )
+        build_flags = row_param = row_arg = row_check = ""
+        if checked or wide_pilot:
+            view = "device_view128" if wide_pilot else f"device_view<{cuda_type}>"
+            find = "find128" if wide_pilot else "find"
+            if not wide_pilot:
+                build_flags = "    Opts.Flags.OrderedKeys = 1;\n"
+            build_flags += "    Opts.Flags.SlotToRowId = 1;\n"
+            row_param = "const uint32_t *Rows, "
+            row_arg = "Snap.SlotToRowId, "
+            row_check = "!Snap.SlotToRowId || "
+            probe = (
+                f"        const uint32_t Slot = View.{find}(Probes[I]);\n"
+                "        Out[I] = Slot == UINT32_MAX ? UINT32_MAX : Rows[Slot];\n"
+            )
+        else:
+            view = f"static_mphf_ref<{cuda_type}>"
+            probe = "        Out[I] = View.lookup(Probes[I]);  // Members only.\n"
         cuda_cpp = (
             "#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n\n"
-            "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts{};\n"
-            "Opts.SizeOfStruct = sizeof(Opts);\n"
+            f"using PilotView = perfecthash::cuda::{view};\n\n"
+            "__global__ void Probe(PilotView View,\n"
+            f"                      {row_param}const {cuda_type} *Probes,\n"
+            "                      size_t Count, uint32_t *Out)\n"
+            "{\n"
+            "    for (size_t I = blockIdx.x * blockDim.x + threadIdx.x;\n"
+            "         I < Count; I += blockDim.x * gridDim.x) {\n"
+            f"{probe}"
+            "    }\n"
+            "}\n\n"
+            "// Supply device arrays on the default stream.\n"
+            f"{plan_comment}"
+            "int32_t BuildAndProbe(\n"
+            f"    const {cuda_type} *Keys, size_t Count,{plan_param}\n"
+            f"    const {cuda_type} *Probes, size_t ProbeCount, uint32_t *Out)\n"
+            "{\n"
+            "    PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts{};\n"
+            "    PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n"
+            "    PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap{};\n"
+            "    PilotView View{};\n"
+            "    int32_t Status;\n"
+            "    if (ProbeCount && (!Probes || !Out)) {\n"
+            "        return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;\n"
+            "    }\n"
+            "    Opts.SizeOfStruct = sizeof(Opts);\n"
             f"{build_flags}"
-            "PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n"
-            f"PhOnlineJitCreateTableFromDeviceKeys{cuda_width}Ex("
-            "d_keys, count, &Opts, &GpuTable);\n"
-            "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap{};\n"
-            "Snap.SizeOfStruct = sizeof(Snap);\n"
-            "PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap);\n"
-            f"perfecthash::cuda::static_mphf_ref<{cuda_type}> View{{}};\n"
-            f"perfecthash::cuda::static_mphf_ref<{cuda_type}>::make("
-            "View, Snap);\n"
-            f"// Recommended kernel staging for {key_count:,} keys: "
-            f"{stage_mode}"
+            f"    Status = PhOnlineJitCreateTableFromDeviceKeys{cuda_width}Ex(\n"
+            f"        Keys, Count, {plan_arg}&Opts, &GpuTable);\n"
+            "    if (Status != 0) {\n"
+            "        return Status;\n"
+            "    }\n"
+            "    Snap.SizeOfStruct = sizeof(Snap);\n"
+            "    Status = PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap);\n"
+            "    if (Status == 0) {\n"
+            f"        if ({row_check}!PilotView::make(View, Snap)) {{\n"
+            "            Status = PH_ONLINE_JIT_CUDA_E_INVARIANT;\n"
+            "        } else {\n"
+            "            Probe<<<128, 256>>>(\n"
+            f"                View, {row_arg}Probes, ProbeCount, Out);\n"
+            "            const auto Launch = cudaGetLastError();\n"
+            "            const auto Sync = cudaStreamSynchronize(nullptr);\n"
+            "            if (Launch != cudaSuccess || Sync != cudaSuccess) {\n"
+            "                Status = PH_ONLINE_JIT_CUDA_E_RUNTIME;\n"
+            "            }\n"
+            "        }\n"
+            "    }\n"
+            "    const auto Release = PhOnlineJitReleaseCudaTable(GpuTable, nullptr);\n"
+            "    return Status != 0 ? Status : Release;\n"
+            "}\n"
+            f"// Recommended kernel staging for {key_count:,} keys: {stage_mode}"
         )
     else:
         ordered_arg = "d_ordered_build_keys" if checked else "nullptr"

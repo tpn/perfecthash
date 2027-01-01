@@ -2034,7 +2034,7 @@ CreateDeviceTable(
     //
 
     if constexpr (sizeof(KeyType) == sizeof(PH_KEY128)) {
-        if (!Local.OrderedKeys) {
+        if (Local.OrderedKeys == nullptr) {
             Local.Flags.OrderedKeys = 1;
         }
     }

@@ -95,7 +95,7 @@ Zero a `PH_ONLINE_JIT_CREATE_FLAGS` union for the constructors or a `PH_ONLINE_J
 | `Reserved` | 9 | Must be zero. |
 | `CacheSkew`, `DisableCacheSkew` | 10, 11 | Enable or disable the 33 cache line FastRange Bank 2 skew (2,112 bytes modulo 4,096). |
 | `LargePages` | 12 | Request 2 MiB large pages, or transparent huge pages on Linux, even below `GetLargePageMinimum()`. Lets FastRange lift its 8 MiB Bank 2 limit when a probe succeeds. With neither large-page flag, large pages are still used automatically at `GetLargePageMinimum()` and above, and bank sizes are unchanged. |
-| `DisableLargePages` | 13 | Force base pages (`MADV_NOHUGEPAGE` on Linux). Mutually exclusive with `LargePages`, `CudaSolve` and projected 128-bit CompactPilot. |
+| `DisableLargePages` | 13 | Force base pages (`MADV_NOHUGEPAGE` on Linux). Mutually exclusive with `LargePages` and `CudaSolve`. |
 | `PilotTryLow64` | 14 | Try `Key.Low` before planning a 128-bit CompactPilot table. |
 | `PilotTryFold` | 15 | Try `Key.Low ^ (Key.High * PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER)` before planning a 128-bit CompactPilot table. |
 | `PilotAes` | 16 | Select the CPU AES mapping for CompactPilot. |
@@ -104,6 +104,8 @@ Zero a `PH_ONLINE_JIT_CREATE_FLAGS` union for the constructors or a `PH_ONLINE_J
 | `DeepPrefetchBatch` | 2 | Install RawDog's 32-key circular prefetch ring for CompactPilot at width `16` (or `0`). |
 
 : Key `PhOnlineJitCreateTable*Ex` and `PhOnlineJitCompileTableEx` flags. See [Online Runtime](../../user-guide/online-jit/index.qmd#sec-online-large-pages). {#tbl-online-jit-flags}
+
+For 128-bit CompactPilot, leave both `LargePages` and `DisableLargePages` clear. Either override returns `E_INVALIDARG`, including when `PilotAes` hashes the original key directly.
 
 Only `PhOnlineJitCreateTable128Ex` with `CompactPilot` accepts the two [first attempts](../../user-guide/key-widths/index.qmd#sec-pilot-first-attempt), `PilotTryLow64` and `PilotTryFold`. Selecting both returns `E_INVALIDARG`. A projected duplicate triggers one retry with the standard planner.
 

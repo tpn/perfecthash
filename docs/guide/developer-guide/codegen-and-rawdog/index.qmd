@@ -318,7 +318,11 @@ The public entry point is `PhOnlineJitGetCudaPtxEx`. There is no variant without
 | `.visible .entry <prefix>_index_kernel` | Kernel over an array of keys. |
 | `.visible .entry <prefix>_index_smem_kernel` | Kernel that stages the table in shared memory first. |
 
-The default prefix is `ph`. Targets from `sm_50` to `sm_121` are supported. Flags (`PH_ONLINE_JIT_CUDA_PTX_FLAGS`) control the output: `OmitKernels`, `BakeDevicePointers`, `StreamIo`, `CheckMembership`, `Parameterized`, `DirectOnly`. `PhOnlineJitGetCudaPtxSupportedFlags` reports which a table accepts.
+The default prefix is `ph`. Targets from `sm_50` to `sm_121` are supported. Six fields in `PH_ONLINE_JIT_CUDA_PTX_FLAGS` control the output.
+They are `OmitKernels`, `BakeDevicePointers`, `StreamIo`, `CheckMembership`, `Parameterized` and `DirectOnly`.
+Pass a pointer to this union to `PhOnlineJitGetCudaPtxSupportedFlags` to query the library's capabilities.
+It sets all six fields on success and returns `E_POINTER` for a null pointer.
+`PhOnlineJitGetCudaPtxEx` checks the selected combination against the table.
 
 `PhOnlineJitGetCudaSourceEx` returns CUDA C++ source for the same table, for callers who compile with NVRTC. The [trade-off]{.ph-term-tip data-ph-tip="nvrtc-vs-ptx"} is compile time against the optimizer's freedom.
 
