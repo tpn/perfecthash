@@ -18,9 +18,18 @@ Abstract:
 #include <cuda_runtime.h>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 #include <PerfectHash/PerfectHashCudaLink64Contraction.h>
 #include <PerfectHash/PerfectHashCudaLocality.h>
+
+//
+// Exercise the private compactor directly, including the counts and
+// ordering of pairs that the public API discards on a skewed draw.
+//
+
+#define PH_LINK64_CONTRACTION_TEST
+#include "Link64Contraction.cu"
 
 #define CHECK(Expression)                                                   \
     do {                                                                    \
@@ -31,9 +40,9 @@ Abstract:
     } while (0)
 
 #define KEY_COUNT 4099u
-#define MAX_VERTICES 16384u
+#define MAX_VERTICES 196608u
 
-static ULONG Keys[KEY_COUNT];
+static ULONG Keys[65536];
 static ULONGLONG HostLink[MAX_VERTICES];
 static ULONG HostAssigned[MAX_VERTICES];
 static ULONG DeviceCopy[MAX_VERTICES];
@@ -89,6 +98,162 @@ CheckDraw(
     CHECK(cudaMemcpy(DeviceCopy, Request->Assigned, Bytes,
                      cudaMemcpyDeviceToHost) == cudaSuccess);
     CHECK(memcmp(DeviceCopy, HostAssigned, Bytes) == 0);
+    return 0;
+}
+
+static
+INT
+CheckBoundarySolve(
+    _In_ PH_CU_LINK64_REQUEST Request,
+    _In_ ULONG Count,
+    _Out_writes_(Count) PULONG DeviceKeys,
+    _In_reads_(Count) const uint32_t *Vertices,
+    _In_ ULONG Moment
+    )
+{
+    PVOID State;
+    BOOLEAN Solved;
+    ULONG Index;
+
+    //
+    // Use the high half for A and rotate the unique low half into B.
+    // At floor(20 * Moment / 19) the skew test must reject. One more
+    // vertex must admit the same groups and yield the canonical bytes.
+    //
+
+    CHECK(Count <= ARRAYSIZE(Keys));
+    Request.HashFunctionId = PerfectHashHashMultiplyShiftRFunctionId;
+    Request.Layout = PH_CU_LINK64_LAYOUT_FAST_RANGE;
+    Request.Seeds[0] = Request.Seeds[1] = 1;
+    Request.Seeds[2] = 16 << 8;
+    Request.NumberOfKeys = Count;
+    Request.AssignedBytes = sizeof(USHORT);
+    Request.AssignedMask = 65535;
+    Request.Bank1Vertices = 65536;
+    Request.Bank2Vertices = 20 * Moment / 19;
+    Request.NumberOfVertices = Request.Bank1Vertices + Request.Bank2Vertices;
+    CHECK(Request.NumberOfVertices < MAX_VERTICES);
+    for (Index = 0; Index < Count; Index++) {
+        Keys[Index] = (Vertices[Index] << 16) | Index;
+    }
+    CHECK(cudaMemcpyAsync(DeviceKeys, Keys, Count * sizeof(*Keys),
+                          cudaMemcpyHostToDevice,
+                          (cudaStream_t)Request.Stream) == cudaSuccess);
+    CHECK(PhCuLink64ContractPrepare(&Request, &State) == S_FALSE);
+    CHECK(!State);
+    Request.Bank2Vertices++;
+    Request.NumberOfVertices++;
+    CHECK(PhCuLink64ContractPrepare(&Request, &State) == S_OK);
+    CHECK(CheckDraw(State, &Request, &Solved) == 0);
+    CHECK(Solved);
+    PhCuLink64ContractDestroy(State);
+    return 0;
+}
+
+static
+INT
+CheckGroups(
+    _In_ PH_CU_LINK64_REQUEST Request,
+    _Out_ PULONG DeviceKeys
+    )
+{
+    const ULONG Lengths[] = {
+        2, 3, 33, 257, 4097, 65535, 65536, 65537, 131101, 3
+    };
+    cudaStream_t Stream = (cudaStream_t)Request.Stream;
+    std::vector<uint32_t> Vertices;
+    std::vector<uint2> Records;
+    std::vector<uint32_t> Output;
+    uint32_t *Input;
+    uint2 *DeviceRecords;
+    LINK64_PAIRS Pairs;
+    PLINK64_GROUP_COUNTS Counts;
+    LINK64_GROUP_COUNTS Totals;
+    ULONGLONG Moment = 0;
+    ULONG Edges = 0;
+    ULONG Count = 0;
+    ULONG Run;
+    ULONG Index;
+    ULONG Repeat;
+    SIZE_T Bytes;
+
+    //
+    // Start each run one element before a tile boundary. Include the
+    // cap and a run spanning more than 128 tiles so workers must
+    // resume a prefix. The final short run must land immediately after
+    // the capped output. The sum must also survive 32-bit overflow.
+    //
+
+    for (Run = 0; Run < ARRAYSIZE(Lengths); Run++) {
+        ULONG Length = Lengths[Run];
+        ULONG Tile = Count / CONTRACT_TILE_ITEMS + 1;
+        ULONG Start = Tile * CONTRACT_TILE_ITEMS - 1;
+        ULONG Degree = Length < 65536 ? Length : 65536;
+
+        for (Index = Count; Index < Start; Index++) {
+            Vertices.push_back(Index);
+        }
+        Vertices.insert(Vertices.end(), Length, Start);
+        Count = Start + Length;
+        Edges += Degree - 1;
+        Moment += (ULONGLONG)Degree * (Degree - 1);
+        if (Length == 257) {
+            CHECK(CheckBoundarySolve(Request, Count, DeviceKeys,
+                                     Vertices.data(), (ULONG)Moment) == 0);
+        }
+    }
+    for (Index = 0; Index < Count; Index++) {
+        Records.push_back(make_uint2(Mix(Index), 2 * Index + (Index & 1)));
+    }
+
+    Bytes = Count * sizeof(uint32_t);
+    Output.resize(3 * Count);
+    CHECK(cudaMalloc(&Input, Bytes) == cudaSuccess);
+    CHECK(cudaMalloc(&DeviceRecords, Count * sizeof(uint2)) == cudaSuccess);
+    CHECK(cudaMalloc(&Pairs.Keys, 3 * Bytes) == cudaSuccess);
+    Pairs.Priors = Pairs.Keys + Count;
+    Pairs.Deltas = Pairs.Priors + Count;
+    CHECK(cudaMalloc(&Counts, sizeof(*Counts) +
+                      Link64ContractScratchBytes(Count)) == cudaSuccess);
+    CHECK(cudaMemcpyAsync(Input, Vertices.data(), Bytes,
+                          cudaMemcpyHostToDevice, Stream) == cudaSuccess);
+    CHECK(cudaMemcpyAsync(DeviceRecords, Records.data(), Count * sizeof(uint2),
+                          cudaMemcpyHostToDevice, Stream) == cudaSuccess);
+
+    for (Repeat = 0; Repeat < 5; Repeat++) {
+        ULONG Edge = 0;
+
+        CHECK(cudaMemsetAsync(Pairs.Keys, 0xff, 3 * Bytes, Stream) ==
+              cudaSuccess);
+        CHECK(Link64ContractGroups(Count, Input, DeviceRecords, Pairs,
+                                   Counts, Stream) == cudaSuccess);
+        CHECK(cudaMemcpyAsync(&Totals, Counts, sizeof(Totals),
+                              cudaMemcpyDeviceToHost, Stream) == cudaSuccess);
+        CHECK(cudaMemcpyAsync(Output.data(), Pairs.Keys, 3 * Bytes,
+                              cudaMemcpyDeviceToHost, Stream) == cudaSuccess);
+        CHECK(cudaStreamSynchronize(Stream) == cudaSuccess);
+        CHECK(Totals.Moment == Moment);
+        CHECK(Totals.Edges == Edges);
+        for (Index = 0; Index < Count; Index++) {
+            ULONG Offset = Index - Vertices[Index];
+
+            if (Offset && Offset < 65536) {
+                CHECK(Output[Edge] == Records[Index].x);
+                CHECK(Output[Count + Edge] == Records[Index - 1].x);
+                CHECK(Output[2 * Count + Edge] ==
+                      Records[Index].y - Records[Index - 1].y);
+                Edge++;
+            }
+        }
+        CHECK(Edge == Edges);
+        CHECK(Output[Edge] == UINT32_MAX);
+        CHECK(Output[Count + Edge] == UINT32_MAX);
+        CHECK(Output[2 * Count + Edge] == UINT32_MAX);
+    }
+    CHECK(cudaFree(Counts) == cudaSuccess);
+    CHECK(cudaFree(Pairs.Keys) == cudaSuccess);
+    CHECK(cudaFree(DeviceRecords) == cudaSuccess);
+    CHECK(cudaFree(Input) == cudaSuccess);
     return 0;
 }
 
@@ -205,7 +370,7 @@ main(
     for (Index = 0; Index < KEY_COUNT; Index++) {
         Keys[Index] = Mix(Index + 1);
     }
-    CHECK(cudaMemcpyAsync(DeviceKeys, Keys, sizeof(Keys),
+    CHECK(cudaMemcpyAsync(DeviceKeys, Keys, KEY_COUNT * sizeof(*Keys),
                           cudaMemcpyHostToDevice, Stream) == cudaSuccess);
 
     for (Index = 0; Index < ARRAYSIZE(Hashes); Index++) {
@@ -221,10 +386,12 @@ main(
         Request.Layout = PH_CU_LINK64_LAYOUT_BIPARTITE_POW2;
         Request.Bank1Vertices = 8192;
         Request.VertexMask = 8191;
-        Request.NumberOfVertices = MAX_VERTICES;
+        Request.NumberOfVertices = 2 * Request.Bank1Vertices;
         Request.AssignedBytes = sizeof(USHORT);
         CHECK(CheckRetries(Request) == 0);
     }
+
+    CHECK(CheckGroups(Request, DeviceKeys) == 0);
 
     //
     // An injective first bank eliminates every edge. This still needs
@@ -236,7 +403,7 @@ main(
     for (Index = 0; Index < KEY_COUNT; Index++) {
         Keys[Index] = Index;
     }
-    CHECK(cudaMemcpyAsync(DeviceKeys, Keys, sizeof(Keys),
+    CHECK(cudaMemcpyAsync(DeviceKeys, Keys, KEY_COUNT * sizeof(*Keys),
                           cudaMemcpyHostToDevice, Stream) == cudaSuccess);
     CHECK(PhCuLink64ContractPrepare(&Request, &State) == S_OK);
     CHECK(CheckDraw(State, &Request, &Solved) == 0);
