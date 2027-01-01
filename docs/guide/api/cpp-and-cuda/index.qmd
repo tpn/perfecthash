@@ -88,13 +88,15 @@ public:
 
 `OpenBuffer(Span)` borrows the bytes. They must stay alive and unchanged until the borrowing `PhDict` is destroyed. Destroy the borrower before the owner of the bytes. A moved-from `PhDict` holds a null handle, and its `Find` returns `Miss`.
 
-`Find` and `FindBatch` are `const` and safe to call from many threads at once. `Compile` and destruction are exclusive.
+`Find` and `FindBatch` are `const` and safe to call from many threads at once. As in the C API, pass non-overlapping `Keys` and `Rows` arrays to `FindBatch` for every layout. `Compile` and destruction are exclusive.
 
 ### Overload resolution {#sec-cpp-phdict-overloads}
 
 `Find` and `FindBatch` are overloaded on exactly `uint32_t` and `uint64_t`. A literal such as `42` is an `int` and makes the call ambiguous. Write `uint64_t{42}`. Another integer type of the same size, such as `unsigned long long` on Linux, is a different type from `uint64_t` and also needs a cast.
 
 ### Example: build, persist, map and share bytes {#sec-cpp-phdict-example}
+
+Pass `PH_DICT_LAYOUT_BYTEPACKED` as the third argument to `PhDict::Build` to write a version 3 image. Here the keys start at $2^{40}$ but span only 255. Each difference from the minimum fits in one byte, so its reversible tag carries the entire difference. Each row also fits in one byte. The public types stay `uint64_t` and `uint32_t`. For a CUDA split view, keep the default `PH_DICT_LAYOUT_SPLIT` instead.
 
 ```cpp
 #include <cstdint>
@@ -106,12 +108,13 @@ main()
 {
     using perfect_hash::PhDict;
 
-    const uint64_t Keys[] = {0, 42, UINT64_MAX};
+    const uint64_t Base = UINT64_C(1) << 40;
+    const uint64_t Keys[] = {Base, Base + 42, Base + 255};
     const uint32_t Rows[] = {12, 19, 35};
 
     try {
         {
-            auto Built = PhDict::Build(Keys, 3, PH_DICT_LAYOUT_COMPACT12, Rows);
+            auto Built = PhDict::Build(Keys, 3, PH_DICT_LAYOUT_BYTEPACKED, Rows);
             Built.WriteFile("items.phdict");
         }
 
@@ -123,13 +126,13 @@ main()
         auto Mapped = PhDict::OpenFile("items.phdict");
         Mapped.Compile();   // Optional.  false leaves the portable path.
 
-        const uint64_t Probes[] = {42, 7};
+        const uint64_t Probes[] = {Base + 42, Base + 7};
         uint32_t Results[2];
         Mapped.FindBatch(Probes, 2, Results);
 
         {
             auto Borrowed = PhDict::OpenBuffer(Mapped.Bytes());
-            if (Borrowed.Find(uint64_t{0}) != 12) {
+            if (Borrowed.Find(Base) != 12) {
                 return 1;
             }
         }
@@ -145,7 +148,9 @@ main()
 }
 ```
 
-Output: `19 miss`.
+The program prints `19 miss`. With wider differences, `FindBatch` selects tag matches before fetching the remaining key bytes and rows. A few outliers can use a separate full-key table. Both paths preserve [exact membership](../c-dict-and-string/index.qmd#sec-phdict-layouts) and query order.
+
+Ashton Six's [*A Hash Table for Data-Intensive Work*](https://consurgent.net/blog/2026-12-31-a-hash-table-for-data-intensive-work/) (IkeaHT, Consurgent, December 2026) inspired this combination of tag reuse and staged lookup. The design draws on John G. Cleary (1984) for quotienting, Marcin Zukowski et al. (2006) for patched frames of reference (PFOR) and Kenneth A. Ross (2004) for selection vectors.
 
 ## `perfect_hash::PhString` and `PhPrefix` {#sec-cpp-phstring}
 
@@ -383,7 +388,7 @@ struct device_view {
 
 `find(Key)` is the checked lookup: it returns the slot when `OrderedKeys[Slot] == Key`, and `UINT32_MAX` otherwise. `lookup` and `lookup_tile` remain unchecked. Staging forwards to the inner `static_mphf_ref`. The ordered keys are never staged.
 
-Fill the `PH_ONLINE_JIT_CUDA_DEVICE_TABLE` from a device build (`PhOnlineJitGetCudaDeviceTable`), or by hand from a host table: set `SizeOfStruct`, copy the descriptor from `PhOnlineJitGetCudaTableDescriptor`, and set `TableData` and `OrderedKeys` to your device copies. A `PH_DICT_SPLIT_VIEW` from `PhDictGetSplitView` supplies the same three pieces for a persisted dictionary.
+Fill the `PH_ONLINE_JIT_CUDA_DEVICE_TABLE` from a device build (`PhOnlineJitGetCudaDeviceTable`) or by hand from a host table. Set `SizeOfStruct`, copy the descriptor from `PhOnlineJitGetCudaTableDescriptor`, and set `TableData` and `OrderedKeys` to your device copies. A `PH_DICT_SPLIT_VIEW` from `PhDictGetSplitView` supplies the same three pieces for a naturally aligned Split dictionary. For other layouts, including Bytepacked, that call returns `PH_DICT_INVALID_ARGUMENT`.
 
 ### `projection128` and `device_view128` {#sec-cuda-device-view128}
 

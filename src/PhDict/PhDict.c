@@ -39,6 +39,19 @@ typedef struct _PH_DICT_HEADER {
 #define PH_DICT_ENDIAN 0x01020304u
 #define PH_DICT_HASH_ABI 2u
 
+//
+// Version 3 uses the first five reserved words of the version 2 header.
+//
+
+enum {
+    PhDictRemBytes,
+    PhDictRowBytes,
+    PhDictBaseLow,
+    PhDictBaseHigh,
+    PhDictExceptionCount,
+    PhDictUsedWords
+};
+
 // Check the wire ABI even when MSVC compiles in legacy C mode.
 typedef char PH_DICT_CHECK_V1[offsetof(PH_DICT_HEADER, Layout) == 56 ? 1 : -1];
 typedef char PH_DICT_CHECK_V2[
@@ -103,7 +116,10 @@ PhDictSetLayout(
     uint64_t Keys;
     uint64_t Rows;
     uint64_t Tags = 0;
+    uint64_t Bitmap = 0;
+    uint64_t Exceptions = 0;
     uint32_t Stride = Width;
+    uint32_t Layout = Header->Layout;
 
     if (!Count || !Buckets || Buckets > UINT32_MAX ||
         Slots != Count + Header->Remaps) {
@@ -112,20 +128,46 @@ PhDictSetLayout(
 
     //
     // The products above fit in 64 bits. From here on, even the sum of
-    // all sections is bounded by 22 * UINT32_MAX plus alignment padding.
+    // all sections is below 32 * UINT32_MAX plus alignment padding.
     // Check the final extent before narrowing offsets to size_t.
     //
 
     Dict->Table = Header->Version == 1 ? PH_DICT_V1_SIZE : sizeof(*Header);
     Offset = PhDictAlign(Dict->Table + RemapBytes + Buckets, 64);
-    if (Header->Layout == PH_DICT_LAYOUT_QUOTIENT_TAG8) {
+    if (Layout == PH_DICT_LAYOUT_QUOTIENT_TAG8 ||
+        Layout == PH_DICT_LAYOUT_BYTEPACKED) {
         Tags = Offset;
         Offset = PhDictAlign(Offset + Count, 64);
     }
     Keys = Offset;
-    if (Header->Layout == PH_DICT_LAYOUT_PACKED ||
-        Header->Layout == PH_DICT_LAYOUT_COMPACT12) {
-        Stride = Header->Layout == PH_DICT_LAYOUT_PACKED ?
+    if (Layout == PH_DICT_LAYOUT_BYTEPACKED) {
+        Dict->RemBytes = Header->Reserved[PhDictRemBytes];
+        Dict->RowBytes = Header->Reserved[PhDictRowBytes];
+        Dict->BaseKey = Header->Reserved[PhDictBaseLow] |
+                        ((uint64_t)Header->Reserved[PhDictBaseHigh] << 32);
+        Dict->ExceptionCount = Header->Reserved[PhDictExceptionCount];
+        if (Dict->RemBytes >= Width || !Dict->RowBytes || Dict->RowBytes > 4 ||
+            Dict->BaseKey > (Width == 4 ? UINT32_MAX : UINT64_MAX) -
+                            (Count - 1) ||
+            Dict->ExceptionCount > Count / 20 ||
+            (Dict->ExceptionCount && Dict->RemBytes + 1 == Width)) {
+            return 0;
+        }
+        Dict->DeltaMask = UINT64_MAX >> (8 * (7 - Dict->RemBytes));
+        if (Count - Dict->ExceptionCount - 1 > Dict->DeltaMask) {
+            return 0;
+        }
+        Stride = Dict->RemBytes + Dict->RowBytes;
+        Rows = Keys + Dict->RemBytes;
+        Offset = Keys + Count * Stride;
+        if (Dict->ExceptionCount) {
+            Bitmap = PhDictAlign(Offset, 64);
+            Exceptions = Bitmap + ((Count + 63) / 64) * 8;
+            Offset = Exceptions + (uint64_t)Dict->ExceptionCount * (4 + Width);
+        }
+    } else if (Layout == PH_DICT_LAYOUT_PACKED ||
+               Layout == PH_DICT_LAYOUT_COMPACT12) {
+        Stride = Layout == PH_DICT_LAYOUT_PACKED ?
                  Width * 2 : Width + 4;
         Rows = Keys + Width;
         Offset = Keys + Count * Stride;
@@ -143,7 +185,10 @@ PhDictSetLayout(
     Dict->Keys = (size_t)Keys;
     Dict->Rows = (size_t)Rows;
     Dict->Stride = Stride;
-    Dict->RowStride = Stride == Width ? 4 : Stride;
+    Dict->RowStride = (Layout == PH_DICT_LAYOUT_SPLIT ||
+                       Layout == PH_DICT_LAYOUT_QUOTIENT_TAG8) ? 4 : Stride;
+    Dict->Bitmap = (size_t)Bitmap;
+    Dict->Exceptions = (size_t)Exceptions;
     Dict->Seed = Header->Seed;
     Dict->Layout = Header->Layout;
     Dict->Version = Header->Version;
@@ -165,6 +210,57 @@ PhDictSetLayout(
     Info->NumberOfKeys = Count;
     Info->NumberOfTableElements = Descriptor->TableDataSizeInBytes;
     return 1;
+}
+
+//
+// Walk one bitmap word at a time, reconstructing it from strictly
+// increasing slots. This also rejects stray bits beyond the last slot.
+//
+
+static
+int
+PhDictCheckExceptions(
+    _In_ PCPH_DICT Dict,
+    _In_ uint32_t Width
+    )
+{
+    const uint8_t *Entry = Dict->Bytes + Dict->Exceptions;
+    uint32_t Remaining = Dict->ExceptionCount;
+    uint32_t Previous = 0;
+    size_t Offset;
+
+    for (Offset = Dict->Bitmap; Offset < Dict->Exceptions; Offset += 8) {
+        uint64_t Expected = 0;
+        uint64_t Actual;
+
+        while (Remaining) {
+            uint32_t Slot;
+            uint64_t Key = 0;
+
+            memcpy(&Slot, Entry, 4);
+            if (Slot >= Dict->Descriptor.Info.NumberOfKeys ||
+                (Remaining != Dict->ExceptionCount && Slot <= Previous)) {
+                return 0;
+            }
+            if (Dict->Bitmap + (Slot / 64) * 8 != Offset) {
+                break;
+            }
+            memcpy(&Key, Entry + 4, Width);
+            if (Key < Dict->BaseKey || Key - Dict->BaseKey <= Dict->DeltaMask ||
+                Dict->Bytes[Dict->Tags + Slot] != PH_ONLINE_JIT_TAG8(Key)) {
+                return 0;
+            }
+            Expected |= UINT64_C(1) << (Slot % 64);
+            Previous = Slot;
+            Entry += 4 + Width;
+            Remaining--;
+        }
+        memcpy(&Actual, Dict->Bytes + Offset, 8);
+        if (Expected != Actual) {
+            return 0;
+        }
+    }
+    return Remaining == 0;
 }
 
 int32_t
@@ -194,7 +290,7 @@ PhDictOpenBuffer(
     }
     if (!memcmp(Header.Magic, "PHDICT64", 8)) {
         Width = 8;
-    } else if (!memcmp(Header.Magic, "PHDICT32", 8) && Header.Version == 2) {
+    } else if (!memcmp(Header.Magic, "PHDICT32", 8) && Header.Version != 1) {
         Width = 4;
     } else {
         return PH_DICT_INVALID_IMAGE;
@@ -203,14 +299,21 @@ PhDictOpenBuffer(
     if (Header.Version == 1) {
         memcpy(&Header.Checksum, (const uint8_t *)Bytes + Prefix, 8);
         Header.Layout = PH_DICT_LAYOUT_SPLIT;
-    } else if (Header.Version == 2 && Size >= sizeof(Header)) {
+    } else if ((Header.Version == 2 || Header.Version == 3) &&
+               Size >= sizeof(Header)) {
         memcpy(&Header, Bytes, sizeof(Header));
         Prefix = offsetof(PH_DICT_HEADER, Checksum);
-        if (Header.Layout < PH_DICT_LAYOUT_SPLIT ||
-            Header.Layout > PH_DICT_LAYOUT_QUOTIENT_TAG8) {
+        Index = 0;
+        if (Header.Version == 3) {
+            if (Header.Layout != PH_DICT_LAYOUT_BYTEPACKED) {
+                return PH_DICT_INVALID_IMAGE;
+            }
+            Index = PhDictUsedWords;
+        } else if (Header.Layout < PH_DICT_LAYOUT_SPLIT ||
+                   Header.Layout > PH_DICT_LAYOUT_QUOTIENT_TAG8) {
             return PH_DICT_INVALID_IMAGE;
         }
-        for (Index = 0; Index < 15; Index++) {
+        for (; Index < 15; Index++) {
             if (Header.Reserved[Index]) {
                 return PH_DICT_INVALID_IMAGE;
             }
@@ -223,6 +326,9 @@ PhDictOpenBuffer(
         return PH_DICT_INVALID_IMAGE;
     }
     Parsed.Bytes = (const uint8_t *)Bytes;
+    if (Parsed.ExceptionCount && !PhDictCheckExceptions(&Parsed, Width)) {
+        return PH_DICT_INVALID_IMAGE;
+    }
     *DictPointer = (PPH_DICT)malloc(sizeof(Parsed));
     if (!*DictPointer) {
         return PH_DICT_NO_MEMORY;
@@ -318,6 +424,241 @@ PhDictCompile(
     return PH_DICT_SUCCESS;
 }
 
+//
+// Ashton Six, "A Hash Table for Data-Intensive Work" (IkeaHT,
+// Consurgent, December 2026), inspired bytepacking and staged scatter.
+// https://consurgent.net/blog/2026-12-31-a-hash-table-for-data-intensive-work/
+// See also Cleary (1984, quotienting), Ross (2004, selection vectors)
+// and Zukowski et al. (2006, PFOR). A global remap loses the original
+// shard, so only the independently stored tag can replace key bits.
+//
+
+static inline
+uint32_t
+PhDictBytesNeeded(
+    _In_ uint64_t Value
+    )
+{
+#if defined(__GNUC__) || defined(__clang__)
+    return 8u - (uint32_t)__builtin_clzll(Value | 1) / 8u;
+#else
+    uint32_t Bytes = 1;
+
+    while (Value > UINT8_MAX) {
+        Value >>= 8;
+        Bytes++;
+    }
+    return Bytes;
+#endif
+}
+
+//
+// Try the no-exception frame first. Admit at most five percent outliers
+// and pay for the bitmap and full keys only if we save whole pages.
+// Use the reader's geometry so all alignment costs enter the decision.
+//
+
+static
+void
+PhDictChooseFrame(
+    _Inout_ PPH_DICT_HEADER Header,
+    _In_reads_bytes_(Header->Count * Width) const void *Keys,
+    _In_ uint32_t Width,
+    _In_ uint32_t MaxRow
+    )
+{
+    PH_DICT Candidate = {0};
+    uint64_t Base = UINT64_MAX;
+    uint32_t Histogram[9] = {0};
+    uint32_t Count = Header->Count;
+    uint32_t Index;
+    uint32_t Span;
+    uint32_t Exceptions = 0;
+    uint32_t BestExceptions = 0;
+    uint32_t BestSpan = Width;
+    size_t BestSize = SIZE_MAX;
+
+    for (Index = 0; Index < Count; Index++) {
+        uint64_t Key = PhDictKey(Keys, Width, Index);
+
+        if (Key < Base) {
+            Base = Key;
+        }
+    }
+    for (Index = 0; Index < Count; Index++) {
+        uint64_t Delta = PhDictKey(Keys, Width, Index) - Base;
+
+        Histogram[PhDictBytesNeeded(Delta)]++;
+    }
+    Header->Reserved[PhDictBaseLow] = (uint32_t)Base;
+    Header->Reserved[PhDictBaseHigh] = (uint32_t)(Base >> 32);
+    Header->Reserved[PhDictRowBytes] = PhDictBytesNeeded(MaxRow);
+    for (Span = Width; Span && Exceptions <= Count / 20; Span--) {
+        if (!Histogram[Span]) {
+            continue;
+        }
+        Header->Reserved[PhDictRemBytes] = Span - 1;
+        Header->Reserved[PhDictExceptionCount] = Exceptions;
+        if (PhDictSetLayout(&Candidate, Header, Width) &&
+            Candidate.Size < BestSize) {
+            BestSize = Candidate.Size;
+            BestSpan = Span;
+            BestExceptions = Exceptions;
+        }
+        Exceptions += Histogram[Span];
+    }
+    Header->Reserved[PhDictRemBytes] = BestSpan - 1;
+    Header->Reserved[PhDictExceptionCount] = BestExceptions;
+}
+
+static
+int
+PhDictCompareSlots(
+    _In_ const void *Left,
+    _In_ const void *Right
+    )
+{
+    uint32_t A;
+    uint32_t B;
+
+    memcpy(&A, Left, 4);
+    memcpy(&B, Right, 4);
+    return (A > B) - (A < B);
+}
+
+static inline
+int
+PhDictPack(
+    _In_ PCPH_DICT Dict,
+    _Inout_ uint8_t *Data,
+    _Out_ uint8_t *Record,
+    _In_ uint64_t Key,
+    _In_ uint32_t Row,
+    _In_ uint32_t Slot,
+    _In_ uint32_t Width,
+    _Inout_ uint32_t *Exceptions
+    )
+{
+    uint64_t Delta = Key - Dict->BaseKey;
+
+    if (Delta <= Dict->DeltaMask) {
+        uint64_t Mixed = PhDictMixDelta(Dict, Delta);
+
+        Data[Dict->Tags + Slot] = (uint8_t)Mixed;
+        Mixed >>= 8;
+        memcpy(Record, &Mixed, Dict->RemBytes);
+    } else {
+        uint8_t *Entry;
+
+        if (*Exceptions >= Dict->ExceptionCount) {
+            return 0;
+        }
+        Entry = Data + Dict->Exceptions + (size_t)*Exceptions * (4 + Width);
+        (*Exceptions)++;
+        Data[Dict->Tags + Slot] = PH_ONLINE_JIT_TAG8(Key);
+        Data[Dict->Bitmap + Slot / 8] |=
+            (uint8_t)(1u << (Slot % 8));
+        memcpy(Entry, &Slot, 4);
+        memcpy(Entry + 4, &Key, Width);
+    }
+    memcpy(Record + Dict->RemBytes, &Row, Dict->RowBytes);
+    return 1;
+}
+
+static
+int32_t
+PhDictScatter(
+    _In_ PCPH_DICT Dict,
+    _Inout_ uint8_t *Data,
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_reads_bytes_(Count * Width) const void *Keys,
+    _In_reads_opt_(Count) const uint32_t *Rows,
+    _In_ uint32_t Width,
+    _In_ size_t Count
+    )
+{
+    uint32_t Layout = Dict->Layout;
+    uint32_t Slots[PH_DICT_BLOCK];
+    int Prefetch = Dict->Size > 4u * 1024u * 1024u;
+    size_t Block;
+    size_t Lane;
+    size_t EndLane;
+    uint32_t Exceptions = 0;
+    size_t Index;
+    uint32_t Slot;
+    uint32_t Row;
+    uint64_t Key;
+    int32_t Status;
+
+    Index = 0;
+    while (Index < Count) {
+        Block = Count - Index;
+        if (Block > PH_DICT_BLOCK) {
+            Block = PH_DICT_BLOCK;
+        }
+        Status = PhDictIndexBatch(Table, (const uint8_t *)Keys + Index * Width,
+                                  Width, Block, Slots);
+        if (Status) {
+            return Status;
+        }
+
+        //
+        // Prefetch large scatters in groups. For smaller images the
+        // direct check avoids a second pass through each group.
+        //
+
+        Lane = 0;
+        while (Lane < Block) {
+            EndLane = Block;
+            if (Prefetch) {
+                if (Block - Lane > PH_DICT_DISTANCE) {
+                    EndLane = Lane + PH_DICT_DISTANCE;
+                }
+                if (!PhDictPrepareScatter(Dict,
+                                          (const uint8_t *)Keys + Index * Width,
+                                          Width,
+                                          EndLane - Lane,
+                                          Slots + Lane)) {
+                    return PH_DICT_BUILD_FAILED;
+                }
+            }
+            for (; Lane < EndLane; Lane++, Index++) {
+                uint8_t *Record;
+
+                Slot = Slots[Lane];
+                Key = PhDictKey(Keys, Width, Index);
+                if (!Prefetch &&
+                    (Slot >= Count || PhDictPortableSlot(Dict, Key) != Slot)) {
+                    return PH_DICT_BUILD_FAILED;
+                }
+                Row = Rows ? Rows[Index] : (uint32_t)Index;
+                Record = Data + Dict->Keys + Slot * Dict->Stride;
+                if (Layout == PH_DICT_LAYOUT_BYTEPACKED) {
+                    if (!PhDictPack(Dict, Data, Record, Key, Row, Slot,
+                                    Width, &Exceptions)) {
+                        return PH_DICT_BUILD_FAILED;
+                    }
+                } else {
+                    if (Dict->Tags) {
+                        Data[Dict->Tags + Slot] = PH_ONLINE_JIT_TAG8(Key);
+                    }
+                    memcpy(Record, &Key, Width);
+                    memcpy(Data + Dict->Rows + Slot * Dict->RowStride,
+                           &Row, sizeof(Row));
+                }
+            }
+        }
+    }
+    if (Exceptions != Dict->ExceptionCount) {
+        return PH_DICT_BUILD_FAILED;
+    }
+    if (Exceptions) {
+        qsort(Data + Dict->Exceptions, Exceptions, 4 + Width,
+              PhDictCompareSlots);
+    }
+    return PH_DICT_SUCCESS;
+}
+
 static
 int32_t
 PhDictBuild(
@@ -336,14 +677,9 @@ PhDictBuild(
     PPH_DICT Dict = NULL;
     void *Packed = NULL;
     size_t PackedSize;
-    uint32_t Slots[PH_DICT_BLOCK];
-    size_t Block;
-    size_t Lane;
+    uint32_t MaxRow = 0;
     uint8_t *Data;
     size_t Index;
-    uint32_t Slot;
-    uint32_t Row;
-    uint64_t Key;
     int32_t Status;
     int32_t Result = PH_DICT_BUILD_FAILED;
 
@@ -352,7 +688,7 @@ PhDictBuild(
     }
     *DictPointer = NULL;
     if (!Keys || !Count || Count > UINT32_MAX || Count > SIZE_MAX / Width ||
-        Layout < PH_DICT_LAYOUT_SPLIT || Layout > PH_DICT_LAYOUT_QUOTIENT_TAG8 ||
+        Layout < PH_DICT_LAYOUT_SPLIT || Layout > PH_DICT_LAYOUT_BYTEPACKED ||
         !PhDictLittleEndian()) {
         return PH_DICT_INVALID_ARGUMENT;
     }
@@ -361,7 +697,12 @@ PhDictBuild(
             if (Rows[Index] == PH_DICT_MISS) {
                 return PH_DICT_INVALID_ARGUMENT;
             }
+            if (Rows[Index] > MaxRow) {
+                MaxRow = Rows[Index];
+            }
         }
+    } else {
+        MaxRow = (uint32_t)(Count - 1);
     }
     Status = PhOnlineJitOpen(&Context);
     if (Status) {
@@ -411,6 +752,10 @@ PhDictBuild(
     Header.Remaps = Snapshot.RemapCount;
     Header.Seed = ((uint64_t)Snapshot.Info.Seed2 << 32) | Snapshot.Info.Seed1;
     Header.Layout = Layout;
+    if (Layout == PH_DICT_LAYOUT_BYTEPACKED) {
+        Header.Version = 3;
+        PhDictChooseFrame(&Header, Keys, Width, MaxRow);
+    }
 
     Dict = (PPH_DICT)calloc(1, sizeof(*Dict));
     if (!Dict) {
@@ -438,32 +783,9 @@ PhDictBuild(
     PhOnlineJitFreeCudaTableData(Packed);
     Packed = NULL;
 
-    Index = 0;
-    while (Index < Count) {
-        Block = Count - Index;
-        if (Block > PH_DICT_BLOCK) {
-            Block = PH_DICT_BLOCK;
-        }
-        Status = PhDictIndexBatch(Table, (const uint8_t *)Keys + Index * Width,
-                                  Width, Block, Slots);
-        if (Status) {
-            goto End;
-        }
-        for (Lane = 0; Lane < Block; Lane++, Index++) {
-            Slot = Slots[Lane];
-            Key = PhDictKey(Keys, Width, Index);
-            // Publish only if the portable probe agrees with the solver.
-            if (Slot >= Count || PhDictPortableSlot(Dict, Key) != Slot) {
-                goto End;
-            }
-            Row = Rows ? Rows[Index] : (uint32_t)Index;
-            if (Dict->Tags) {
-                Data[Dict->Tags + Slot] = PH_ONLINE_JIT_TAG8(Key);
-            }
-            memcpy(Data + Dict->Keys + Slot * Dict->Stride, &Key, Width);
-            memcpy(Data + Dict->Rows + Slot * Dict->RowStride,
-                   &Row, sizeof(Row));
-        }
+    Status = PhDictScatter(Dict, Data, Table, Keys, Rows, Width, Count);
+    if (Status) {
+        goto End;
     }
     *DictPointer = Dict;
     Dict = NULL;

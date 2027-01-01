@@ -10,7 +10,8 @@ Module Name:
 Abstract:
 
     Verify that a multi-shard PhDict solve owns its worker even when
-    the host defaults to detached threads. Wrap only the static core.
+    the host defaults to detached threads. Share one immutable dictionary
+    between portable readers and then between compiled readers.
 
 --*/
 
@@ -71,6 +72,64 @@ TestJoin(
     return RealJoin(Thread, Value);
 }
 
+static
+void *
+ReadDictionary(
+    _In_ void *Argument
+    )
+{
+    PCPH_DICT Dict = (PCPH_DICT)Argument;
+    uint32_t Queries[257];
+    uint32_t Rows[257];
+    uint32_t Base;
+    uint32_t Lane;
+    uint32_t Expected;
+
+    for (Base = 0; Base < KEY_COUNT; Base += 257) {
+        for (Lane = 0; Lane < 257; Lane++) {
+            Queries[Lane] = Base + Lane + (Lane & 1u) * KEY_COUNT;
+        }
+        if (PhDictFindBatch32(Dict, Queries, 257, Rows)) {
+            return Argument;
+        }
+        for (Lane = 0; Lane < 257; Lane++) {
+            Expected = Queries[Lane] < KEY_COUNT ? Queries[Lane] : PH_DICT_MISS;
+            if (Rows[Lane] != Expected ||
+                PhDictFind32(Dict, Queries[Lane]) != Expected) {
+                return Argument;
+            }
+        }
+    }
+    return NULL;
+}
+
+static
+int
+CheckReaders(
+    _In_ PPH_DICT Dict
+    )
+{
+    pthread_attr_t Attributes;
+    pthread_t Reader;
+    void *Result;
+    void *Other;
+    int Status;
+
+    if (pthread_attr_init(&Attributes)) {
+        return 1;
+    }
+    Status = pthread_attr_setdetachstate(&Attributes, PTHREAD_CREATE_JOINABLE);
+    if (!Status) {
+        Status = RealCreate(&Reader, &Attributes, ReadDictionary, Dict);
+    }
+    pthread_attr_destroy(&Attributes);
+    if (Status) {
+        return 1;
+    }
+    Result = ReadDictionary(Dict);
+    return RealJoin(Reader, &Other) || Result || Other;
+}
+
 int
 main(
     void
@@ -120,5 +179,17 @@ main(
         Status != PH_DICT_BUILD_FAILED || Dict) {
         return 4;
     }
+
+    FailJoin = 0;
+    Status = PhDictBuild32(Keys, NULL, KEY_COUNT, PH_DICT_LAYOUT_BYTEPACKED,
+                           &Dict);
+    if (Status || CheckReaders(Dict)) {
+        return 5;
+    }
+    Status = PhDictCompile(Dict);
+    if ((Status && Status != PH_DICT_JIT_UNAVAILABLE) || CheckReaders(Dict)) {
+        return 6;
+    }
+    PhDictClose(Dict);
     return 0;
 }

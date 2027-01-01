@@ -17,7 +17,7 @@ Pick [`PerfectHashOnlineJit.h`](../c-online-jit/index.qmd#sec-api-c-online-jit) 
 
 ## `PhDict.h`: integer dictionaries {#sec-phdict}
 
-A [PhDict]{.ph-term-tip data-ph-tip="phdict"} is an immutable map from distinct integer keys to 32-bit rows. It is a [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"} index followed by verification data, laid out as one position-independent byte image. Build it once, write it to a file, and every later process opens it by mapping the file. Opening reads only the header. No solve and no compile happens on the read path.
+A [PhDict]{.ph-term-tip data-ph-tip="phdict"} is an immutable map from distinct integer keys to 32-bit rows. It is a [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"} index followed by verification data, laid out as one position-independent byte image. Build it once, write it to a file, and later processes can map the file without solving or compiling.
 
 | Task | Call |
 |---|---|
@@ -39,7 +39,7 @@ PhDict functions return small negative integers. They are not HRESULT values.
 |---|---|---|
 | `PH_DICT_SUCCESS` | 0 | The call succeeded. |
 | `PH_DICT_INVALID_ARGUMENT` | -1 | Null pointer, zero count, unknown layout, a row equal to `PH_DICT_MISS`, or a batch whose key width differs from the dictionary's. |
-| `PH_DICT_INVALID_IMAGE` | -2 | The bytes are not a PhDict image: short buffer, wrong magic, endian marker, hash ABI, size or header checksum. |
+| `PH_DICT_INVALID_IMAGE` | -2 | Short buffer, wrong magic, endian marker, hash ABI, size or header checksum, or invalid layout or exception metadata. |
 | `PH_DICT_NO_MEMORY` | -3 | Allocation failed. |
 | `PH_DICT_IO_ERROR` | -4 | Open, map, write or rename failed, or the destination is not a regular file. |
 | `PH_DICT_BUILD_FAILED` | -5 | The solver failed. Duplicate keys land here. |
@@ -52,18 +52,25 @@ PhDict functions return small negative integers. They are not HRESULT values.
 
 ### Layouts {#sec-phdict-layouts}
 
-The `Layout` argument picks how keys and rows are stored for verification. All four give the same answers. They differ in bytes per key and in how many cache lines a hit touches.
+The `Layout` argument picks how keys and rows are stored for verification. All five give the same answers. They differ in bytes per key and in how many cache lines a hit touches.
 
 | Constant | Value | Verification sections | Bytes per key (32-bit / 64-bit) | Pick it when |
 |---|---|---|---|---|
 | `PH_DICT_LAYOUT_SPLIT` | `1u` | Keys, then `uint32_t` rows | 8 / 12 | You want naturally aligned columns, or need [`PhDictGetSplitView`](#sec-phdict-split-view). |
 | `PH_DICT_LAYOUT_PACKED` | `2u` | Key and row pairs, padded to twice the key width | 8 / 16 | A hit should touch one cache line. A pair never straddles a 64-byte line on a line-aligned mapping. |
-| `PH_DICT_LAYOUT_COMPACT12` | `3u` | Key and row pairs without padding | 8 / 12 | 64-bit keys and the smallest paired layout. For 32-bit keys it equals the packed layout. |
+| `PH_DICT_LAYOUT_COMPACT12` | `3u` | Key and row pairs without padding | 8 / 12 | You want full-width 64-bit keys without the Packed padding. For 32-bit keys it equals the packed layout. |
 | `PH_DICT_LAYOUT_QUOTIENT_TAG8` | `4u` | One-byte tags, then keys, then rows | 9 / 13 | Most queries miss. The [8-bit tag]{.ph-term-tip data-ph-tip="tag8-filter"} rejects a miss from a dense byte array before the key column is read. |
+| `PH_DICT_LAYOUT_BYTEPACKED` | `5u` | One-byte tags, then records with the remaining key bytes and the row | 2 to 8 / 2 to 12 | Keys cluster near their minimum or rows fit in fewer than four bytes. Requires a version 3 reader. |
 
-: PhDict layouts. Byte counts exclude the pilot and remap arrays and section padding. {#tbl-phdict-layouts}
+: PhDict layouts. Byte counts exclude the header, pilot and remap arrays, optional exception data and padding. {#tbl-phdict-layouts}
 
-The tag is `PH_ONLINE_JIT_TAG8(Key)`: the high byte of the low 64 bits of `Key * 0x9E3779B97F4A7C15`. For independent uniform tags, a miss reaches the full key comparison with probability 1/256. Real rates depend on the query distribution. A tag match is never a hit by itself. Every hit compares the whole key.
+QuotientTag8 stores `PH_ONLINE_JIT_TAG8(Key)`, the high byte of the low 64 bits of `Key * 0x9E3779B97F4A7C15`. For independent uniform tags, a miss reaches the full key comparison with probability 1/256. Real rates depend on the query distribution.
+
+Bytepacked uses the minimum key as a frame of reference. It applies a reversible mix to each in-range difference and uses the low byte as the tag. The remaining bytes sit next to the row. For example, a dictionary with 24-bit differences and 16-bit rows takes five bytes per slot, including the tag. With a one-byte frame, the entire mixed difference fits in the tag. Lookup checks the range before accepting a match, so a query outside the frame cannot alias a stored difference.
+
+If a few large differences would widen every record, the builder can store those full keys separately. It uses this patched frame of reference (PFOR) only when the exception bitmap and table still leave a smaller page-aligned image. A marked slot requires an exact full-key comparison. See the [wire format and lookup stages](../../developer-guide/codegen-and-rawdog/index.qmd#sec-codegen-phdict-bytepacked).
+
+Ashton Six's [*A Hash Table for Data-Intensive Work*](https://consurgent.net/blog/2026-12-31-a-hash-table-for-data-intensive-work/) (IkeaHT, Consurgent, December 2026) inspired the tag reuse, narrow records and staged batch lookups. See also John G. Cleary (1984) on quotienting, Marcin Zukowski et al. (2006) on PFOR and Kenneth A. Ross (2004) on selection vectors.
 
 ### Build {#sec-phdict-build}
 
@@ -92,7 +99,7 @@ PhDictBuild64(
 | `Keys` | In | `Count` | No | Distinct keys. Any value is legal, including `0` and the maximum. The build copies them. |
 | `Rows` | In | `Count` | Yes | Row for each key. `NULL` assigns input positions `0` through `Count - 1`. Rows may repeat. No row may equal `PH_DICT_MISS`. |
 | `Count` | In | | | 1 through `UINT32_MAX`. |
-| `Layout` | In | | | One of the four [layout constants](#sec-phdict-layouts). |
+| `Layout` | In | | | One of the [layout constants](#sec-phdict-layouts). |
 | `DictPointer` | Out | 1 | No | Receives the dictionary. Set to `NULL` on failure. |
 
 : Build parameters. {#tbl-phdict-build}
@@ -135,7 +142,7 @@ PhDictClose(
 
 : Open and close parameters. {#tbl-phdict-open}
 
-Open runs in constant time. It checks the header and the exact image size and does not scan the payload. The reader accepts version 2 images of both widths and the original version 1 `PHDICT64` split format.
+Open checks the header and exact image size. It runs in constant time unless a version 3 image has exceptions, in which case it also checks the bitmap and sorted exception table. The reader accepts versions 2 and 3 for both widths and the original version 1 `PHDICT64` split format.
 
 Borrowed bytes must stay valid and unchanged until `PhDictClose`. A mapped file must never be truncated or modified in place, even by another process. Replace it with `PhDictWriteFile`.
 
@@ -229,7 +236,7 @@ PhDictFindBatch64(
 
 Width mismatch is handled differently by the two forms. `PhDictFind64` on a 32-bit dictionary returns `PH_DICT_MISS`. `PhDictFindBatch64` on a 32-bit dictionary returns `PH_DICT_INVALID_ARGUMENT` and writes nothing.
 
-Queries can run concurrently on any number of threads. The portable batch loop prefetches pilots and verification data 32 queries ahead, so batches beat scalar loops on large dictionaries even without `PhDictCompile`.
+Queries can run concurrently. For tagged layouts, batches resolve candidate slots, select tag matches for prefetch, then verify those candidates. Each result appears at its original query position, including misses. The portable and compiled probes share this verification step.
 
 ### Split view for GPU kernels {#sec-phdict-split-view}
 
@@ -261,7 +268,7 @@ All integers are little endian. The image holds no pointers, so it can be mapped
 | Byte offset | Type | Meaning |
 |---|---|---|
 | 0 | 8 bytes | ASCII `PHDICT32` or `PHDICT64` |
-| 8 | `u32` | Format version (2 for new builds) |
+| 8 | `u32` | Format version (3 for Bytepacked, 2 for other new builds) |
 | 12 | `u32` | Endian marker `0x01020304` |
 | 16 | `u32` | Online hash ABI (2) |
 | 20 | `u32` | Count |
@@ -271,15 +278,15 @@ All integers are little endian. The image holds no pointers, so it can be mapped
 | 36 | `u32` | Remap count |
 | 40 | `u64` | Global seed |
 | 48 | `u64` | Total image bytes, including padding |
-| 56 | `u32` | Layout (version 2 only) |
-| 60 | 60 bytes | Zero (version 2 only) |
-| 120 (v2) or 56 (v1) | `u64` | FNV-1a-64 over all preceding header bytes |
+| 56 | `u32` | Layout (versions 2 and 3) |
+| 60 | 60 bytes | Zero in version 2. [Packing metadata](../../developer-guide/codegen-and-rawdog/index.qmd#sec-codegen-phdict-bytepacked) and zero padding in version 3. |
+| 120 (v2, v3) or 56 (v1) | `u64` | FNV-1a-64 over all preceding header bytes |
 
-: PhDict image header. The version 2 header is 128 bytes. The version 1 header is 64 bytes. {#tbl-phdict-format}
+: PhDict image header. Versions 2 and 3 use 128 bytes. Version 1 uses 64 bytes. {#tbl-phdict-format}
 
-After the header come the `u32` remaps, then one pilot byte per bucket with no padding between them. Each later section starts on a multiple of 64 bytes from the image base. All sections use CompactPilot slot order. The total length is rounded up to a multiple of 4096 bytes.
+After the header come the `u32` remaps, then one pilot byte per bucket with no padding between them. Verification sections use CompactPilot slot order and start on multiples of 64 bytes from the image base. When present, the exception bitmap and table form a single section. The total length rounds up to a multiple of 4096 bytes.
 
-Footprint estimate for `N` keys: the verification bytes from the [layout table](#sec-phdict-layouts) times `N`, plus the pilot and remap arrays (about 2.7 bits per key for large sets), plus up to one page of padding.
+To estimate the footprint for `N` keys, multiply the verification bytes from the [layout table](#sec-phdict-layouts) by `N`. Add the header, pilot and remap arrays (about 2.7 bits per key for the arrays on large sets), any exception data and padding. Use `PhDictBytes` for the exact size.
 
 ### Example: build, scalar and batch queries {#sec-phdict-example-build}
 

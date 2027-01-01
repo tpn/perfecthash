@@ -6,6 +6,10 @@ SPDX-License-Identifier: Apache-2.0
 --*/
 
 #include <PerfectHash/PerfectHashOnlineJit.h>
+#include <PerfectHash/PhDict.h>
+#if PH_DICT_LAYOUT_BYTEPACKED != 5u
+#error The installed SDK must expose the version 3 PhDict layout.
+#endif
 #include <stdio.h>
 #include <string.h>
 #ifdef _WIN32

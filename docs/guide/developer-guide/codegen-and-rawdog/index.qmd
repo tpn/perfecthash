@@ -441,7 +441,7 @@ Keys are distinct `uint32_t` or `uint64_t` values, and queries use the same type
 
 ### Image format {#sec-codegen-phdict-format}
 
-All integers are little endian. The image holds no pointers. New builds write version 2 for both key widths. The reader also accepts the original `PHDICT64` version 1 split format. `PhDictWriteFile` copies the current image as it is and preserves its version and layout.
+All integers are little endian. The image holds no pointers. For either key width, layouts 1 through 4 use version 2 and Bytepacked uses version 3. The reader also accepts the original `PHDICT64` version 1 split format. `PhDictWriteFile` copies the current image as it is and preserves its version and layout.
 
 | Byte offset | Type | Meaning |
 |---|---|---|
@@ -456,11 +456,11 @@ All integers are little endian. The image holds no pointers. New builds write ve
 | 36 | u32 | Remap count |
 | 40 | u64 | Global seed |
 | 48 | u64 | Total image bytes including padding |
-| 56 | u32 | Layout (version 2 only) |
-| 60 | 60 bytes | Zero (version 2 only) |
-| 120 (v2) or 56 (v1) | u64 | FNV-1a-64 over all preceding header bytes |
+| 56 | u32 | Layout (versions 2 and 3) |
+| 60 | 60 bytes | Zero in version 2, [packing metadata](#sec-codegen-phdict-bytepacked) and zero padding in version 3 |
+| 120 (v2, v3) or 56 (v1) | u64 | FNV-1a-64 over all preceding header bytes |
 
-The header is 128 bytes in version 2 and 64 bytes in version 1 (`PH_DICT_V1_SIZE`). The `u32` remaps follow it, then one [pilot byte]{.ph-term-tip data-ph-tip="pilot-byte"} per bucket with no padding between. Parts times buckets per part must be in `[1, UINT32_MAX]`. Parts times slots per part must equal count plus remap count. Each later section starts at a multiple of 64 bytes from the image base. All sections use CompactPilot slot order. The total length is rounded up to a multiple of 4,096 bytes.
+The header is 128 bytes in versions 2 and 3 and 64 bytes in version 1 (`PH_DICT_V1_SIZE`). The `u32` remaps follow it, then one [pilot byte]{.ph-term-tip data-ph-tip="pilot-byte"} per bucket with no padding between. Parts times buckets per part must be in `[1, UINT32_MAX]`. Parts times slots per part must equal count plus remap count. Each verification section starts at a multiple of 64 bytes from the image base and uses CompactPilot slot order. The total length rounds up to a multiple of 4,096 bytes.
 
 | ID | Layout | Verification sections | Bytes per key (32-bit / 64-bit keys) |
 |---:|---|---|---|
@@ -468,8 +468,37 @@ The header is 128 bytes in version 2 and 64 bytes in version 1 (`PH_DICT_V1_SIZE
 | 2 | `PH_DICT_LAYOUT_PACKED` | Key and row pairs, padded to twice the key width | 8 / 16 |
 | 3 | `PH_DICT_LAYOUT_COMPACT12` | Key and row pairs without padding | 8 / 12 |
 | 4 | `PH_DICT_LAYOUT_QUOTIENT_TAG8` | One-byte tags, then keys, then `u32` rows | 9 / 13 |
+| 5 | `PH_DICT_LAYOUT_BYTEPACKED` | One-byte tags, then records of key remainders and rows | 2 to 8 / 2 to 12, plus optional exception data |
 
 Version 1 rows are ordinals below the count. A Packed pair fits in one 64-byte line on a line-aligned mapping. Compact12 saves 25% of the 64-bit Packed verification space before section padding. QuotientTag8 stores an [8-bit tag]{.ph-term-tip data-ph-tip="tag8-filter"}: the high byte of the low 64 bits of the key times `0x9E3779B97F4A7C15` (`PH_ONLINE_JIT_TAG8`). With independent uniform tags, a miss reaches the full key comparison once in 256 queries. Real rates depend on the queries.
+
+### Bytepacked keys and rows {#sec-codegen-phdict-bytepacked}
+
+The first five `u32` words at offset 60 hold `RemBytes`, `RowBytes`, the low and high halves of `BaseKey`, and `ExceptionCount`. The other ten words must be zero. The header checksum covers all fifteen words.
+
+The builder takes the minimum key as `BaseKey` and counts how many differences fit each byte width `B` from one to the original key width. For the chosen width, `PhDictMixDelta` maps each in-range difference to a unique `B`-byte value using reversible XOR shifts and odd multiplication modulo a power of two. The low byte goes into the tag array. The other `RemBytes = B - 1` bytes and the row form one record with no padding. The largest row sets `RowBytes` to one through four, even for input ordinals.
+
+To reproduce the version 3 mix, use the low `8 * B` bits of `(Key - BaseKey) ^ Seed`. XOR this unsigned value with itself shifted right by `4 * B` bits. Multiply by `0xBF58476D1CE4E5B9`, keep the low `8 * B` bits again and repeat the same XOR shift on the product.
+
+Comparing the tag and remainder compares every bit of the mixed difference. Lookup also checks that the query is at least `BaseKey` and that the difference fits. These checks make membership exact even when `RemBytes` is zero. CompactPilot can remap a slot into a hole in a different shard, so the encoding never assumes the final slot identifies the original shard.
+
+For sparse outliers the builder compares page-aligned image sizes. It can keep a narrower frame if at most 5% of keys need exceptions and the resulting image is smaller. In that case a single section after the records contains `ceil(Count / 64)` bitmap words of 64 bits each, immediately followed by `ExceptionCount` entries in increasing slot order. Each entry holds a `u32` slot and a full-width key without padding. A marked slot uses `PH_ONLINE_JIT_TAG8(Key)` for filtering and the full key for equality. Its row stays in the ordinary record. With no exceptions the entire section disappears.
+
+The version 3 reader enforces these limits even when the checksum matches.
+
+- `B = RemBytes + 1` must fit the original key width, and `RowBytes` must be between one and four. At least `Count` distinct keys must be representable from `BaseKey` through the maximum key. The frame must accommodate `Count - ExceptionCount` distinct differences.
+- `ExceptionCount` must be at most `floor(Count / 20)` and must be zero for a full-width frame. Every exception key must exceed the frame. Its tag must match the full key.
+- Bit `Slot % 64` of bitmap word `Slot / 64` marks an exception. All unused high bits must be zero. The bitmap and strictly increasing, in-range exception slots must agree exactly.
+
+### Tagged batch lookup {#sec-codegen-phdict-batch}
+
+1. Resolve a block of candidate slots with the portable pilot probe or the compiled RawDog probe. Prefetch the tags.
+2. Select valid slots with matching tags. The selection vector keeps the original query position alongside each slot. Adding the test result (zero or one) to its length avoids branching on an unpredictable hit or miss. Prefetch the verification data for the selected slots, including both columns for QuotientTag8.
+3. Verify the selected keys and write rows at their original positions. Failed comparisons and unselected queries return `PH_DICT_MISS`.
+
+During the build, keys arrive in input order but scatter to unrelated slots. The builder checks that the portable probe agrees with the solver. For images above 4 MiB it groups these checks and prefetches the destination records before writing them.
+
+Ashton Six's [*A Hash Table for Data-Intensive Work*](https://consurgent.net/blog/2026-12-31-a-hash-table-for-data-intensive-work/) (IkeaHT, Consurgent, December 2026) inspired these storage and lookup choices. Related work includes John G. Cleary (1984) on quotienting, Marcin Zukowski et al. (2006) on patched frames of reference (PFOR), Kenneth A. Ross (2004) on selection vectors and Shimin Chen et al. (2004) on group prefetching.
 
 ### Lifetimes and validation {#sec-codegen-phdict-lifetime}
 
@@ -479,9 +508,9 @@ Version 1 rows are ordinals below the count. A Packed pair fits in one 64-byte l
 - On POSIX, an existing destination must be a regular file. A symlink or other type gives `PH_DICT_IO_ERROR`. The new file is owner-only (mode 0600, subject to umask). Change its mode afterward if others must read it.
 - On Windows, the staged file inherits permissions from the directory, and replacing a file that is open can fail.
 
-Open validates the header and the exact image size in constant time. It does not scan the payload, solve or compile. CPU probes bound remap values before they address verification data. A damaged image can still return wrong answers. Check the integrity of an image from an untrusted source yourself.
+Open validates the header and exact image size without solving or compiling. With exceptions it also checks that the bitmap and sorted slots agree. Without exceptions it reads only the header. CPU probes bound remap values before they address verification data. The checksum covers only the header, so a damaged image can still return wrong answers. Check the integrity of an image from an untrusted source separately.
 
-Queries may run concurrently. The portable batch loop prefetches pilots and verification data 32 queries ahead. `PhDictCompile` imports the remaps and pilots, validates remap values, and asks RawDog for a deep-prefetch probe. If RawDog cannot provide one, the call fails and the portable path keeps working. A runtime error from the compiled probe retries the affected block portably. Scalar lookups always use the portable probe. Stop readers before compiling or closing.
+Queries may run concurrently. `PhDictCompile` imports the remaps and pilots, validates remap values, and asks RawDog for a deep-prefetch probe. If RawDog cannot provide one, the call fails and the portable path keeps working. A runtime error from the compiled probe retries the affected block and the rest of that batch portably. Scalar lookups always use the portable probe. Stop readers before compiling or closing.
 
 In C++, operations throw `PhDict::Error`, except that `Compile()` returns a boolean and `Find()` returns a miss for a key-width mismatch.
 

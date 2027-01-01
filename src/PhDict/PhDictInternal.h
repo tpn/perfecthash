@@ -30,13 +30,42 @@ struct _PH_DICT {
     size_t Rows;
     size_t Stride;
     size_t RowStride;
+    size_t Bitmap;
+    size_t Exceptions;
     uint64_t Seed;
+    uint64_t BaseKey;
+    uint64_t DeltaMask;
+    uint32_t RemBytes;
+    uint32_t RowBytes;
+    uint32_t ExceptionCount;
     uint32_t Layout;
     uint32_t Version;
     int Mapped;
 };
 
 #define PH_DICT_BLOCK 256u
+#define PH_DICT_DISTANCE 32u
+
+//
+// A permutation of exactly 8 * (RemBytes + 1) bits. XOR with the
+// seed is its own inverse, right xorshifts can be undone from the
+// high end and an odd multiplier is a unit modulo any power of two.
+//
+
+static inline
+uint64_t
+PhDictMixDelta(
+    _In_ PCPH_DICT Dict,
+    _In_ uint64_t Delta
+    )
+{
+    uint32_t Shift = 4 * (Dict->RemBytes + 1);
+    uint64_t Value = (Delta ^ Dict->Seed) & Dict->DeltaMask;
+
+    Value ^= Value >> Shift;
+    Value = (Value * UINT64_C(0xBF58476D1CE4E5B9)) & Dict->DeltaMask;
+    return Value ^ (Value >> Shift);
+}
 
 static inline
 uint64_t
@@ -71,6 +100,15 @@ uint32_t
 PhDictPortableSlot(
     _In_ PCPH_DICT Dict,
     _In_ uint64_t Key
+    );
+
+int
+PhDictPrepareScatter(
+    _In_ PCPH_DICT Dict,
+    _In_reads_bytes_(Count * Width) const void *Keys,
+    _In_ uint32_t Width,
+    _In_range_(1, PH_DICT_DISTANCE) size_t Count,
+    _In_reads_(Count) const uint32_t *Slots
     );
 
 void

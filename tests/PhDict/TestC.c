@@ -19,9 +19,10 @@ Abstract:
 
 #include <PerfectHash/PhDict.h>
 
+static
 int
-TestPhDictC(
-    void
+TestLayout(
+    _In_ uint32_t Layout
     )
 {
     uint32_t Keys[] = { 17, 0, UINT32_MAX };
@@ -31,7 +32,6 @@ TestPhDictC(
     uint32_t Invalid[] = { 10, UINT32_MAX, 20 };
     PH_DICT *Dict;
     PH_DICT *Bad = NULL;
-    const uint32_t Layout = PH_DICT_LAYOUT_SPLIT;
     int Result;
 
     PhDictClose(NULL);
@@ -62,6 +62,15 @@ TestPhDictC(
               Rows[3] != 2);
     PhDictClose(Dict);
     return Result;
+}
+
+int
+TestPhDictC(
+    void
+    )
+{
+    return TestLayout(PH_DICT_LAYOUT_SPLIT) ||
+           TestLayout(PH_DICT_LAYOUT_BYTEPACKED);
 }
 
 #ifdef PH_DICT_STANDALONE
