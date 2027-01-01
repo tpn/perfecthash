@@ -532,7 +532,7 @@
   async function mountBenchmarkApp(host) {
     const envInfo = detectDeviceEnvironment();
     const sdkUrl = new URL("perfecthash-wasm.mjs", wasmBaseUrl).href;
-    const sdk = await import(sdkUrl);
+    const sdk = window.PERFECTHASH_WASM_SDK || (await import(sdkUrl));
 
     const {
       BUNDLED_DATASETS,
@@ -916,6 +916,108 @@
       };
     }
 
+    const COMPACT_LAYOUT_MAX_WIDTH = 1259;
+
+    function isCompactLayout() {
+      if (typeof window.matchMedia === "function") {
+        return window.matchMedia(`(max-width: ${COMPACT_LAYOUT_MAX_WIDTH}px)`).matches;
+      }
+      const vw = window.innerWidth || document.documentElement?.clientWidth || 0;
+      return vw > 0 && vw <= COMPACT_LAYOUT_MAX_WIDTH;
+    }
+
+    function preferredScrollBehavior() {
+      if (
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        return "auto";
+      }
+      return "smooth";
+    }
+
+    function stickyViewportTopOffset() {
+      const hdr =
+        typeof document.getElementById === "function"
+          ? document.getElementById("quarto-header")
+          : null;
+      if (!hdr || typeof hdr.getBoundingClientRect !== "function") return 16;
+      const nav =
+        typeof hdr.querySelector === "function"
+          ? hdr.querySelector(".navbar")
+          : null;
+      const bottom = Math.max(
+        hdr.getBoundingClientRect().bottom,
+        nav && typeof nav.getBoundingClientRect === "function"
+          ? nav.getBoundingClientRect().bottom
+          : 0
+      );
+      const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
+      if (bottom > 0 && (!vh || bottom < vh * 0.35)) {
+        return Math.ceil(bottom + 16);
+      }
+      return 16;
+    }
+
+    function revealProgressOnStart() {
+      const progEl = host.querySelector("#phb-progress");
+      if (!progEl || typeof progEl.getBoundingClientRect !== "function") return;
+      if (typeof window.scrollBy !== "function") return;
+      const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
+      if (!vh) return;
+      const topSafe = stickyViewportTopOffset();
+      const progRect = progEl.getBoundingClientRect();
+      const bottomMargin = isCompactLayout() ? 48 : 24;
+      if (progRect.bottom > vh - 20) {
+        let delta = progRect.bottom - (vh - bottomMargin);
+        const actionsEl = host.querySelector(".ph-bench-left-actions");
+        if (actionsEl && typeof actionsEl.getBoundingClientRect === "function") {
+          const maxKeepActions = actionsEl.getBoundingClientRect().top - topSafe;
+          if (maxKeepActions > 0 && progRect.bottom - maxKeepActions <= vh - 16) {
+            delta = Math.min(delta, maxKeepActions);
+          }
+        }
+        if (delta > 4) {
+          window.scrollBy({ top: Math.round(delta), behavior: preferredScrollBehavior() });
+        }
+      } else if (progRect.top < topSafe) {
+        window.scrollBy({
+          top: Math.round(progRect.top - topSafe),
+          behavior: preferredScrollBehavior(),
+        });
+      }
+    }
+
+    function revealRunOutcome() {
+      const target =
+        host.querySelector("#phb-results") || host.querySelector("#phb-error");
+      if (!target || typeof target.getBoundingClientRect !== "function") return;
+      if (typeof window.scrollBy !== "function") return;
+      const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
+      if (!vh) return;
+      const topSafe = stickyViewportTopOffset();
+      const rect = target.getBoundingClientRect();
+      if (isCompactLayout()) {
+        const delta = rect.top - topSafe;
+        if (Math.abs(delta) > 16) {
+          window.scrollBy({ top: Math.round(delta), behavior: preferredScrollBehavior() });
+        }
+        return;
+      }
+      const previewBottom = Math.min(rect.bottom, rect.top + 340);
+      if (rect.top < topSafe) {
+        window.scrollBy({
+          top: Math.round(rect.top - topSafe),
+          behavior: preferredScrollBehavior(),
+        });
+      } else if (previewBottom > vh - 20) {
+        const delta = Math.min(rect.top - topSafe, previewBottom - (vh - 24));
+        if (delta > 8) {
+          window.scrollBy({ top: Math.round(delta), behavior: preferredScrollBehavior() });
+        }
+      }
+    }
+
     function needsLocalFile() {
       return state.datasetId === "custom" && !state.customUpload;
     }
@@ -926,6 +1028,11 @@
         state.suiteMode = "tier_matrix";
       }
       state.running = true;
+      state.progress = {
+        phase: "start",
+        percent: 2,
+        detail: "Starting Web Worker...",
+      };
       state.error = null;
       state.toast = "";
       state.report = null;
@@ -938,6 +1045,7 @@
       }
       syncUrlQuery();
       render();
+      revealProgressOnStart();
 
       try {
         if (state.suiteMode === "tier_matrix") {
@@ -1113,10 +1221,14 @@
       } catch (err) {
         state.error = err && err.message ? err.message : String(err);
       } finally {
+        const wasCancelled = Boolean(state.error && /cancelled/i.test(state.error));
         state.running = false;
         state.progress = null;
         syncUrlQuery();
         render();
+        if (!wasCancelled) {
+          revealRunOutcome();
+        }
       }
     }
 
@@ -1974,8 +2086,7 @@
       }
 
       return `
-        ${fixedSeedRunBanner}
-        ${skippedBanner}
+        <div class="ph-bench-results-region" id="phb-results">
         <div class="ph-bench-kpis">
           <div class="ph-bench-kpi">
             <div class="ph-bench-kpi-label">${tipHeadingHtml(
@@ -2071,6 +2182,8 @@
           </div>
         </div>
 
+        ${skippedBanner}
+
         <div class="ph-bench-results-box">
           <div class="ph-bench-chart-header">
             <h3 class="ph-bench-chart-title">${escapeHtml(chartTitle)}</h3>
@@ -2098,6 +2211,8 @@
           <div class="ph-bench-bars">
             ${barsHtml}
           </div>
+
+          ${fixedSeedRunBanner}
 
           <div class="ph-bench-table-wrap">
             <table class="ph-bench-table">
@@ -2142,7 +2257,38 @@
             }>${escapeHtml(state.toast)}</span>
           </div>
         </div>
+        </div>
       `;
+    }
+
+    function renderRunOutputInner() {
+      const progressHtml = state.running
+        ? `
+            <div class="ph-bench-progress-wrap" id="phb-progress" role="status" aria-live="polite">
+              <div class="ph-bench-progress-top">
+                <span data-phb-prog-text>${escapeHtml(
+                  state.progress?.detail || "Starting Web Worker..."
+                )}</span>
+                <span data-phb-prog-pct>${state.progress?.percent || 2}%</span>
+              </div>
+              <div class="ph-bench-progress-track">
+                <div class="ph-bench-progress-fill" data-phb-prog-fill style="width:${
+                  state.progress?.percent || 2
+                }%"></div>
+              </div>
+            </div>
+          `
+        : "";
+      const errorHtml = state.error
+        ? `<div class="ph-bench-alert ph-bench-alert-err" id="phb-error" role="alert"><strong>Error:</strong> ${escapeHtml(
+            state.error
+          )}</div>`
+        : "";
+      const resultsHtml = renderResultsSection();
+      if (!progressHtml && !errorHtml && !resultsHtml) {
+        return "";
+      }
+      return `${progressHtml}${errorHtml}${resultsHtml}`;
     }
 
     function resolveActiveDatasetInfo() {
@@ -5119,40 +5265,13 @@
               </div>
             </div>
 
+            <div class="ph-bench-run-output" id="phb-run-output">${renderRunOutputInner()}</div>
+
             <div class="ph-bench-spec-pane" id="phb-spec-pane">
               ${renderSpecPaneInner()}
             </div>
           </div>
 
-          ${
-            state.running
-              ? `
-                <div class="ph-bench-progress-wrap" role="status" aria-live="polite">
-                  <div class="ph-bench-progress-top">
-                    <span data-phb-prog-text>${escapeHtml(
-                      state.progress?.detail || "Starting Web Worker..."
-                    )}</span>
-                    <span data-phb-prog-pct>${state.progress?.percent || 2}%</span>
-                  </div>
-                  <div class="ph-bench-progress-track">
-                    <div class="ph-bench-progress-fill" data-phb-prog-fill style="width:${
-                      state.progress?.percent || 2
-                    }%"></div>
-                  </div>
-                </div>
-              `
-              : ""
-          }
-
-          ${
-            state.error
-              ? `<div class="ph-bench-alert ph-bench-alert-err" role="alert"><strong>Error:</strong> ${escapeHtml(
-                  state.error
-                )}</div>`
-              : ""
-          }
-
-          ${renderResultsSection()}
           ${needsFile ? "" : renderCodeExplorerSection()}
         </div>
       `;
