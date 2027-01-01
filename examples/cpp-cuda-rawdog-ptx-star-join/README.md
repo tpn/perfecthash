@@ -26,8 +26,9 @@ pairs, leaving a miss sentinel for rejected rows. The default baseline uses
 
 ## Build and check
 
-Use an SM 8.0 or newer GPU and a matching CUDA-enabled PerfectHash SDK with
-the PTX emitter. These commands build both from the repository root.
+Use an SM 7.0 or newer GPU and a matching CUDA-enabled PerfectHash SDK with
+the PTX emitter. For SM 7.0 and 7.2 use CUDA 12.x.
+These commands build both from the repository root.
 Set `CUDA_VISIBLE_DEVICES` to select one GPU.
 
 ```sh
@@ -43,7 +44,7 @@ cmake --build build/star --config Release
 ctest --test-dir build/star -C Release --output-on-failure
 export PERFECT_HASH_PILOT_CUDA=1
 bench=build/star/star-join
-compute-sanitizer --tool memcheck --leak-check full "$bench" 4194304 4096 half 1 warm
+compute-sanitizer --tool memcheck --leak-check full "$bench" 4194304 4096 half 1 warm compare
 ```
 
 Pass `-DCUCO_ROOT=/path/to/cuCollections` at example configuration for the
@@ -52,14 +53,17 @@ With a multi-config generator use the executable under `Release/`. Keep
 the SDK, toolkit and CUDA driver libraries on the loader path. CTest sets
 the solver switch and serializes these cases on one GPU. Once the executable
 loads, it skips with exit 77 if CUDA reports no device, an insufficient
-driver or a stub driver, or if the selected GPU predates SM 8.0.
+driver or a stub driver, or if the GPU predates SM 7.0
+(SM 7.5 with CUDA 13).
 The half-hit tests also exercise unloading and reloading each module.
 The filter tests exercise the profiler start and stop calls.
 
-Six CTest cases cover both dimension sizes and all three modes at
+Six CTest cases cover both dimension sizes and hit, half and filter at
 1,000,003 facts. Five more use 4,096-key dimensions. They run all three
 modes at the compact threshold of 4,194,304 facts and repeat the warm
-half-hit test one fact below and above it.
+half-hit test one fact below and above it. The comparison tests include
+a single fact, a one-row tail after a complete tile and clustered filters
+that span many tiles.
 
 The loop below also covers small grids and runs every mode on both sides
 of the threshold. Each method checks its hit count and sum against the
@@ -75,6 +79,47 @@ CPU result. The loop stops on the first error.
     done
 )
 ```
+
+## Pack selective joins
+
+Pass `compare` after the trial to run up to two more four-pass plans alongside
+the original methods. For example, compare a uniform 5% predicate
+with the same fraction of hits concentrated in long runs.
+
+```sh
+"$bench" 10000000 4096 uniform5 15 first compare
+"$bench" 10000000 4096 clustered5 15 first compare
+```
+
+[The packed plan](packed.cuh) probes four keys per lane with
+`lookup_tile<4>`. Each probe bounds the slot and checks the original key.
+In the first pass, four warp ballots identify the matches that also meet
+the category threshold. A nonempty warp reserves one span with an atomic
+add. Each lane counts the matches before it to find its output positions.
+The pairs now hold fact indices and amounts. Later passes use those indices
+to gather the next keys and update the pairs in place. The reduction ignores
+misses. The order of pairs can vary, but the integer totals are exact.
+
+With an SM 9.0 or newer device image built by NVCC 12 or later, the packed
+passes use programmatic dependent launch. Each join lets its successor
+start early. For small dimensions the next join copies its own immutable
+index into shared memory before waiting for the previous grid. All reads
+of the survivor count and pairs come after the wait. The scheduler decides
+whether the grids overlap. Older targets use ordinary stream ordering.
+
+[The streaming plan](stream.cuh) changes just the first pass. A ninth warp
+issues TMA bulk copies of 1,024 keys into alternating shared buffers while
+eight warps process the current tile. A partial tile uses bounded direct
+loads. On SM 10.x with an SM 10.x image built by NVCC 12.8 or later,
+`stream-clc` claims additional tiles by canceling pending blocks with
+cluster launch control. Other supported images, including SM 9.0 and
+12.0, use a shared global work counter (`stream-atomic`). The streaming
+row is omitted on the ordinary launch fallback.
+
+Compare `packed` and the streaming row with `view` at the same selectivity.
+Packing saves the most intermediate traffic when many facts fail early.
+At high selectivity, reservation, extra gathers and synchronization can
+cost more than they save. Compare with the single-kernel methods too.
 
 ## Small dimensions
 
@@ -99,12 +144,12 @@ The threshold is a conservative choice for this workload. Below it, or
 when a field is too wide, RawDog uses the original `ld.global.nc.v2.u32`
 loads and eight blocks per SM. Both small-table grids are capped at the
 number of blocks needed to cover the facts once. The 2,097,152-key path,
-NVRTC and the pipeline keep their original payloads and launch policies.
+NVRTC and the original pipeline keep their payloads and launch policies.
 
 ## Experiments
 
 Each run checks count and sum after every launch sequence against a CPU
-reference computed from the original rows. Use 1–50,000,000 facts and
+reference computed from the original rows. Use 1–100,000,000 facts and
 1–1,000 repetitions. All three dimensions have the specified size.
 
 ```sh
@@ -121,6 +166,11 @@ done
 - `hit` joins every row. In `half`, odd rows miss exactly one dimension,
   rotating among all three. In `filter`, every key matches but only the
   first row in each group of ten has category zero and passes.
+- `uniformN` and `clusteredN` accept a percentage from 1 through 100.
+  All keys match. The first mode walks a permutation of 100 categories
+  every 100 facts. The second groups each category into a run of 10,000
+  facts, repeating after one million. Incomplete cycles can change the
+  observed fraction. Read `hits` for the exact count.
 - For 4,096 keys each PerfectHash block stages the packed pilot and remap
   index in shared memory. The PTX example adapts the SDK's global lookup
   fragment for those two loads, checking the expected instruction spelling.
@@ -137,7 +187,10 @@ uses the online CUDA pilot solver, exports the packed indexes to the host,
 uploads them and scatters keys and payloads into slot order. When enabled,
 the compact allocation and extra stores are included in this shared time
 for all PerfectHash rows. The pipeline also pays `scratch_ms` once for
-its intermediate buffer. Input generation, common uploads, context
+its intermediate buffer. The comparison plans reuse that space with
+one extra pair for counters. Their scratch time includes checking the
+compiled target. Counter resets are included in query timing. Input
+generation, common uploads, context
 creation, verification and teardown are excluded.
 
 `emit_ms` covers PTX stitching or C++ generation and NVRTC compilation.

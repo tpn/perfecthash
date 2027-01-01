@@ -22,7 +22,7 @@ Abstract:
 #include <stdexcept>
 #include <string>
 
-inline std::string nvrtc_ptx(const Table* tables, bool stage)
+inline std::string nvrtc_ptx(const Table* tables, bool stage, int target)
 {
     constexpr auto flags = PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA |
                            PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS;
@@ -113,7 +113,8 @@ extern "C" __global__ void NvrtcStar(const unsigned* a, const unsigned* b,
     };
     rtc(nvrtcCreateProgram(&program.handle, source.str().c_str(), "star.cu",
                            0, nullptr, nullptr));
-    const char* options[] = {"--std=c++17", "--gpu-architecture=compute_80"};
+    const auto arch = "--gpu-architecture=compute_" + std::to_string(target);
+    const char* options[] = {"--std=c++17", arch.c_str()};
     const auto status = nvrtcCompileProgram(program.handle, 2, options);
     size_t bytes;
     if (status != NVRTC_SUCCESS) {

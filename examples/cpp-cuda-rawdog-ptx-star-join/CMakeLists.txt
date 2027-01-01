@@ -27,7 +27,8 @@ endif()
 
 if(BUILD_TESTING)
     function(add_star_join_test name facts size mode trial)
-        add_test(NAME ${name} COMMAND star-join ${facts} ${size} ${mode} 2 ${trial})
+        add_test(NAME ${name}
+            COMMAND star-join ${facts} ${size} ${mode} 2 ${trial} compare)
         set_tests_properties(${name} PROPERTIES
             ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=1"
             LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77)
@@ -38,6 +39,14 @@ if(BUILD_TESTING)
         add_star_join_test(star_${size}_half 1000003 ${size} half warm)
         add_star_join_test(star_${size}_filter 1000003 ${size} filter profile)
     endforeach()
+
+    # Exercise partial tiles and several producer buffer rotations.
+    add_star_join_test(star_one 1 4096 uniform1 first)
+    add_star_join_test(star_tile_tail 1025 4096 uniform5 first)
+    add_star_join_test(star_sparse 1000033 4096 uniform1 first)
+    add_star_join_test(star_clustered 2000003 2097152 clustered25 first)
+    add_star_join_test(star_clustered_half 1000001 4096 clustered50 first)
+    add_star_join_test(star_dense 1000001 4096 uniform100 first)
 
     # Compact payloads start at 2^22 facts for 4096-key dimensions.
     add_star_join_test(star_4096_below_compact_half 4194303 4096 half warm)

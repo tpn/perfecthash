@@ -111,7 +111,7 @@ __device__ ulonglong2 warpSum(ulonglong2 v)
     return v;
 }
 
-__global__ void aggregate(Query q, const uint2* rows)
+__device__ void reduceRows(Query q, const uint2* rows)
 {
     __shared__ ulonglong2 partial[threads / 32];
     ulonglong2 total{};
@@ -135,6 +135,13 @@ __global__ void aggregate(Query q, const uint2* rows)
         }
     }
 }
+
+__global__ void aggregate(Query q, const uint2* rows)
+{
+    reduceRows(q, rows);
+}
+
+#include "packed.cuh"
 
 struct Pipeline {
     Buffer<uint2> rows;
