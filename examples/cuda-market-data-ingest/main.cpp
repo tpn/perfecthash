@@ -282,11 +282,14 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
         tx.send(packets.data() + (ud ? 0 : first), count, bytes);
     };
     DedicatedSender sender(t);
+    // The peer starts its five seconds before we get its setup reply
+    // and needs 100 ms of idle time if a packet is lost. Bound setup
+    // and the duration send too, but keep both out of the rate.
+    const auto receive_deadline = now_ns() + 5 * second;
+    auto deadline = receive_deadline - second / 10;
     link.start(t, control_peer);
 
     const auto start = now_ns();
-    // Match receive_trial() until the duration has been announced.
-    auto deadline = start + 5 * second;
     unsigned offered = 0;
     uint64_t elapsed = 0, stop = deadline;
     bool announced = false;
@@ -311,8 +314,9 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
             // The final submit or worker handoff can cross the deadline.
             require(now_ns() < deadline, "Send trial timeout");
             control_send(*link.control, elapsed);
+            require(now_ns() < deadline, "Send trial timeout");
             announced = true;
-            deadline += second; // Extra time is only for draining echoes.
+            deadline = receive_deadline + second; // Drain echoes only.
             stop = now_ns() + second / 4;
         }
 
@@ -397,8 +401,8 @@ void test_dedicated_sender() {
     bool timed_out = false;
     try {
         while (!expired.finished(ns)) {}
-    } catch (const std::runtime_error&) {
-        timed_out = true;
+    } catch (const std::runtime_error& e) {
+        timed_out = std::string(e.what()) == "Send trial timeout";
     }
     require(timed_out, "Expired sender did not time out");
 

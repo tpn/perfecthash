@@ -165,7 +165,15 @@ independently polls replies and checks every returned BookId. Both use
 the same monotonic clock. Each packet in a burst shares the timestamp
 published before the worker copies its keys, including a short final
 burst. The sender interval starts on the worker and excludes thread
-startup and the final echo drain. No CPU affinity is set.
+startup and the final echo drain. No CPU affinity is set. Leave provider
+thread safety enabled because both threads post to the same queue pair.
+
+Both sender modes allow 4.9 seconds from setup through the duration
+announcement. This reserves 100 ms of the receiver's five seconds
+to drain on loss. Only echo polling can continue up to six seconds
+from setup. Neither setup nor the announcement counts toward the
+reported send interval. The UDP control packet is unacknowledged.
+Check both processes for success before using a result.
 
 The actual rate depends on send calls, completion polling and echo checks.
 A single sender may fall short of the target. Link speed alone cannot predict
