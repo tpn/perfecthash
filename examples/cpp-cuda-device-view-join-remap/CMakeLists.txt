@@ -38,10 +38,8 @@ function(check_join_sdk target config)
     set(CMAKE_REQUIRED_LIBRARIES "${target}" "${runtime}")
     unset(PH_JOIN_HAS_DEVICE_KEYS CACHE)
     check_source_compiles(${language} [=[
-        #include <PerfectHash/PerfectHashOnlineJit.h>
-        #if !__has_include(<PerfectHash/PerfectHashCudaDeviceView.cuh>)
-        #error Missing device view
-        #endif
+        #include <PerfectHash/PerfectHashCudaDeviceView.cuh>
+        static_assert(perfecthash::cuda::bulk_workspace_bytes<uint64_t>(1, 32) > 0);
         int main() {
             auto volatile Create = &PhOnlineJitCreateTableFromDeviceKeys64Ex;
             auto volatile Query = &PhOnlineJitGetCudaDeviceTable;
@@ -51,7 +49,7 @@ function(check_join_sdk target config)
     ]=] PH_JOIN_HAS_DEVICE_KEYS)
     cmake_pop_check_state()
     if(NOT PH_JOIN_HAS_DEVICE_KEYS)
-        message(FATAL_ERROR "The join example requires PerfectHashCudaDeviceView.cuh "
+        message(FATAL_ERROR "The join example requires bulk lookup in PerfectHashCudaDeviceView.cuh "
             "and a linkable PerfectHashCuda device-key API. Rebuild the CUDA SDK.")
     endif()
     if(WIN32)
@@ -169,7 +167,14 @@ if(BUILD_TESTING)
         COMMAND ${example} --keys 101 --probes 257 --hit-rate 0 --stage global --repeats 1)
     add_test(NAME perfecthash.cuda.join_remap_shared
         COMMAND ${example} --keys 4096 --probes 4111 --stage shared --hit-rate 100 --repeats 1)
-    set(join_tests perfecthash.cuda.join_remap perfecthash.cuda.join_remap_global
+    add_test(NAME perfecthash.cuda.join_remap_partitions
+        COMMAND ${example} --keys 4096 --probes 65537 --op join --zipf
+            --method sweep --window 8193 --partitions 32 --repeats 1)
+    add_test(NAME perfecthash.cuda.join_remap_bulk
+        COMMAND ${example} --keys 4096 --probes 65537 --op remap --hit-rate 100
+            --method bulk --partitions 64 --repeats 1)
+    set(join_tests perfecthash.cuda.join_remap_partitions
+        perfecthash.cuda.join_remap_bulk perfecthash.cuda.join_remap perfecthash.cuda.join_remap_global
         perfecthash.cuda.join_remap_shared)
     find_package(Python3 3.7 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)

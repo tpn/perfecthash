@@ -33,6 +33,33 @@ static_assert(std::is_trivially_copyable_v<Split>);
 static_assert(std::is_trivially_copyable_v<Packed>);
 static_assert(sizeof(Packed::Entry) == 16 && alignof(Packed::Entry) == 16);
 
+TEST(CudaDeviceView, BulkPlan)
+{
+    constexpr int Cache = 64 << 20;
+    constexpr uint32_t Keys = 1000000;
+
+    EXPECT_EQ(Ph::bulk_partitions(Cache, Keys, 10 * Keys, Cache), 1u);
+    EXPECT_EQ(Ph::bulk_partitions(Cache, Keys, 10 * Keys, 0), 1u);
+    EXPECT_EQ(Ph::bulk_partitions(Cache + 1, Keys, 4 * Keys - 1, Cache), 1u);
+    EXPECT_EQ(Ph::bulk_partitions(Cache + 1, Keys, 4 * Keys, Cache), 16u);
+    EXPECT_EQ(Ph::bulk_partitions(8 * Cache, Keys, 10 * Keys, Cache), 16u);
+    EXPECT_EQ(Ph::bulk_partitions(8 * Cache + 1, Keys, 10 * Keys, Cache), 32u);
+    EXPECT_EQ(Ph::bulk_partitions(16 * Cache, Keys, 10 * Keys, Cache), 32u);
+    EXPECT_EQ(Ph::bulk_partitions(16 * Cache + 1, Keys, 10 * Keys, Cache), 64u);
+    EXPECT_EQ(Ph::bulk_partitions(32ull * Cache, Keys, 10 * Keys, Cache), 64u);
+    EXPECT_EQ(Ph::bulk_partitions(32ull * Cache + 1, Keys, 10 * Keys, Cache), 1u);
+    EXPECT_EQ(Ph::bulk_workspace_bytes<Key>(UINT32_MAX, 1), 0u);
+    EXPECT_EQ(Ph::bulk_workspace_bytes<Key>(0, 32), 0u);
+    EXPECT_EQ(Ph::bulk_workspace_bytes<Key>(1, 3), 0u);
+    for (unsigned Parts : {16u, 32u, 64u}) {
+        EXPECT_GT(Ph::bulk_workspace_bytes<uint32_t>(1, Parts), 0u);
+        if constexpr (sizeof(size_t) == 8) {
+            EXPECT_GT(Ph::bulk_workspace_bytes<Key>(UINT32_MAX, Parts),
+                      UINT32_MAX);
+        }
+    }
+}
+
 TEST(CudaDeviceView, WidePilotProjections)
 {
     constexpr uint64_t Factor = PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER;
