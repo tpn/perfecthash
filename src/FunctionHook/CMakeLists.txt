@@ -29,6 +29,9 @@ source_group("Source Files" FILES ${Sources})
 set(ALL_FILES
     ${Sources}
 )
+if(WIN32)
+    list(APPEND ALL_FILES "FunctionHook.rc")
+endif()
 
 add_library(${target} SHARED ${ALL_FILES})
 if(WIN32)

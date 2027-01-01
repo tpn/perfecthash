@@ -533,6 +533,15 @@ function(perfecthash_apply_common_settings target)
         if(PERFECTHASH_ARCH_ARM64 OR PERFECTHASH_PGO_ACTIVE)
             set(ph_debug_info_option /Zi)
         endif()
+        if(CMAKE_GENERATOR MATCHES "^Visual Studio")
+            # Let MSBuild compile sources in parallel, except with Edit and Continue.
+            if(ph_debug_info_option STREQUAL "/ZI")
+                target_compile_options(${target} PRIVATE
+                    $<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<CONFIG:Debug>>>:/MP>)
+            else()
+                target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/MP>)
+            endif()
+        endif()
         if(PERFECTHASH_ARCH_ARM64)
             # Preserve the acquire/release volatile semantics used by the
             # Windows implementation, also on ARM64 (whose default is ISO).

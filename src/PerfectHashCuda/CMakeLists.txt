@@ -7,6 +7,10 @@ set(target PerfectHashCuda)
 # Source groups
 ################################################################################
 set(Header_Files
+    "${PERFECTHASH_ROOT_DIR}/include/PerfectHash/no_sal2.h"
+    "${PERFECTHASH_ROOT_DIR}/include/PerfectHash/PerfectHashAlgebraicCuda.h"
+    "${PERFECTHASH_ROOT_DIR}/include/PerfectHash/PerfectHashCuda.h"
+    "${PERFECTHASH_ROOT_DIR}/include/PerfectHash/PerfectHashCudaDecompression.h"
     "Coverage.cuh"
     "../PerfectHash/CuLocality.h"
     "${PERFECTHASH_ROOT_DIR}/include/PerfectHash/PerfectHashCudaLocality.h"

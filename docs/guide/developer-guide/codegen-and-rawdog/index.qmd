@@ -165,7 +165,7 @@ This playbook follows `skills/add-new-file/SKILL.md`.
 1. Insert an `ENTRY(...)` in `VERB_FILE_WORK_TABLE` with the suffix, extension and end-of-file rule. Respect the three ordering rules. Do not insert before `TableFile` or after the last Visual Studio entry without updating the `FIRST_ENTRY` and `LAST_ENTRY` positions.
 2. If the extension is new, define a `UNICODE_STRING` for it in `PerfectHashConstants.c`, declare it in `PerfectHashConstants.h`, and reference it from the entry.
 3. Create `src/PerfectHash/Chm01FileWork<Name>.c` with the callbacks `Prepare<Name>Chm01` and `Save<Name>Chm01`. Define an unused stage as `NULL` in `Chm01FileWork.h`.
-4. Add the source file to `src/PerfectHash/CMakeLists.txt`, `PerfectHash.vcxproj` and `PerfectHash.vcxproj.filters`. Online-only profiles compile `Chm01FileWorkStub.c` in place of the writers, so nothing else is needed there.
+4. Add the writer's source file to `src/PerfectHash/CMakeLists.txt`. Online-only profiles compile `Chm01FileWorkStub.c` in place of the writers, so nothing else is needed there.
 
 #### Connect it to paths, errors and tests
 
