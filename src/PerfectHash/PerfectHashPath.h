@@ -208,8 +208,7 @@ IsDevicePathInDrivePathFormat(
 // Define the PERFECT_HASH_PATH structure.
 //
 
-typedef struct _Struct_size_bytes_(sizeof(PERFECT_HASH_PATH))
-    _PERFECT_HASH_PATH {
+typedef struct _Struct_size_bytes_(sizeof(PERFECT_HASH_PATH)) _PERFECT_HASH_PATH {
 
     COMMON_COMPONENT_HEADER(PERFECT_HASH_PATH);
 

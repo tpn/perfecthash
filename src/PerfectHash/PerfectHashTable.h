@@ -647,8 +647,7 @@ typedef struct _PH_BULK_BOUND {
 // Define the PERFECT_HASH_TABLE structure.
 //
 
-typedef struct _Struct_size_bytes_(sizeof(PERFECT_HASH_TABLE))
-    _PERFECT_HASH_TABLE {
+typedef struct _Struct_size_bytes_(sizeof(PERFECT_HASH_TABLE)) _PERFECT_HASH_TABLE {
 
     COMMON_COMPONENT_HEADER(PERFECT_HASH_TABLE);
 

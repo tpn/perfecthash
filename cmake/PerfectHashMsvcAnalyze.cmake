@@ -38,6 +38,16 @@ if(CMAKE_SCRIPT_MODE_FILE STREQUAL CMAKE_CURRENT_LIST_FILE)
             message(FATAL_ERROR "Missing MSVC analysis input: ${item}")
         endif()
     endforeach()
+    if(mode STREQUAL "only")
+        # Validate the generated build graph as well as the compiler flags.
+        execute_process(
+            COMMAND "${CMAKE_COMMAND}" --build "${build}" -- -n
+            OUTPUT_VARIABLE plan
+            COMMAND_ERROR_IS_FATAL ANY)
+        if(plan MATCHES "Linking [^\n]+")
+            message(FATAL_ERROR "Unexpected link in analysis-only build: ${CMAKE_MATCH_0}")
+        endif()
+    endif()
     message(STATUS "Checked ${count} MSVC analysis commands")
     return()
 endif()
@@ -102,6 +112,10 @@ if(PERFECTHASH_MSVC_ANALYZE_MODE STREQUAL "only" AND
 endif()
 
 if(PERFECTHASH_MSVC_ANALYZE_MODE STREQUAL "only")
+    # RawDog header generation must not inherit link dependencies from the
+    # libraries that include those headers. In particular, FunctionHook.dll
+    # cannot be linked when /analyze:only produces no objects.
+    set(CMAKE_ADD_CUSTOM_COMMAND_DEPENDS_EXPLICIT_ONLY ON)
     set(PERFECTHASH_MSVC_ANALYZE_ONLY TRUE)
 endif()
 

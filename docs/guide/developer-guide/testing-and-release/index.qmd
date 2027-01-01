@@ -180,9 +180,10 @@ To build without CUDA on a machine that has the toolkit installed, set `CMAKE_CU
 
 ### MSVC static analysis {#sec-testing-msvc-analysis}
 
-From a Visual Studio developer shell, use a separate Ninja build directory
-for a fast SAL and PREfast pass. The compiler checks project headers,
-including those included with angle brackets, and treats warnings as errors.
+From a Visual Studio developer shell, use CMake 3.27 or later and a separate
+Ninja build directory for a fast SAL and PREfast pass. The compiler checks
+project headers, including those included with angle brackets, and treats
+warnings as errors.
 
 ```powershell
 cmake -S . -B analyze -G Ninja -DCMAKE_BUILD_TYPE=Release `

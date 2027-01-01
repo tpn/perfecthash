@@ -115,7 +115,7 @@ function(perfecthash_apply_pgo_settings target)
                         PRIVATE
                         $<$<NOT:$<CONFIG:Debug>>:pgort>
                     )
-                    if(NOT PERFECTHASH_ARCH_ARM64 AND NOT "${target}" STREQUAL "PerfectHashLLVM")
+                    if(NOT "${target}" STREQUAL "PerfectHashLLVM")
                         target_sources(
                             ${target}
                             PRIVATE
