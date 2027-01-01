@@ -920,7 +920,12 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
 
     data = json.loads(raw_text)
     assert data["schema_version"] == "2.0"
-    assert len(data["leaderboard"]) >= 21
+    assert len(data["leaderboard"]) >= 26
+    lb_slugs = {r["platform_slug"] for r in data["leaderboard"]}
+    assert {
+        "amd-ryzen-9-7950x3d-freq",
+        "amd-ryzen-9-7950x3d-vcache",
+    } <= lb_slugs
     assert {
         "RTX 5090",
         "RTX 5070",
@@ -932,6 +937,8 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
     hw_cat = data["hardware_catalog"]
     assert len(hw_cat) >= 30
     assert {
+        "amd-ryzen-9-7950x3d-freq",
+        "amd-ryzen-9-7950x3d-vcache",
         "arm-cortex-x925-n1x",
         "intel-core-i9-11950h",
         "nvidia-rtx-5090",
@@ -939,6 +946,10 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
         "nvidia-rtx-a2000-laptop",
         "nvidia-n1x-gpu",
     } <= set(hw_cat)
+    assert hw_cat["amd-ryzen-9-7950x3d-freq"]["best_ns"] is not None
+    assert hw_cat["amd-ryzen-9-7950x3d-vcache"]["best_ns"] is not None
+    assert "DDR5-6000" in hw_cat["amd-ryzen-9-7950x3d-freq"]["observed_memory"]
+    assert "DDR5-6000" in hw_cat["amd-ryzen-9-7950x3d-vcache"]["observed_memory"]
     assert any(h["kind"] == "cpu" and h.get("release_year") for h in hw_cat.values())
     assert any(h["kind"] == "gpu" and h.get("msrp_usd") for h in hw_cat.values())
     cases = {u["id"]: u for u in data["use_cases"]}
@@ -1057,6 +1068,8 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
             "  m1FalsePos: resolveSotaHwId('system10', hw, 'cpu'),\n"
             "  orinGpu: resolveSotaHwId('Jetson Orin', hw, 'gpu'),\n"
             "  orinCpu: resolveSotaHwId('Jetson Orin', hw, 'cpu'),\n"
+            "  x3dSota: resolveSotaHwId('amd-ryzen-9-7950x3d', hw, 'cpu'),\n"
+            "  x3dFreq: resolveSotaHwId('7950X3D (Freq)', hw, 'cpu'),\n"
             "  explicitPadX: Number((barExplicit.match(reBar) || [])[1]),\n"
             "  longPadX: Number((barLong.match(reBar) || [])[1]),\n"
             "  hasBarHwJump: barExplicit.includes(\n"
@@ -1084,6 +1097,8 @@ def test_benchmarks_data_snapshot_and_search_entries() -> None:
         assert res["m1FalsePos"] == ""
         assert res["orinGpu"] == "nvidia-jetson-orin"
         assert res["orinCpu"] == "arm-cortex-a78ae-orin"
+        assert res["x3dSota"] == "amd-ryzen-9-7950x3d-vcache"
+        assert res["x3dFreq"] == "amd-ryzen-9-7950x3d-freq"
         assert res["explicitPadX"] == 150
         assert res["longPadX"] >= 205
         assert res["hasBarHwJump"] is True

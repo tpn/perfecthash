@@ -973,7 +973,8 @@
       const cat = data.sota_explorer.categories.find((c) => c.id === params.get("cat"));
       if (t === "sota" || cat) selectSotaCategory(cat?.id);
       const hw = params.get("hw");
-      if (hw && hwCatalog[hw]) focusHardware(hw);
+      const resolvedHw = hw && (hwCatalog[hw] ? hw : resolveSotaHwId(hw, hwCatalog));
+      if (resolvedHw && hwCatalog[resolvedHw]) focusHardware(resolvedHw);
     }
 
     function updateHash() {

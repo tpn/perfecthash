@@ -225,11 +225,16 @@ def _extract_cpu_run_breakdowns(
         arch = str(entry.get("arch", ""))
         family = _arch_family(arch, cpu_model)
 
-        mem_info = hw.get("memory") if isinstance(hw.get("memory"), dict) else {}
-        mem_desc = ""
-        if mem_info:
-            speed = mem_info.get("configured_speed_mts") or mem_info.get("speed_mts")
-            mtype = mem_info.get("type") or ""
+        mem_desc = str(entry.get("memory_summary") or "").strip()
+        if not mem_desc:
+            raw_mem = hw.get("memory")
+            mem_info: dict[str, Any] = raw_mem if isinstance(raw_mem, dict) else {}
+            speed = (
+                mem_info.get("configured_speed_mts")
+                or mem_info.get("speed_mts")
+                or hw.get("memory_configured_speed_mts")
+            )
+            mtype = mem_info.get("type") or hw.get("memory_type") or ""
             if speed:
                 mem_desc = f"{mtype} {speed} MT/s".strip()
 
