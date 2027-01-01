@@ -270,10 +270,11 @@ jobs:
           cmake --preset ninja-multi -B build-hook -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
             "-DPERFECTHASH_NASM_EXECUTABLE=$nasm" -DPERFECTHASH_ENABLE_PENTER=ON -DPERFECTHASH_ENABLE_TESTS=OFF
           cmake --build build-hook --config Release --parallel `
-            --target FunctionHook PerfectHashAsm PerfectHashOnline PerfectHashOnlineCore
-          # PENTER builds the hook library. Instrument only the caller in
-          # this link test, after building the hook itself without /Gh.
-          cmake -E env "CL=$env:CL /Gh" cmake --build build-hook --config Release --parallel --target PerfectHash
+            --target FunctionHook PerfectHashAsm PerfectHashOnline PerfectHashOnlineCore PerfectHash
+          $version = (Get-Item build-hook/bin/Release/FunctionHook.dll).VersionInfo
+          if (!$version.FileVersion -or $version.FileVersion -ne $version.ProductVersion) {
+            throw 'Missing or inconsistent FunctionHook version resource'
+          }
           $imports = dumpbin /imports:FunctionHook.dll build-hook/bin/Release/PerfectHash.dll
           if (!($imports -cmatch '\b_penter\s*$')) { throw 'Missing _penter import' }
           $hook = Get-ChildItem build-hook/src/FunctionHook -Recurse -Filter _penter_x64.asm.obj
@@ -339,6 +340,12 @@ jobs:
       - name: Check for references to the removed headers and tools
         shell: bash
         run: |
+          retired=$(git ls-files -- ':(icase)src/*.sln' ':(icase)src/*.vcxproj' \
+            ':(icase)src/*.vcxproj.filters' ':(icase)src/PerfectHash.props')
+          if [[ -n "$retired" ]]; then
+            printf 'Generate Visual Studio projects with CMake instead of tracking these files:\n%s\n' "$retired"
+            exit 1
+          fi
           if git grep -inIE \
             -e 'wdk[\\/]+10[\\/]+|(ks|kx|mac)amd64\.inc' \
             -e 'bin[\\/]+(timemem|iaca|pdbex)\.exe|deviceQuery\.exe' \
@@ -379,43 +386,48 @@ jobs:
           }
       - name: Test (Release)
         run: ctest --test-dir build -C Release --output-on-failure --timeout 300
-      - name: Compile the Visual Studio ETW consumer and assemble MASM sources
+      - name: Verify the ETW consumer with Ninja and Visual Studio
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $toolset = if ([version]$env:VisualStudioVersion -ge [version]'18.0') { 'v145' } else { 'v143' }
-          # Compile one ETW consumer through ClCompile with its normal include paths.
-          $probe = Join-Path $env:RUNNER_TEMP 'etw.targets'
-          $etw = Join-Path $env:RUNNER_TEMP 'etw'
-          @'
-          <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-            <ItemGroup>
-              <ClCompile Remove="@(ClCompile)" />
-              <ClCompile Include="dllmain.c">
-                <PrecompiledHeader>NotUsing</PrecompiledHeader>
-                <TreatWarningAsError>false</TreatWarningAsError>
-                <AdditionalOptions>/we4013 %(AdditionalOptions)</AdditionalOptions>
-              </ClCompile>
-            </ItemGroup>
-          </Project>
-          '@ | Set-Content $probe
-          msbuild src/PerfectHash/PerfectHash.vcxproj /nologo '/t:PrepareForBuild;ClCompile' `
-            /p:Configuration=Release /p:Platform=x64 "/p:PlatformToolset=$toolset" "/p:IntDir=$etw/" `
-            "/p:SolutionDir=$env:GITHUB_WORKSPACE/src/" "/p:ForceImportAfterCppTargets=$probe"
-          $provider = "$etw/mc/PerfectHashEvents.h"
-          if (!(Test-Path "$etw/dllmain.obj") -or !(Test-Path $provider) -or
-              !(Select-String -LiteralPath $provider -Pattern '\bEventRegisterPerfectHash\b' -Quiet)) {
-            throw 'MSBuild did not generate and compile the PerfectHash ETW provider'
+          function Assert-EtwProvider($build) {
+            $provider = "$build/src/PerfectHash/mc/PerfectHashEvents.h"
+            if (!(Select-String -LiteralPath $provider -Pattern '\bEventRegisterPerfectHash\b' -Quiet)) {
+              throw "Missing ETW provider in $provider"
+            }
+          }
+          Assert-EtwProvider build
+          $consumer = 'src/PerfectHash/CMakeFiles/PerfectHash.dir/Release/dllmain.c.obj'
+          $deps = ninja -C build -f build-Release.ninja -t deps $consumer
+          if (!(Test-Path "build/$consumer") -or !($deps -match '[\\/]mc[\\/]PerfectHashEvents\.h$')) {
+            throw 'Ninja did not compile dllmain.c against the generated ETW provider'
           }
 
-          foreach ($project in 'PerfectHash', 'FunctionHook') {
-            $objDir = Join-Path $env:RUNNER_TEMP "asm-$project"
-            msbuild "src/$project/$project.vcxproj" /nologo '/t:PrepareForBuild;_MASM' `
-              /p:Configuration=Release /p:Platform=x64 "/p:PlatformToolset=$toolset" "/p:IntDir=$objDir/"
-            $expected = if ($project -eq 'PerfectHash') { 4 } else { 1 }
-            $objects = Get-ChildItem $objDir -Filter *.obj
-            if ($objects.Count -ne $expected) { throw "Expected $expected MASM objects in $project" }
+          $vs = Join-Path $env:RUNNER_TEMP 'vs-build'
+          cmake -S . -B $vs -A x64 -DPERFECTHASH_NASM_EXECUTABLE= -DPERFECTHASH_ENABLE_PENTER=ON `
+            -DPERFECTHASH_ENABLE_LLVM=OFF -DBUILD_TESTING=OFF
+          # Build the solution in parallel so all libraries share the RawDog generation step.
+          if (!(Select-String -Quiet -Path "$vs/CMakeCache.txt" -Pattern '^PERFECTHASH_HAS_RAWDOG_JIT_BLOBS:BOOL=ON$')) {
+            throw 'Expected preassembled RawDog JIT templates in Visual Studio'
           }
+          cmake --build $vs --config Release --parallel
+          foreach ($exe in 'PerfectHashCreate', 'PerfectHashBulkCreate') {
+            if (!(Test-Path "$vs/bin/Release/$exe.exe")) { throw "Missing $exe.exe" }
+          }
+          Assert-EtwProvider $vs
+          # Visual Studio may omit the source extension from object names.
+          $asm = Get-ChildItem "$vs/src/PerfectHashAsm/PerfectHashAsm.dir/Release" -Filter *.obj
+          foreach ($name in 'memset_x64', 'RtlCopyPages_x64', 'RtlFillPages_x64', 'PerfectHashTableFastIndexEx_x64_01') {
+            if (!($asm.Name -match "^${name}(\.asm)?\.obj$")) { throw "Missing MASM object for $name" }
+          }
+          $hook = Get-ChildItem "$vs/src/FunctionHook/FunctionHookAsm.dir/Release" -Filter *.obj
+          if (!($hook.Name -match '^_penter_x64(\.asm)?\.obj$')) { throw 'Missing MASM hook object' }
+          $version = (Get-Item "$vs/bin/Release/FunctionHook.dll").VersionInfo
+          if (!$version.FileVersion -or $version.FileVersion -ne $version.ProductVersion) {
+            throw 'Missing or inconsistent FunctionHook version resource'
+          }
+          $imports = dumpbin /imports:FunctionHook.dll "$vs/bin/Release/PerfectHash.dll"
+          if (!($imports -cmatch '\b_penter\s*$')) { throw 'Missing _penter import' }
 
   arm64-jit:
     needs: lint

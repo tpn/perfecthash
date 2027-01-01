@@ -405,7 +405,6 @@ Start the file with the `/*++ ... --*/` banner and include `stdafx.h` first. The
 | Where | What to do |
 |---|---|
 | `src/PerfectHash/CMakeLists.txt` | Add the file to the right list. A Windows-only or compat-only file goes under the matching `if(WIN32)` branch. Check that the other platform has an equivalent. |
-| `PerfectHash.vcxproj`, `PerfectHash.vcxproj.filters` | Mirror the CMake entry. |
 | Public header and `PerfectHash.def` | Declare exported routines in the header and add them to the `.def` file. |
 
 Before you commit, run `uv run ph dev lint` (or install the pre-commit hook with `uv run ph dev install-hooks`). Build with both a Windows toolchain and Clang or GCC when you can. The warning sets differ, and `-Wdeclaration-after-statement` only fires on the latter.

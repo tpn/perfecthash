@@ -281,7 +281,14 @@ Start from the smallest command that exercises the path. For a solver change tha
 
 Check which platform file you are in before editing a driver. `Chm01.c` and `Chm01Compat.c` are separate copies, as are `Chm02.c` and `Chm02Compat.c`. A fix in one usually belongs in the other. Shared logic goes in `Chm01Shared.c` or `Chm02Shared.c`.
 
-Keep the public header, the Windows `.def` export list, the CMake source list and the Visual Studio project in step when you add a function or a file.
+Register new source files in the target's `CMakeLists.txt`. For a new public function, update the public header and the Windows `.def` export list together.
+
+On Windows, open the repository folder in Visual Studio and select the `ninja-multi` preset from `CMakePresets.json`. If you prefer a Visual Studio solution, run these commands from the repository root and open the generated solution in `build-vs`.
+
+```bat
+cmake -S . -B build-vs -A x64
+cmake --build build-vs --config Release --parallel
+```
 
 Follow [Cutler Normal Form](nt-runtime-and-cnf/index.qmd) in C, C++ and CUDA sources. Install the local Git hook once with `uv run ph dev install-hooks`, and run `uv run ph dev lint` (or `uv run ph dev lint --fix`) to check macro alignment, `*_RawCString.h` template parity and Python/JS/Rust formatting.
 

@@ -1838,7 +1838,7 @@ def build_cnf_mc_pipeline_partial() -> str:
         ),
         badges=(Badge("Authoring Source", "blue"),),
     )
-    desktop.draw_vertical_arrow(520.0, b1, b1 + 44.0, pill="run-mc.bat / MSBuild")
+    desktop.draw_vertical_arrow(520.0, b1, b1 + 44.0, pill="run-mc.bat / CMake")
 
     b2 = desktop.draw_card(
         x=24.0,

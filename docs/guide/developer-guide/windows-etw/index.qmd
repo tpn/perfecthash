@@ -51,7 +51,7 @@ The command produces:
 
 `PerfectHash.rc` includes `PerfectHashErrors.rc`, so `rc.exe` embeds the message table and the `WEVT_TEMPLATE` in `PerfectHash.dll`. Decoders such as WPA and `tracerpt` read event names and field layouts from that resource. The CMake rule marks `PerfectHash.rc` as depending on the generated resource inputs, so a manifest edit relinks the DLL in the same build.
 
-The Visual Studio project runs an equivalent `GeneratePerfectHashEvents` target before `ClCompile`. `src/PerfectHash/run-mc.bat` runs the same command by hand and refreshes the public error header.
+The `PerfectHash` target depends on `PerfectHashResources`, so CMake generates the headers before compiling `dllmain.c` with either Ninja or Visual Studio. To regenerate the resources by hand, run `src/PerfectHash/run-mc.bat`. It writes the headers to `build/mc/` and copies `PerfectHashErrors.h` to `include/PerfectHash/`.
 
 ### What the wrapper header does {#sec-etw-private-header}
 
@@ -158,7 +158,9 @@ The decision is made once per candidate. A session that attaches mid-solve start
 
 The manifest defines `FunctionEntryEvent` and `PerfectHashIndex32Event`, and `mc.exe` generates `EventWriteFunctionEntryEvent` and `EventWritePerfectHashIndex32Event`. No source file in the current tree calls either one. Enabling `0x300` records nothing.
 
-They exist for instrumented builds. `FunctionEntryEvent` matches the register set that the [`_penter` hook]{.ph-term-tip data-ph-tip="function-hook"} in `src/FunctionHook/` passes to a callback (`ReturnAddress`, `FunctionAddress`, `Rcx`, `Rdx`, `R8`, `R9`). A callback DLL loaded with `--FunctionHookCallbackDllPath` can write it. `PerfectHashIndex32Event` carries one `Key` and its `Index`.
+For an instrumented Windows x64 build, configure CMake with `-DPERFECTHASH_ENABLE_PENTER=ON`. CMake adds MSVC's `/Gh` to the C and C++ sources of `PerfectHash` only. The hook in `FunctionHook.dll` stays uninstrumented to avoid recursion.
+
+The [`_penter` hook]{.ph-term-tip data-ph-tip="function-hook"} passes two arguments to the callback. `ReturnRip` is the offset of the call to `_penter` from the module base. `Context` is the pointer supplied when registering the callback. A callback DLL loaded with `--FunctionHookCallbackDllPath` can write `FunctionEntryEvent`, which carries a single `FunctionAddress` pointer. `PerfectHashIndex32Event` carries one `Key` and its `Index`.
 
 If you add a writer, treat both as per-call firehoses. A lookup costs a few nanoseconds and an ETW write costs hundreds. Enable them only for short bursts with large buffers, and never while measuring lookup speed.
 :::
@@ -280,7 +282,7 @@ A 10-million-key table with 32-bit entries spans about 20,500 pages, so each imp
 |---|---|
 | `GenerateRandomBytesStartTemplate` | `BytesRequested` (`UInt32`) |
 | `GenerateRandomBytesStopTemplate` | `BytesRequested`, `Result` (HRESULT as `UInt32`) |
-| `FunctionEntryTemplate_x64` | `ReturnAddress`, `FunctionAddress` (pointers), `Rcx`, `Rdx`, `R8`, `R9` (`UInt64`) |
+| `FunctionEntryTemplate_x64` | `FunctionAddress` (pointer) |
 | `PerfectHashIndex32Template` | `Key`, `Index` (`UInt32`) |
 
 ## Recipe 1: light `logman` capture of a best-graph search {#sec-etw-recipe-logman}

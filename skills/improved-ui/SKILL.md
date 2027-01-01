@@ -51,14 +51,16 @@ description: Agent companion for the PerfectHash UI: command builder guidance, e
 - Configure and build with Ninja Multi-Config:
   - `cmake --preset ninja-multi`
   - `cmake --build build --config Release`
-- Windows:
-  - `msbuild /nologo /m /t:Rebuild /p:Configuration=Release;Platform=x64 src/PerfectHash.sln`
+- Generate and build a Visual Studio solution on Windows x64
+  - `cmake -S . -B build-vs -A x64`
+  - `cmake --build build-vs --config Release --parallel`
 - Build UI:
   - Use the CMake configure/build/install rows to run `cmake` commands with selected generators, build types, and PerfectHash options.
 
 ## Developer / Test
+- For the Visual Studio solution, use `build-vs` in place of `build` in the CTest commands below.
 - CMake/CTest:
-  - `ctest --test-dir build --output-on-failure`
+  - `ctest --test-dir build -C Release --output-on-failure`
 - CLI regression:
   - `ctest --test-dir build -C Release --no-tests=error -R '^perfecthash[.]cli[.](create|bulk)$'`
   - `ctest --test-dir build -C Release --no-tests=error -R '^perfecthash[.]cli[.]codegen'`

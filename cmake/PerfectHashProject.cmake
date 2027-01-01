@@ -30,7 +30,7 @@ option(PERFECTHASH_STATIC_CUDART
 option(PERFECTHASH_CUDA_COMPRESS_FATBIN
        "Compress all device images in CUDA fatbinaries"
        ON)
-option(PERFECTHASH_ENABLE_PENTER "Enable FunctionHook support" OFF)
+option(PERFECTHASH_ENABLE_PENTER "Build FunctionHook and instrument PerfectHash with MSVC /Gh" OFF)
 # Dependencies should build just the requested targets with portable flags.
 option(PERFECTHASH_ENABLE_NATIVE_ARCH "Default to -march=native unless -march or -mcpu is specified"
        ${PERFECTHASH_IS_TOP_LEVEL_PROJECT})
@@ -245,9 +245,6 @@ if(CMAKE_CONFIGURATION_TYPES)
         Release
         RelWithDebInfo
         MinSizeRel
-        PGInstrument
-        PGOptimize
-        PGUpdate
     )
     set(CMAKE_CONFIGURATION_TYPES "${PERFECTHASH_CONFIGURATION_TYPES}" CACHE STRING "" FORCE)
     foreach(config ${CMAKE_CONFIGURATION_TYPES})

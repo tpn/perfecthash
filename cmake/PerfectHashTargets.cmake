@@ -515,9 +515,10 @@ endfunction()
 function(perfecthash_apply_common_settings target)
     perfecthash_apply_common_definitions(${target})
 
-    # Parallel Makefiles otherwise run the same assembler and objcopy
-    # commands in each library that lists the generated headers.
-    if(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS AND CMAKE_GENERATOR MATCHES "Makefiles")
+    # Parallel Make and Visual Studio builds otherwise run the same assembler
+    # and objcopy commands in each library that lists the generated headers.
+    if(PERFECTHASH_HAS_RAWDOG_JIT_BLOBS AND
+       CMAKE_GENERATOR MATCHES "Makefiles|^Visual Studio")
         get_target_property(rawdog_headers ${target} SOURCES)
         list(FILTER rawdog_headers INCLUDE REGEX "/PerfectHashJitRawDog[^/]*[.]h$")
         if(rawdog_headers)
@@ -532,6 +533,15 @@ function(perfecthash_apply_common_settings target)
         set(ph_debug_info_option /ZI)
         if(PERFECTHASH_ARCH_ARM64 OR PERFECTHASH_PGO_ACTIVE)
             set(ph_debug_info_option /Zi)
+        endif()
+        if(CMAKE_GENERATOR MATCHES "^Visual Studio")
+            # Let MSBuild compile sources in parallel, except with Edit and Continue.
+            if(ph_debug_info_option STREQUAL "/ZI")
+                target_compile_options(${target} PRIVATE
+                    $<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<CONFIG:Debug>>>:/MP>)
+            else()
+                target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/MP>)
+            endif()
         endif()
         if(PERFECTHASH_ARCH_ARM64)
             # Preserve the acquire/release volatile semantics used by the

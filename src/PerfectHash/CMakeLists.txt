@@ -53,6 +53,7 @@ set(Private_Header_Files
     "Graph.h"
     "GraphCounters.h"
     "GraphImpl.h"
+    "GraphImpl1.h"
     "GraphImpl2.h"
     "GraphImpl3.h"
     "GraphAvxHash.hpp"
@@ -3338,6 +3339,12 @@ endif()
 
 add_library(${target} SHARED ${ALL_FILES})
 
+# The vendored Rust build omits IDE files.
+if(CMAKE_GENERATOR MATCHES "^Visual Studio" AND
+   EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHash.natvis")
+    target_sources(${target} PRIVATE PerfectHash.natvis)
+endif()
+
 # Generated Linux/macOS message table header and RawDog blobs live in the build dir.
 if(PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC OR PERFECTHASH_HAS_RAWDOG_JIT OR
    PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS)
@@ -3407,6 +3414,10 @@ endif()
 
 # Link with other targets.
 if(PERFECTHASH_ENABLE_PENTER)
+    if(MSVC)
+        # Only the main DLL calls _penter. Instrumenting the hook would recurse.
+        target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/Gh>)
+    endif()
     target_link_libraries(${target} PUBLIC FunctionHook)
 endif()
 

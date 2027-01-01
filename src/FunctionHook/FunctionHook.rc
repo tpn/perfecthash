@@ -5,12 +5,11 @@ SPDX-License-Identifier: Apache-2.0
 
 Module Name:
 
-    FunctionHookExe.rc
+    FunctionHook.rc
 
 Abstract:
 
-    This is the main resource compiler for the perfect hash library's bulk
-    create executable.  It is responsible for providing version information.
+    Version information for FunctionHook.dll.
 
 --*/
 
@@ -26,7 +25,7 @@ PRODUCTVERSION  VER_PRODUCTVERSION
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       VER_FILEFLAGS
 FILEOS          VOS_NT
-FILETYPE        VFT_APP
+FILETYPE        VFT_DLL
 FILESUBTYPE     VFT2_UNKNOWN
 BEGIN
     BLOCK "StringFileInfo"
@@ -35,6 +34,7 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      VER_COMPANYNAME_STR
             VALUE "FileDescription",  VER_FILEDESCRIPTION_STR
+            VALUE "FileVersion",      VER_FILEVERSION_STR
             VALUE "LegalCopyright",   VER_LEGALCOPYRIGHT_STR
             VALUE "OriginalFilename", VER_ORIGINALFILENAME_STR
             VALUE "ProductName",      VER_PRODUCTNAME_STR
