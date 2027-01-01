@@ -36,6 +36,33 @@ extern "C" int32_t CompileRawDogWithMinimumFeatures(
 
 namespace {
 
+//
+// Check named results and pointers directly. GoogleTest's comparison
+// helpers hide the branch from PREfast, including the return on failure.
+//
+
+#define PH_ASSERT_SUCCEEDED(Status)                              \
+    do {                                                         \
+        if (FAILED(Status)) {                                    \
+            FAIL() << #Status " failed with HRESULT " << Status; \
+        }                                                        \
+    } while (false)
+
+#define PH_EXPECT_HRESULT(Status, Expected)                 \
+    do {                                                    \
+        if ((Status) != (Expected)) {                       \
+            ADD_FAILURE() << "Expected " #Expected ", got " \
+                          << Status;                        \
+        }                                                   \
+    } while (false)
+
+#define PH_ASSERT_NOT_NULL(Pointer)                 \
+    do {                                            \
+        if (!(Pointer)) {                           \
+            FAIL() << #Pointer " must not be null"; \
+        }                                           \
+    } while (false)
+
 struct PerfectHashTableShim {
   PPERFECT_HASH_TABLE_VTBL Vtbl;
 };
@@ -256,7 +283,8 @@ protected:
         &printError_,
         &printMessage_,
         &module_);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
+    PH_ASSERT_NOT_NULL(classFactory_);
 
     auto createInstance = classFactory_->Vtbl->CreateInstance;
     result = createInstance(
@@ -268,7 +296,8 @@ protected:
         &IID_PERFECT_HASH_ONLINE,
 #endif
         reinterpret_cast<void **>(&online_));
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
+    PH_ASSERT_NOT_NULL(online_);
   }
 
   void TearDown() override {
@@ -361,7 +390,10 @@ protected:
         &tableFlags,
         tableCreateParamsPtr,
         &table);
-    EXPECT_GE(result, 0);
+    if (FAILED(result)) {
+      ADD_FAILURE() << "CreateTableFromKeys failed with HRESULT " << result;
+      return nullptr;
+    }
     return table;
   }
 
@@ -389,7 +421,10 @@ protected:
         &tableFlags,
         nullptr,
         &table);
-    EXPECT_GE(result, 0);
+    if (FAILED(result)) {
+      ADD_FAILURE() << "CreateTableFromKeys failed with HRESULT " << result;
+      return nullptr;
+    }
     return table;
   }
 
@@ -413,7 +448,7 @@ TEST_F(PerfectHashOnlineTests, RejectsBinaryOutputBeforeLoadingKeys) {
       online_, PerfectHashChm01AlgorithmId,
       PerfectHashHashMultiplyShiftRFunctionId, PerfectHashAndMaskFunctionId,
       sizeof(ULONG), keys.size(), keys.data(), nullptr, &flags, nullptr, &table);
-  EXPECT_EQ(result, PH_E_INVALID_TABLE_CREATE_FLAGS);
+  PH_EXPECT_HRESULT(result, PH_E_INVALID_TABLE_CREATE_FLAGS);
   EXPECT_EQ(table, nullptr);
 }
 
@@ -443,7 +478,8 @@ TEST_F(PerfectHashOnlineTests, UnsolvedTableDoesNotReturnAHandle) {
       PerfectHashHashMultiplyShiftRFunctionId, PerfectHashAndMaskFunctionId,
       sizeof(ULONG), keys.size(), keys.data(), nullptr, &flags, &parameters,
       &table);
-  EXPECT_EQ(result, PH_E_ONLINE_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION);
+  PH_EXPECT_HRESULT(
+      result, PH_E_ONLINE_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION);
   EXPECT_EQ(table, nullptr);
   if (table) {
     reinterpret_cast<PerfectHashTableShim *>(table)->Vtbl->Release(table);
@@ -482,7 +518,7 @@ TEST_F(PerfectHashOnlineTests, SolveExhaustionOmitsCliHint) {
       sizeof(ULONG), 512, Keys, nullptr, &Flags, &Parameters, &Table);
   EXPECT_EQ(testing::internal::GetCapturedStderr().find("equal-sum"),
             std::string::npos);
-  EXPECT_EQ(Result, PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED);
+  PH_EXPECT_HRESULT(Result, PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED);
   EXPECT_EQ(Table, nullptr);
   if (Table) {
     reinterpret_cast<PerfectHashTableShim *>(Table)->Vtbl->Release(Table);
@@ -514,7 +550,7 @@ TEST_F(PerfectHashOnlineTests, SolveTimeoutDoesNotReturnAHandle) {
       PerfectHashHashMultiplyShiftRFunctionId, PerfectHashAndMaskFunctionId,
       sizeof(ULONG), keys.size(), keys.data(), nullptr, &flags, &parameters,
       &table);
-  EXPECT_EQ(result, PH_E_SOLVE_TIMEOUT_EXPIRED);
+  PH_EXPECT_HRESULT(result, PH_E_SOLVE_TIMEOUT_EXPIRED);
   EXPECT_EQ(table, nullptr);
   if (table) {
     reinterpret_cast<PerfectHashTableShim *>(table)->Vtbl->Release(table);
@@ -610,7 +646,7 @@ TEST_F(PerfectHashOnlineTests, NeonHashAllKeysHandlesWidthsTailsAndFallback) {
               online_, PerfectHashChm01AlgorithmId, hash, PerfectHashAndMaskFunctionId,
               sizeof(ULONG), keys.size(), keys.data(), nullptr, &createFlags,
               nullptr, &table), 0);
-          ASSERT_NE(table, nullptr);
+          PH_ASSERT_NOT_NULL(table);
           auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
           PERFECT_HASH_TABLE_FLAGS flags = {};
           EXPECT_GE(shim->Vtbl->GetFlags(table, sizeof(flags), &flags), 0);
@@ -656,7 +692,7 @@ TEST_F(PerfectHashOnlineTests, HashJitHashAllKeysServesEveryGraphAndWidth) {
             online_, PerfectHashChm01AlgorithmId, hash, PerfectHashAndMaskFunctionId,
             sizeof(ULONG), keys.size(), keys.data(), nullptr, &createFlags,
             nullptr, &table), 0);
-        ASSERT_NE(table, nullptr);
+        PH_ASSERT_NOT_NULL(table);
         auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
         PERFECT_HASH_TABLE_FLAGS flags = {};
         EXPECT_GE(shim->Vtbl->GetFlags(table, sizeof(flags), &flags), 0);
@@ -713,7 +749,7 @@ TEST_F(PerfectHashOnlineTests, HashJitBoundRoutinesHashWithTheLatestBoundSeeds) 
                     PerfectHashAndMaskFunctionId, sizeof(ULONG), keys.size(),
                     keys.data(), nullptr, &createFlags, nullptr, &table),
                 0);
-      ASSERT_NE(table, nullptr);
+      PH_ASSERT_NOT_NULL(table);
       auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
       PPERFECT_HASH_TABLE_HASH_JIT_INTERFACE jit = nullptr;
       HRESULT result = shim->Vtbl->QueryInterface(
@@ -724,8 +760,8 @@ TEST_F(PerfectHashOnlineTests, HashJitBoundRoutinesHashWithTheLatestBoundSeeds) 
           &IID_PERFECT_HASH_TABLE_HASH_JIT_INTERFACE,
 #endif
           reinterpret_cast<void **>(&jit));
-      ASSERT_GE(result, 0);
-      ASSERT_NE(jit, nullptr);
+      PH_ASSERT_SUCCEEDED(result);
+      PH_ASSERT_NOT_NULL(jit);
 
       if (!use_hash16) {
         const ULONG mask32 = 0x1FFFFu;
@@ -891,8 +927,8 @@ TEST_F(PerfectHashOnlineTests, CreateTableFromUnsortedKeysReturnsUniqueIndexes) 
       &tableFlags,
       nullptr,
       &table);
-  ASSERT_GE(result, 0);
-  ASSERT_NE(table, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(table);
 
   auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
   std::unordered_set<ULONG> seen;
@@ -1036,19 +1072,20 @@ TEST_F(PerfectHashOnlineTests, HeldJitInterfaceFollowsBackendRecompile) {
   PPERFECT_HASH_TABLE_JIT_INTERFACE held = nullptr;
   ASSERT_GE(shim->Vtbl->QueryInterface(table, jitId,
                                       reinterpret_cast<void **>(&held)), 0);
-  ASSERT_NE(held, nullptr);
+  PH_ASSERT_NOT_NULL(held);
 
   // Both backends replace the table's QueryInterface slot. Call it through
   // the same IUnknown before and after recompilation.
   PIUNKNOWN unknown = nullptr;
   ASSERT_GE(held->Vtbl->QueryInterface(held, unknownId,
                                       reinterpret_cast<void **>(&unknown)), 0);
+  PH_ASSERT_NOT_NULL(unknown);
   ASSERT_EQ(static_cast<void *>(unknown), static_cast<void *>(table));
   auto checkIdentity = [&]() {
     PPERFECT_HASH_TABLE_JIT_INTERFACE current = nullptr;
     ASSERT_GE(unknown->Vtbl->QueryInterface(
                   unknown, jitId, reinterpret_cast<void **>(&current)), 0);
-    ASSERT_NE(current, nullptr);
+    PH_ASSERT_NOT_NULL(current);
     EXPECT_EQ(current, held);
     current->Vtbl->Release(current);
   };
@@ -1143,12 +1180,12 @@ TEST_F(PerfectHashOnlineTests, RawDogMulshrolate4RXIndex32x8NeonAndScalarFallbac
             &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
             reinterpret_cast<void **>(&jit));
-        ASSERT_GE(result, 0);
-        ASSERT_NE(jit, nullptr);
+        PH_ASSERT_SUCCEEDED(result);
+        PH_ASSERT_NOT_NULL(jit);
         PERFECT_HASH_TABLE_JIT_INFO info = {};
         result = jit->Vtbl->GetInfo(jit, &info);
         jit->Vtbl->Release(jit);
-        ASSERT_GE(result, 0);
+        PH_ASSERT_SUCCEEDED(result);
         EXPECT_TRUE(info.Flags.BackendRawDog);
         EXPECT_TRUE(info.Flags.Index32x8Compiled);
         EXPECT_EQ(!!info.Flags.Index32x8Vector, use_neon);
@@ -1203,8 +1240,8 @@ TEST_F(PerfectHashOnlineTests, FailedRawDogVectorCompilePreservesBatchIndex) {
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jit));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jit, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jit);
   ULONG actual[4] = {};
   ASSERT_GE(jit->Vtbl->Index32x4(jit, keys[0], keys[1], keys[2], keys[3],
                                   &actual[0], &actual[1], &actual[2], &actual[3]), 0);
@@ -1274,12 +1311,12 @@ TEST_F(PerfectHashOnlineTests, RawDogJitIndexMatchesSlowIndex) {
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   PERFECT_HASH_TABLE_JIT_INFO info = {0};
   result = jitInterface->Vtbl->GetInfo(jitInterface, &info);
-  ASSERT_GE(result, 0);
+  PH_ASSERT_SUCCEEDED(result);
   EXPECT_TRUE(info.Flags.BackendRawDog);
 
   jitInterface->Vtbl->Release(jitInterface);
@@ -1332,12 +1369,12 @@ TEST_F(PerfectHashOnlineTests, RawDogJitXorShiftMultiplyRXMatchesSlowIndex) {
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   PERFECT_HASH_TABLE_JIT_INFO info = {0};
   result = jitInterface->Vtbl->GetInfo(jitInterface, &info);
-  ASSERT_GE(result, 0);
+  PH_ASSERT_SUCCEEDED(result);
   EXPECT_TRUE(info.Flags.BackendRawDog);
 
   jitInterface->Vtbl->Release(jitInterface);
@@ -1390,12 +1427,12 @@ TEST_F(PerfectHashOnlineTests, RawDogJitMulshrolate2RXMatchesSlowIndex) {
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   PERFECT_HASH_TABLE_JIT_INFO info = {0};
   result = jitInterface->Vtbl->GetInfo(jitInterface, &info);
-  ASSERT_GE(result, 0);
+  PH_ASSERT_SUCCEEDED(result);
   EXPECT_TRUE(info.Flags.BackendRawDog);
 
   jitInterface->Vtbl->Release(jitInterface);
@@ -1444,8 +1481,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 4) {
     ULONG i1 = 0;
@@ -1462,7 +1499,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i2,
                                            &i3,
                                            &i4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -1516,8 +1553,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 8) {
     ULONG i1 = 0;
@@ -1546,7 +1583,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i6,
                                            &i7,
                                            &i8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -1604,8 +1641,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 4) {
     ULONG i1 = 0;
@@ -1622,7 +1659,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i2,
                                            &i3,
                                            &i4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -1676,8 +1713,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 8) {
     ULONG i1 = 0;
@@ -1706,7 +1743,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i6,
                                            &i7,
                                            &i8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -1764,8 +1801,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 16) {
     ULONG index[16] = {};
@@ -1803,7 +1840,7 @@ TEST_F(PerfectHashOnlineTests,
                                             &index[13],
                                             &index[14],
                                             &index[15]);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     for (size_t lane = 0; lane < 16; ++lane) {
       EXPECT_EQ(expected[i + lane], index[lane]);
@@ -1856,8 +1893,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 4) {
     ULONG i1 = 0;
@@ -1874,7 +1911,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i2,
                                            &i3,
                                            &i4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -1928,8 +1965,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 8) {
     ULONG i1 = 0;
@@ -1958,7 +1995,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i6,
                                            &i7,
                                            &i8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -2016,8 +2053,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 16) {
     ULONG index[16] = {};
@@ -2055,7 +2092,7 @@ TEST_F(PerfectHashOnlineTests,
                                             &index[13],
                                             &index[14],
                                             &index[15]);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     for (size_t lane = 0; lane < 16; ++lane) {
       EXPECT_EQ(expected[i + lane], index[lane]);
@@ -2119,8 +2156,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 4);
   for (size_t i = 0; i < limit; i += 4) {
@@ -2138,7 +2175,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i2,
                                            &i3,
                                            &i4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -2203,8 +2240,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 8);
   for (size_t i = 0; i < limit; i += 8) {
@@ -2234,7 +2271,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i6,
                                            &i7,
                                            &i8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -2303,8 +2340,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 16);
   for (size_t i = 0; i < limit; i += 16) {
@@ -2343,7 +2380,7 @@ TEST_F(PerfectHashOnlineTests,
                                             &index[13],
                                             &index[14],
                                             &index[15]);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     for (size_t lane = 0; lane < 16; ++lane) {
       EXPECT_EQ(expected[i + lane], index[lane]);
@@ -2407,8 +2444,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 4);
   for (size_t i = 0; i < limit; i += 4) {
@@ -2426,7 +2463,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i2,
                                            &i3,
                                            &i4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -2491,8 +2528,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 8);
   for (size_t i = 0; i < limit; i += 8) {
@@ -2522,7 +2559,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i6,
                                            &i7,
                                            &i8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -2591,8 +2628,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 16);
   for (size_t i = 0; i < limit; i += 16) {
@@ -2631,7 +2668,7 @@ TEST_F(PerfectHashOnlineTests,
                                             &index[13],
                                             &index[14],
                                             &index[15]);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     for (size_t lane = 0; lane < 16; ++lane) {
       EXPECT_EQ(expected[i + lane], index[lane]);
@@ -2696,8 +2733,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 8);
   for (size_t i = 0; i < limit; i += 8) {
@@ -2727,7 +2764,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i6,
                                            &i7,
                                            &i8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -2797,8 +2834,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 16);
   for (size_t i = 0; i < limit; i += 16) {
@@ -2837,7 +2874,7 @@ TEST_F(PerfectHashOnlineTests,
                                             &index[13],
                                             &index[14],
                                             &index[15]);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     for (size_t lane = 0; lane < 16; ++lane) {
       EXPECT_EQ(expected[i + lane], index[lane]);
@@ -2895,8 +2932,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 8);
   for (size_t i = 0; i < limit; i += 8) {
@@ -2926,7 +2963,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i6,
                                            &i7,
                                            &i8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -2989,8 +3026,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 16);
   for (size_t i = 0; i < limit; i += 16) {
@@ -3029,7 +3066,7 @@ TEST_F(PerfectHashOnlineTests,
                                             &index[13],
                                             &index[14],
                                             &index[15]);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     for (size_t lane = 0; lane < 16; ++lane) {
       EXPECT_EQ(expected[i + lane], index[lane]);
@@ -3094,8 +3131,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 8);
   for (size_t i = 0; i < limit; i += 8) {
@@ -3125,7 +3162,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i6,
                                            &i7,
                                            &i8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -3195,8 +3232,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 16);
   for (size_t i = 0; i < limit; i += 16) {
@@ -3235,7 +3272,7 @@ TEST_F(PerfectHashOnlineTests,
                                             &index[13],
                                             &index[14],
                                             &index[15]);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     for (size_t lane = 0; lane < 16; ++lane) {
       EXPECT_EQ(expected[i + lane], index[lane]);
@@ -3337,8 +3374,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 4);
   for (size_t i = 0; i < limit; i += 4) {
@@ -3356,7 +3393,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i2,
                                            &i3,
                                            &i4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -3414,8 +3451,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 8);
   for (size_t i = 0; i < limit; i += 8) {
@@ -3445,7 +3482,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i6,
                                            &i7,
                                            &i8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -3507,8 +3544,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   const size_t limit = keys.size() - (keys.size() % 16);
   for (size_t i = 0; i < limit; i += 16) {
@@ -3547,7 +3584,7 @@ TEST_F(PerfectHashOnlineTests,
                                             &index[13],
                                             &index[14],
                                             &index[15]);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     for (size_t lane = 0; lane < 16; ++lane) {
       EXPECT_EQ(expected[i + lane], index[lane]);
@@ -3600,8 +3637,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 16) {
     ULONG i1 = 0;
@@ -3654,7 +3691,7 @@ TEST_F(PerfectHashOnlineTests,
                                             &i14,
                                             &i15,
                                             &i16);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -3720,8 +3757,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 4) {
     ULONG i1 = 0;
@@ -3738,7 +3775,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i2,
                                            &i3,
                                            &i4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -3792,8 +3829,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 8) {
     ULONG i1 = 0;
@@ -3822,7 +3859,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i6,
                                            &i7,
                                            &i8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -3880,8 +3917,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 16) {
     ULONG i1 = 0;
@@ -3934,7 +3971,7 @@ TEST_F(PerfectHashOnlineTests,
                                             &i14,
                                             &i15,
                                             &i16);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -4042,8 +4079,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 8) {
     ULONG i1 = 0;
@@ -4072,7 +4109,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i6,
                                            &i7,
                                            &i8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -4130,8 +4167,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 16) {
     ULONG i1 = 0;
@@ -4184,7 +4221,7 @@ TEST_F(PerfectHashOnlineTests,
                                             &i14,
                                             &i15,
                                             &i16);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -4326,12 +4363,12 @@ TEST_F(PerfectHashOnlineTests, RawDogJitMulshrolate4RXStrictWidthsMatchIndex) {
             &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
             reinterpret_cast<void **>(&jit));
-        ASSERT_GE(result, 0);
-        ASSERT_NE(jit, nullptr);
+        PH_ASSERT_SUCCEEDED(result);
+        PH_ASSERT_NOT_NULL(jit);
         PERFECT_HASH_TABLE_JIT_INFO jit_info = {};
         result = jit->Vtbl->GetInfo(jit, &jit_info);
         jit->Vtbl->Release(jit);
-        ASSERT_GE(result, 0);
+        PH_ASSERT_SUCCEEDED(result);
 #if defined(PH_HAS_RAWDOG_JIT_BLOBS)
         EXPECT_EQ(jit_info.JitMaxIsa,
                   width == 4 ? PerfectHashJitMaxIsaAvx : PerfectHashJitMaxIsaAvx512);
@@ -4405,8 +4442,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 8) {
     ULONG i1 = 0;
@@ -4435,7 +4472,7 @@ TEST_F(PerfectHashOnlineTests,
                                            &i6,
                                            &i7,
                                            &i8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -4494,8 +4531,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jitInterface));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jitInterface, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jitInterface);
 
   for (size_t i = 0; i < keys.size(); i += 16) {
     ULONG i1 = 0;
@@ -4548,7 +4585,7 @@ TEST_F(PerfectHashOnlineTests,
                                             &i14,
                                             &i15,
                                             &i16);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], i1);
     EXPECT_EQ(expected[i + 1], i2);
@@ -4697,8 +4734,8 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jit));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jit, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jit);
 
   for (size_t i = 0; i < keys.size(); i += 2) {
     ULONG expected1 = 0;
@@ -4712,7 +4749,7 @@ TEST_F(PerfectHashOnlineTests,
     ASSERT_GE(result, 0);
 
     result = jit->Vtbl->Index32x2(jit, keys[i], keys[i + 1], &index1, &index2);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected1, index1);
     EXPECT_EQ(expected2, index2);
@@ -4746,7 +4783,7 @@ TEST_F(PerfectHashOnlineTests,
                                &index2,
                                &index3,
                                &index4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected1, index1);
     EXPECT_EQ(expected2, index2);
@@ -4806,7 +4843,7 @@ TEST_F(PerfectHashOnlineTests,
                                &index6,
                                &index7,
                                &index8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected1, index1);
     EXPECT_EQ(expected2, index2);
@@ -4858,12 +4895,12 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jit));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jit, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jit);
 
   PERFECT_HASH_TABLE_JIT_INFO info = {0};
   result = jit->Vtbl->GetInfo(jit, &info);
-  ASSERT_GE(result, 0);
+  PH_ASSERT_SUCCEEDED(result);
   EXPECT_TRUE(info.Flags.Index32x2Vector);
   EXPECT_TRUE(info.Flags.Index32x4Vector);
   EXPECT_TRUE(info.Flags.Index32x8Vector);
@@ -4880,7 +4917,7 @@ TEST_F(PerfectHashOnlineTests,
     ASSERT_GE(result, 0);
 
     result = jit->Vtbl->Index32x2(jit, keys[i], keys[i + 1], &index1, &index2);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected1, index1);
     EXPECT_EQ(expected2, index2);
@@ -4914,7 +4951,7 @@ TEST_F(PerfectHashOnlineTests,
                                &index2,
                                &index3,
                                &index4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected1, index1);
     EXPECT_EQ(expected2, index2);
@@ -4974,7 +5011,7 @@ TEST_F(PerfectHashOnlineTests,
                                &index6,
                                &index7,
                                &index8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected1, index1);
     EXPECT_EQ(expected2, index2);
@@ -5033,12 +5070,12 @@ TEST_F(PerfectHashOnlineTests, JitInterfaceIndex32x16MatchesSlowIndex) {
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jit));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jit, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jit);
 
   PERFECT_HASH_TABLE_JIT_INFO info = {0};
   result = jit->Vtbl->GetInfo(jit, &info);
-  ASSERT_GE(result, 0);
+  PH_ASSERT_SUCCEEDED(result);
 
   if (!info.Flags.Index32x16Compiled) {
     jit->Vtbl->Release(jit);
@@ -5093,7 +5130,7 @@ TEST_F(PerfectHashOnlineTests, JitInterfaceIndex32x16MatchesSlowIndex) {
                                    &index[13],
                                    &index[14],
                                    &index[15]);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     for (size_t lane = 0; lane < 16; ++lane) {
       EXPECT_EQ(expected[lane], index[lane]);
@@ -5165,13 +5202,13 @@ void PerfectHashOnlineTests::CheckJitIndex64(
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jit));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jit, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jit);
 
   for (size_t i = 0; i < keys.size(); ++i) {
     ULONG index = 0;
     result = jit->Vtbl->Index64(jit, keys[i], &index);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
     EXPECT_EQ(expected[i], index);
   }
 
@@ -5184,7 +5221,7 @@ void PerfectHashOnlineTests::CheckJitIndex64(
                                   keys[i + 1],
                                   &index1,
                                   &index2);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], index1);
     EXPECT_EQ(expected[i + 1], index2);
@@ -5205,7 +5242,7 @@ void PerfectHashOnlineTests::CheckJitIndex64(
                                   &index2,
                                   &index3,
                                   &index4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], index1);
     EXPECT_EQ(expected[i + 1], index2);
@@ -5240,7 +5277,7 @@ void PerfectHashOnlineTests::CheckJitIndex64(
                                   &index6,
                                   &index7,
                                   &index8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], index1);
     EXPECT_EQ(expected[i + 1], index2);
@@ -5306,12 +5343,12 @@ TEST_F(PerfectHashOnlineTests,
       &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
 #endif
       reinterpret_cast<void **>(&jit));
-  ASSERT_GE(result, 0);
-  ASSERT_NE(jit, nullptr);
+  PH_ASSERT_SUCCEEDED(result);
+  PH_ASSERT_NOT_NULL(jit);
 
   PERFECT_HASH_TABLE_JIT_INFO info = {0};
   result = jit->Vtbl->GetInfo(jit, &info);
-  ASSERT_GE(result, 0);
+  PH_ASSERT_SUCCEEDED(result);
   EXPECT_TRUE(info.Flags.Index64x2Vector);
   EXPECT_TRUE(info.Flags.Index64x4Vector);
   EXPECT_TRUE(info.Flags.Index64x8Vector);
@@ -5319,7 +5356,7 @@ TEST_F(PerfectHashOnlineTests,
   for (size_t i = 0; i < keys.size(); ++i) {
     ULONG index = 0;
     result = jit->Vtbl->Index64(jit, keys[i], &index);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
     EXPECT_EQ(expected[i], index);
   }
 
@@ -5332,7 +5369,7 @@ TEST_F(PerfectHashOnlineTests,
                                   keys[i + 1],
                                   &index1,
                                   &index2);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], index1);
     EXPECT_EQ(expected[i + 1], index2);
@@ -5353,7 +5390,7 @@ TEST_F(PerfectHashOnlineTests,
                                   &index2,
                                   &index3,
                                   &index4);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], index1);
     EXPECT_EQ(expected[i + 1], index2);
@@ -5388,7 +5425,7 @@ TEST_F(PerfectHashOnlineTests,
                                   &index6,
                                   &index7,
                                   &index8);
-    ASSERT_GE(result, 0);
+    PH_ASSERT_SUCCEEDED(result);
 
     EXPECT_EQ(expected[i], index1);
     EXPECT_EQ(expected[i + 1], index2);
@@ -5511,7 +5548,7 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysParityAcrossAllGoodHashes32And16) {
             &raw_table);
         ASSERT_GE(hr, 0) << "hash=" << hash_id << " a16=" << allow_assigned16
                          << " mode=" << mode.name;
-        ASSERT_NE(raw_table, nullptr);
+        PH_ASSERT_NOT_NULL(raw_table);
 
         auto *table = reinterpret_cast<PPERFECT_HASH_TABLE>(raw_table);
         auto *shim = reinterpret_cast<PerfectHashTableShim *>(raw_table);
@@ -5617,7 +5654,7 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
                       1u,
                       &raw_table),
                   0);
-        ASSERT_NE(raw_table, nullptr);
+        PH_ASSERT_NOT_NULL(raw_table);
         auto *table = reinterpret_cast<PPERFECT_HASH_TABLE>(raw_table);
         auto *shim = reinterpret_cast<PerfectHashTableShim *>(raw_table);
         PH_ONLINE_JIT_TABLE_INFO info = {};
@@ -5676,7 +5713,7 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
                   1u,
                   &probe_raw),
               0);
-    ASSERT_NE(probe_raw, nullptr);
+    PH_ASSERT_NOT_NULL(probe_raw);
     auto *probe_tbl = reinterpret_cast<PPERFECT_HASH_TABLE>(probe_raw);
     auto *probe_shim = reinterpret_cast<PerfectHashTableShim *>(probe_raw);
     PERFECT_HASH_TABLE_COMPILE_FLAGS probe_rd = {0};
@@ -5715,7 +5752,7 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
                   1u,
                   &probe_raw),
               0);
-    ASSERT_NE(probe_raw, nullptr);
+    PH_ASSERT_NOT_NULL(probe_raw);
     auto *probe_tbl = reinterpret_cast<PPERFECT_HASH_TABLE>(probe_raw);
     auto *probe_shim = reinterpret_cast<PerfectHashTableShim *>(probe_raw);
     PERFECT_HASH_TABLE_COMPILE_FLAGS probe_llvm = {0};
@@ -5797,7 +5834,7 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
                       1u,
                       &raw_table),
                   0);
-        ASSERT_NE(raw_table, nullptr);
+        PH_ASSERT_NOT_NULL(raw_table);
         auto *table = reinterpret_cast<PPERFECT_HASH_TABLE>(raw_table);
         auto *shim = reinterpret_cast<PerfectHashTableShim *>(raw_table);
         PH_ONLINE_JIT_TABLE_INFO info = {};
@@ -5855,8 +5892,8 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
                   &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
                   reinterpret_cast<void **>(&jit_if));
 #endif
-              ASSERT_GE(qi_hr, 0);
-              ASSERT_NE(jit_if, nullptr);
+              PH_ASSERT_SUCCEEDED(qi_hr);
+              PH_ASSERT_NOT_NULL(jit_if);
               ULONG out8[8] = {};
               ASSERT_GE(jit_if->Vtbl->Index32x8(
                             jit_if,
@@ -5910,7 +5947,7 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
                           1u,
                           &classic_raw),
                       0);
-            ASSERT_NE(classic_raw, nullptr);
+            PH_ASSERT_NOT_NULL(classic_raw);
             auto *classic_tbl = reinterpret_cast<PPERFECT_HASH_TABLE>(classic_raw);
             auto *classic_shim = reinterpret_cast<PerfectHashTableShim *>(classic_raw);
             std::vector<ULONG> classic_ref(keys.size(), 0);
@@ -5944,8 +5981,8 @@ TEST_F(PerfectHashOnlineTests, SimdHashKeysZeroRotateSeedParity) {
                   &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
                   reinterpret_cast<void **>(&llvm_jit_if));
 #endif
-              ASSERT_GE(llvm_qi_hr, 0);
-              ASSERT_NE(llvm_jit_if, nullptr);
+              PH_ASSERT_SUCCEEDED(llvm_qi_hr);
+              PH_ASSERT_NOT_NULL(llvm_jit_if);
               ULONG llvm_out8[8] = {};
               ASSERT_GE(llvm_jit_if->Vtbl->Index32x8(
                             llvm_jit_if,
@@ -6072,7 +6109,7 @@ TEST_F(PerfectHashOnlineTests, HighDegreeStarHubPackedVertices3Promotion) {
                   &create_params,
                   &table),
               0);
-    ASSERT_NE(table, nullptr);
+    PH_ASSERT_NOT_NULL(table);
     auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
 
     std::vector<ULONG> indexes(keys.size(), 0);
@@ -6116,8 +6153,8 @@ TEST_F(PerfectHashOnlineTests, KeysLoadLinearFlagTracksContiguousRange) {
         &IID_PERFECT_HASH_KEYS,
 #endif
         reinterpret_cast<void **>(&keys_obj));
-    ASSERT_GE(create_keys_hr, 0);
-    ASSERT_NE(keys_obj, nullptr);
+    PH_ASSERT_SUCCEEDED(create_keys_hr);
+    PH_ASSERT_NOT_NULL(keys_obj);
 
     PERFECT_HASH_KEYS_LOAD_FLAGS load_flags = {0};
     if (preserve_order) {
@@ -6244,7 +6281,7 @@ TEST_F(PerfectHashOnlineTests, CudaChm02ParallelPeelingAndAssignBijection) {
                               << " hash=" << static_cast<int>(cu_hash_id)
                               << " skip_cov=" << static_cast<int>(skip_cov)
                               << " force_fallback=" << force_fallback;
-          ASSERT_NE(table, nullptr);
+          PH_ASSERT_NOT_NULL(table);
           auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
 
           std::vector<uint8_t> seen(keys.size(), 0);
@@ -6343,7 +6380,7 @@ TEST_F(PerfectHashOnlineTests, BipartiteAndFastRangeScalarVsAvx2VsAvx512HashKeys
                   0)
             << "key_count=" << key_count << " hash=" << hash_id
             << " layout=" << layout;
-        ASSERT_NE(solved_table, nullptr);
+        PH_ASSERT_NOT_NULL(solved_table);
 
         // Extract winning seeds via PhOnlineJit table info or replay identical RNG seed across 4 SIMD modes!
         auto *solved_shim = reinterpret_cast<PerfectHashTableShim *>(solved_table);
@@ -6408,7 +6445,7 @@ TEST_F(PerfectHashOnlineTests, BipartiteAndFastRangeScalarVsAvx2VsAvx512HashKeys
               << "key_count=" << key_count << " hash=" << hash_id
               << " layout=" << layout
               << " mode=" << mode;
-          ASSERT_NE(table, nullptr);
+          PH_ASSERT_NOT_NULL(table);
           auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
 
           std::vector<ULONG> cur_indexes(keys.size(), 0);
@@ -6495,8 +6532,8 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
         &IID_PERFECT_HASH_CONTEXT,
 #endif
         reinterpret_cast<void **>(&context));
-    ASSERT_GE(create_ctx_hr, 0);
-    ASSERT_NE(context, nullptr);
+    PH_ASSERT_SUCCEEDED(create_ctx_hr);
+    PH_ASSERT_NOT_NULL(context);
 
     std::vector<std::string> args = {
         "PerfectHashCreate",
@@ -6569,8 +6606,8 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
         &IID_PERFECT_HASH_TABLE,
 #endif
         reinterpret_cast<void **>(&loaded_table));
-    ASSERT_GE(create_loaded_hr, 0);
-    ASSERT_NE(loaded_table, nullptr);
+    PH_ASSERT_SUCCEEDED(create_loaded_hr);
+    PH_ASSERT_NOT_NULL(loaded_table);
     auto *loaded_shim = reinterpret_cast<PerfectHashTableShim *>(loaded_table);
 
     const std::string pht1_narrow = pht1_path.string();
@@ -6649,7 +6686,11 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
             &IID_PERFECT_HASH_TABLE,
 #endif
             reinterpret_cast<void **>(&probe_table));
-        EXPECT_GE(create_probe_hr, 0);
+        if (FAILED(create_probe_hr) || !probe_table) {
+          ADD_FAILURE() << "Table creation failed with HRESULT "
+                        << create_probe_hr;
+          return E_FAIL;
+        }
         auto *probe_shim =
             reinterpret_cast<PerfectHashTableShim *>(probe_table);
         HRESULT hr = probe_shim->Vtbl->Load(
@@ -6700,7 +6741,11 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
               &IID_PERFECT_HASH_TABLE,
 #endif
               reinterpret_cast<void **>(&probe_table));
-          EXPECT_GE(create_probe_hr, 0);
+          if (FAILED(create_probe_hr) || !probe_table) {
+            ADD_FAILURE() << "Table creation failed with HRESULT "
+                          << create_probe_hr;
+            return E_FAIL;
+          }
           auto *probe_shim =
               reinterpret_cast<PerfectHashTableShim *>(probe_table);
           HRESULT hr = probe_shim->Vtbl->Load(
@@ -6799,7 +6844,7 @@ TEST_F(PerfectHashOnlineTests,
                     1u,
                     &raw_table),
                 0);
-      ASSERT_NE(raw_table, nullptr);
+      PH_ASSERT_NOT_NULL(raw_table);
       auto *table = reinterpret_cast<PPERFECT_HASH_TABLE>(raw_table);
       auto *shim = reinterpret_cast<PerfectHashTableShim *>(raw_table);
 
@@ -6935,8 +6980,8 @@ TEST_F(PerfectHashOnlineTests, Chm02FileSaveLoadAndIndexAssigned16And32) {
         &IID_PERFECT_HASH_CONTEXT,
 #endif
         reinterpret_cast<void **>(&context));
-    ASSERT_GE(create_ctx_hr, 0);
-    ASSERT_NE(context, nullptr);
+    PH_ASSERT_SUCCEEDED(create_ctx_hr);
+    PH_ASSERT_NOT_NULL(context);
 
     std::vector<std::string> args = {
         "PerfectHashCreate",
@@ -7007,8 +7052,8 @@ TEST_F(PerfectHashOnlineTests, Chm02FileSaveLoadAndIndexAssigned16And32) {
         &IID_PERFECT_HASH_TABLE,
 #endif
         reinterpret_cast<void **>(&loaded_table));
-    ASSERT_GE(create_loaded_hr, 0);
-    ASSERT_NE(loaded_table, nullptr);
+    PH_ASSERT_SUCCEEDED(create_loaded_hr);
+    PH_ASSERT_NOT_NULL(loaded_table);
     auto *loaded_shim = reinterpret_cast<PerfectHashTableShim *>(loaded_table);
 
     const std::string pht1_narrow = pht1_path.string();
@@ -7187,8 +7232,8 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
       &IID_PERFECT_HASH_TABLE,
 #endif
       reinterpret_cast<void **>(&loaded_table));
-  ASSERT_GE(create_hr, 0);
-  ASSERT_NE(loaded_table, nullptr);
+  PH_ASSERT_SUCCEEDED(create_hr);
+  PH_ASSERT_NOT_NULL(loaded_table);
   auto *loaded_shim = reinterpret_cast<PerfectHashTableShim *>(loaded_table);
 
   const std::string pht1_narrow = pht1_path.string();

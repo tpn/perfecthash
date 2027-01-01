@@ -1580,6 +1580,18 @@ CphRunCycleBenchmark(
 
 extern volatile ULONG CtrlCPressed;
 
+//
+// The stop flag does not publish any other data. Poll it without
+// depending on the compiler's default volatile ordering.
+//
+
+#if defined(_MSC_VER) && defined(_M_ARM64)
+#define CPH_READ_CTRL_C_PRESSED()                                           \
+    ((ULONG)__iso_volatile_load32((const volatile int32_t *)&CtrlCPressed))
+#else
+#define CPH_READ_CTRL_C_PRESSED() (CtrlCPressed)
+#endif
+
 #define FOR_EACH_KEY                                                \
     for (Index = 0, Source = KEYS; Index < NUMBER_OF_KEYS; Index++)
 

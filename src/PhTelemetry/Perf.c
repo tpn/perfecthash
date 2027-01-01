@@ -215,6 +215,7 @@ PhGrowEdges(
 //
 
 static
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhMergeEdges(
     _In_reads_(Count) PPH_PERF_WORKER Workers,
@@ -237,6 +238,8 @@ PhMergeEdges(
         Size += Workers[Index].Count;
     }
     if (!Size) {
+        *Edges = NULL;
+        *EdgeCount = 0;
         return PH_TELEMETRY_SUCCESS;
     }
     Array = malloc(Size * sizeof(*Array));
@@ -717,6 +720,7 @@ PhLinkAddress(
 }
 
 static
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhCollectRecords(
     _Inout_ PPH_PERF_INPUT Input,
@@ -742,6 +746,8 @@ PhCollectRecords(
     int Sorted = 1;
     int Fork;
 
+    *Samples = NULL;
+    *Count = 0;
     TimeOffset = 8 + 8 * __builtin_popcountll(Type &
         (PERF_SAMPLE_IDENTIFIER | PERF_SAMPLE_IP | PERF_SAMPLE_TID));
 
@@ -875,6 +881,7 @@ PhCollectRecords(
 //
 
 static
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhReadHeader(
     _Inout_ PPH_PERF_INPUT Input,
@@ -957,11 +964,12 @@ PhSampleFlags(
 
 #endif
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryIngestPerfDataFile(
     _Inout_ PPH_TELEMETRY_SESSION Session,
     _In_z_ const char *Path,
-    _In_opt_ const char *ModulePath,
+    _In_opt_z_ const char *ModulePath,
     _In_ uint32_t Workers,
     _Out_ PPH_TELEMETRY_EDGE *Edges,
     _Out_ uint64_t *EdgeCount
@@ -1128,6 +1136,7 @@ PhTelemetryStopLinuxPerfCapture(
 #endif
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryStartLinuxPerfCapture(
     _Inout_ PPH_TELEMETRY_SESSION Session,
@@ -1260,6 +1269,7 @@ PhCopyRing(
 }
 #endif
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryPollLinuxPerfCapture(
     _Inout_ PPH_TELEMETRY_CAPTURE Capture,

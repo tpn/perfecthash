@@ -178,6 +178,36 @@ ctest --test-dir build-cpu --no-tests=error --output-on-failure
 
 To build without CUDA on a machine that has the toolkit installed, set `CMAKE_CUDA_COMPILER=NOTFOUND` and `CMAKE_DISABLE_FIND_PACKAGE_CUDAToolkit=ON` in the cache, and keep them set through CTest so nested builds inherit them.
 
+### MSVC static analysis {#sec-testing-msvc-analysis}
+
+From a Visual Studio developer shell, use CMake 3.27 or later and a separate
+Ninja build directory for a fast SAL and PREfast pass. The compiler checks
+project headers, including those included with angle brackets, and treats
+warnings as errors.
+
+```powershell
+cmake -S . -B analyze -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
+  -DPERFECTHASH_ENABLE_MSVC_ANALYZE=ON -DPERFECTHASH_MSVC_ANALYZE_MODE=only `
+  -DPERFECTHASH_ENABLE_PENTER=ON -DPERFECTHASH_ENABLE_LLVM=OFF
+cmake --build analyze --parallel
+```
+
+The `only` mode runs `/analyze:only` on first-party C and C++ sources and
+tests without linking. To build binaries, select `full` (the default when
+analysis is enabled). Add `-DPERFECTHASH_MSVC_ANALYZE_SARIF=ON` to write
+reports under `sarif/` in the build directory. Analysis is off by default.
+Use separate builds for analysis and profile-guided optimization.
+
+The MSVC analysis workflow runs the x64 fast check in parallel with
+regular CI on native pull requests and pushes. Each `sal-x64` job checks
+a subset of the object files, selected by relative path. The local build
+above checks all subsets together. Nightly runs, release branch pushes
+and manual runs with `run_deep` enabled also check native ARM64
+with LLVM and SVE2. The full x64 job builds CUDA host code, LLVM and
+FunctionHook, checks standalone examples and generated C tables, and
+uploads SARIF reports.
+
 ### Test suites {#sec-testing-suites}
 
 ::: {.table-responsive}

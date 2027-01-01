@@ -344,24 +344,11 @@ VerifyRunnerParity(
         ActualResult = GraphHashKeysNeonWithMode(Graph, Count, Keys,
                                                  Mode, TestStoreMode);
     }
-    ExpectUsedNeon = (Count >= 4u);
-
-    if ((Runner == GraphHashKeysNeonAot || Count < 16u) &&
-        Graph->Flags.UsedNeonRawDogKernel) {
-        fprintf(stderr, "Unexpected generated kernel dispatch\n");
-        return FALSE;
-    }
 
 #ifdef PH_HAS_RAWDOG_JIT
-    if (Runner == GraphHashKeysNeonRawDog && Count >= 16u) {
-        if (ExecuteDenied) {
-            return VerifyDeniedEmission(Graph, ActualResult,
-                                        ActualBuffer, BufferBytes);
-        }
-        if (!Graph->Flags.UsedNeonRawDogKernel) {
-            fprintf(stderr, "Forced runner did not call a kernel\n");
-            return FALSE;
-        }
+    if (ExecuteDenied && Runner == GraphHashKeysNeonRawDog && Count >= 16u) {
+        return VerifyDeniedEmission(Graph, ActualResult,
+                                    ActualBuffer, BufferBytes);
     }
 #endif
 
@@ -381,6 +368,23 @@ VerifyRunnerParity(
         return FALSE;
     }
 
+    ExpectUsedNeon = (Count >= 4u);
+
+    if ((Runner == GraphHashKeysNeonAot || Count < 16u) &&
+        Graph->Flags.UsedNeonRawDogKernel) {
+        fprintf(stderr, "Unexpected generated kernel dispatch\n");
+        return FALSE;
+    }
+
+#ifdef PH_HAS_RAWDOG_JIT
+    if (Runner == GraphHashKeysNeonRawDog && Count >= 16u) {
+        if (!Graph->Flags.UsedNeonRawDogKernel) {
+            fprintf(stderr, "Forced runner did not call a kernel\n");
+            return FALSE;
+        }
+    }
+#endif
+
     if ((Graph->Flags.UsedNeonHashFunction != FALSE) != ExpectUsedNeon) {
         fprintf(stderr,
                 "%s UsedNeonHashFunction mismatch for count=%u: got %u\n",
@@ -391,22 +395,25 @@ VerifyRunnerParity(
     }
 
     if (memcmp(ExpectedBuffer, ActualBuffer, BufferBytes) != 0) {
-        ULONG ByteIndex;
+        SIZE_T ByteIndex;
         const BYTE *ExpBytes;
         const BYTE *ActBytes;
 
         ExpBytes = (const BYTE *)ExpectedBuffer;
         ActBytes = (const BYTE *)ActualBuffer;
-        for (ByteIndex = 0; ByteIndex < (ULONG)BufferBytes; ByteIndex++) {
+        for (ByteIndex = 0; ByteIndex < BufferBytes; ByteIndex++) {
             if (ExpBytes[ByteIndex] != ActBytes[ByteIndex]) {
                 break;
             }
         }
+        if (ByteIndex == BufferBytes) {
+            return FALSE;
+        }
         fprintf(stderr,
-                "%s buffer mismatch at byte %u (hash=%u layout=%u/%u bits=%u "
+                "%s buffer mismatch at byte %zu (hash=%u layout=%u/%u bits=%u "
                 "seed3=0x%08x mask=0x%08x count=%u): exp=0x%02x act=0x%02x\n",
                 RunnerName,
-                (unsigned)ByteIndex,
+                ByteIndex,
                 (unsigned)Graph->Context->Table->HashFunctionId,
                 (unsigned)Graph->Context->Table->State.UsingBipartite,
                 (unsigned)Graph->Context->Table->State.UsingFastRange,
@@ -1145,7 +1152,7 @@ RunFullMatrixAndCollisionLanes(
                  ShiftIndex < ARRAYSIZE(CollisionShifts);
                  ShiftIndex++) {
                 ULONG_BYTES Seed3;
-                KEY WorkingKeys[55];
+                KEY WorkingKeys[55] = { 0 };
                 ULONG FillIndex;
                 ULONG Candidate;
                 ULONG TargetLane;

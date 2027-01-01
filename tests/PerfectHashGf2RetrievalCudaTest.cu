@@ -238,7 +238,8 @@ TestPairs()
     for (PairIndex = 0; PairIndex < NumberOfPairs; PairIndex++) {
         const PAIR_CASE &Pair = Pairs[PairIndex];
 
-        CHECK(Pair.Result == HasIsolatedEdge(Pair.Left, Pair.Right));
+        CHECK(Pair.Result == (unsigned int)HasIsolatedEdge(Pair.Left,
+                                                           Pair.Right));
     }
     return true;
 }

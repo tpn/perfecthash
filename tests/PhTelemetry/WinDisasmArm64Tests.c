@@ -123,8 +123,14 @@ TestPatch(
     uint64_t Patch;
     size_t Size;
 
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PLAN(NULL, 1, ENTRY_VA, NEAR_VA, FAR_VA, &Plan) ==
           PH_TELEMETRY_INVALID_ARGUMENT);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PLAN(NULL, 0, ENTRY_VA, NEAR_VA, FAR_VA, NULL) ==
           PH_TELEMETRY_INVALID_ARGUMENT);
     for (Offset = 0; Offset < sizeof(Code); Offset += 4) {

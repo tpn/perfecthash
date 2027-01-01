@@ -288,7 +288,9 @@ if(TARGET PerfectHashLLVM)
     add_dependencies(perfecthash_unit_tests PerfectHashLLVM)
 endif()
 if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
-    add_dependencies(perfecthash_unit_tests PerfectHashCreateExe PerfectHashBulkCreateExe)
+    if(NOT PERFECTHASH_MSVC_ANALYZE_ONLY)
+        add_dependencies(perfecthash_unit_tests PerfectHashCreateExe PerfectHashBulkCreateExe)
+    endif()
     target_compile_definitions(perfecthash_unit_tests PRIVATE
         PERFECTHASH_TEST_CREATE_EXE="$<TARGET_FILE:PerfectHashCreateExe>"
         PERFECTHASH_TEST_BULK_CREATE_EXE="$<TARGET_FILE:PerfectHashBulkCreateExe>"

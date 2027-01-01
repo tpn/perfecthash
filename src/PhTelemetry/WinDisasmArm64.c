@@ -410,6 +410,7 @@ PhRelocateArm64(
 }
 
 static
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhPlanArm64(
     _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
@@ -474,6 +475,7 @@ PhPlanArm64(
     return PH_TELEMETRY_SUCCESS;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryPlanArm64PrologueHook(
     _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
@@ -489,6 +491,7 @@ PhTelemetryPlanArm64PrologueHook(
 }
 
 #if defined(PH_WIN_HOOK_AGENT)
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhWinPlanArm64PrologueHook(
     _In_reads_bytes_(AvailableBytes) const uint8_t *Code,

@@ -65,7 +65,7 @@ uint32_t
 VaryingPins(
     _In_ uint32_t N,
     _In_reads_(N) const uint32_t *Keys,
-    _Out_writes_(32) uint8_t *Pins
+    _Out_writes_to_(32, return) uint8_t *Pins
     )
 {
     uint32_t Mask = 0;
@@ -192,6 +192,7 @@ Balanced(
     return true;
 }
 
+_Success_(return)
 bool
 Anchor(
     _In_ uint32_t N,
@@ -325,6 +326,7 @@ Anchor(
 //
 
 static
+_Success_(return)
 bool
 SplitSlice(
     _In_ uint32_t Size,
@@ -472,6 +474,7 @@ SplitSlice(
     return false;
 }
 
+_Success_(return)
 bool
 Prefix(
     _In_ uint32_t N,

@@ -1688,7 +1688,7 @@ typedef GRAPH_VTBL *PGRAPH_VTBL;
 // Define the graph structure.
 //
 
-typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
+typedef struct _Struct_size_bytes_(sizeof(GRAPH)) _GRAPH {
     COMMON_COMPONENT_HEADER(GRAPH);
 
     //
@@ -2473,6 +2473,7 @@ GraphUsePackedVertices3(
 #pragma GCC visibility push(hidden)
 #endif
 
+_Requires_exclusive_lock_held_(Graph->Lock)
 HRESULT
 GraphRegisterSolvedCore(
     _In_ PGRAPH Graph,
@@ -2480,6 +2481,7 @@ GraphRegisterSolvedCore(
     _In_ BOOLEAN Deferred
     );
 
+_Requires_exclusive_lock_held_(Graph->Lock)
 HRESULT
 GraphRegisterSolved16Core(
     _In_ PGRAPH Graph,
@@ -2498,6 +2500,7 @@ GraphCaptureSolvedTime(
     _Inout_ PGRAPH Graph
     );
 
+_Requires_exclusive_lock_held_(Graph->Lock)
 VOID
 GraphCalculateSolvedCoverage(
     _Inout_ PGRAPH Graph
@@ -2672,7 +2675,8 @@ extern GRAPH_ADD_HASHED_KEYS GraphAddHashedKeys;
 // use.
 //
 
-typedef struct _Struct_size_bytes_(Header.SizeOfStruct) _GRAPH_INFO_ON_DISK {
+typedef struct _Struct_size_bytes_(TableInfoOnDisk.SizeOfStruct)
+    _GRAPH_INFO_ON_DISK {
 
     //
     // Include the required header.

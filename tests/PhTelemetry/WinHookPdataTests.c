@@ -58,7 +58,8 @@ TestPilot(
     Keys = malloc(KEY_COUNT * sizeof(*Keys));
     CHECK(Keys);
     for (Index = 0; Index < KEY_COUNT; Index++) {
-        Keys[Index] = ((uint64_t)(Index & 1) << 48) | ((Index >> 1) << 4);
+        Keys[Index] = ((uint64_t)(Index & 1) << 48) |
+                      ((uint64_t)(Index >> 1) << 4);
     }
     Keys[KEY_COUNT - 1] = UINT64_MAX;
     CHECK(PhBuildPilot(&Table, Keys, 1));

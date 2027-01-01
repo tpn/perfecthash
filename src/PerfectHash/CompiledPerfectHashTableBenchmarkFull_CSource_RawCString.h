@@ -35,7 +35,7 @@ const CHAR CompiledPerfectHashTableBenchmarkFullCSourceRawCStr[] =
     "\n"
     "    if (Seconds) {\n"
     "\n"
-    "        while (!CtrlCPressed) {\n"
+    "        while (!CPH_READ_CTRL_C_PRESSED()) {\n"
     "\n"
     "            CphQueryPerformanceCounter(&Start);\n"
     "\n"

@@ -24,7 +24,7 @@ static ULONG CPHCALLTYPE CphBenchmarkFullBody(ULONG Seconds)
 
     if (Seconds) {
 
-        while (!CtrlCPressed) {
+        while (!CPH_READ_CTRL_C_PRESSED()) {
 
             CphQueryPerformanceCounter(&Start);
 

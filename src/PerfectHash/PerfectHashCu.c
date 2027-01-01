@@ -1481,7 +1481,7 @@ ReleaseChm02PendingTransfers(
     DeviceContext->PendingBatch = FALSE;
     if (DeviceContext->PendingOutput) {
         if (!VirtualFree(DeviceContext->PendingOutput,
-                         DeviceContext->PendingOutputSize,
+                         VFS(DeviceContext->PendingOutputSize),
                          MEM_RELEASE)) {
             SYS_ERROR(VirtualFree);
             PH_RAISE(E_UNEXPECTED);
@@ -1524,6 +1524,9 @@ FenceChm02PendingOutput(
     CuResult = Cu->EventCreate(&Event, CU_EVENT_DISABLE_TIMING);
     if (CU_FAILED(CuResult)) {
         CU_ERROR(FenceChm02PendingOutput_EventCreate, CuResult);
+        return FALSE;
+    }
+    if (!Event) {
         return FALSE;
     }
 
@@ -1674,6 +1677,13 @@ FreeCuDeviceContextBuffers(
             }
             if (!DeviceContext->MemoryPool || Drained) {
                 CuResult = ReleaseChm02Buffer(DeviceContext, Buffer);
+            } else if (!DeviceContext->Stream) {
+                //
+                // Never enqueue an asynchronous free on an unrelated stream.
+                //
+
+                Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
+                continue;
             } else {
                 //
                 // Without proof of completion only a free enqueued on

@@ -26,9 +26,19 @@ Abstract:
 #include <string.h>
 #include "PhTelemetryInternal.h"
 
+static
+void
+PhFreeProcessStrings(
+    _In_ PCPH_WIN_PROCESS_INFO Process
+    )
+{
+    free(Process->ImageName);
+    free(Process->ExecutablePath);
+}
+
 void
 PhTelemetryFreeProcesses(
-    _In_opt_ PPH_WIN_PROCESS_INFO Processes,
+    _In_reads_opt_(Count) PPH_WIN_PROCESS_INFO Processes,
     _In_ uint32_t Count
     )
 {
@@ -36,11 +46,19 @@ PhTelemetryFreeProcesses(
 
     if (Processes) {
         for (Index = 0; Index < Count; Index++) {
-            free(Processes[Index].ImageName);
-            free(Processes[Index].ExecutablePath);
+            PhFreeProcessStrings(&Processes[Index]);
         }
         free(Processes);
     }
+}
+
+static
+void
+PhFreeSymbolName(
+    _In_ PCPH_WIN_RESOLVED_SYMBOL Symbol
+    )
+{
+    free(Symbol->SymbolName);
 }
 
 void
@@ -51,7 +69,7 @@ PhTelemetryFreeModuleSymbolsWin(
     uint32_t Index;
 
     for (Index = 0; Index < Result->NumberOfSymbols; Index++) {
-        free(Result->Symbols[Index].SymbolName);
+        PhFreeSymbolName(&Result->Symbols[Index]);
     }
     free(Result->Symbols);
     free(Result->ResolvedPdbPath);
@@ -106,23 +124,30 @@ PhTargetArch(
 }
 
 static
+_Success_(return == PH_TELEMETRY_SUCCESS)
 LONG
 PhProcessImagePath(
     _In_ HANDLE Process,
     _Out_ PSTR *Path
     )
 {
-    WCHAR Image[PH_PATH_CHARS];
-    DWORD Length = ARRAYSIZE(Image);
+    DWORD Length = PH_PATH_CHARS;
+    PWSTR Image;
+    LONG Status = PH_TELEMETRY_SUCCESS;
 
     *Path = NULL;
+    Image = malloc(Length * sizeof(*Image));
+    if (!Image) {
+        return PH_TELEMETRY_NO_MEMORY;
+    }
     if (QueryFullProcessImageNameW(Process, 0, Image, &Length)) {
         *Path = PhUtf8(Image);
         if (!*Path) {
-            return PH_TELEMETRY_NO_MEMORY;
+            Status = PH_TELEMETRY_NO_MEMORY;
         }
     }
-    return 0;
+    free(Image);
+    return Status;
 }
 
 static
@@ -154,14 +179,18 @@ PhProcessArch(
     _Out_ PBOOL IsNative
     )
 {
+    HMODULE Kernel;
     FARPROC Address;
     PPH_QUERY_MACHINE QueryMachine;
     USHORT Guest;
     USHORT Native;
 
     *IsNative = FALSE;
-    Address = GetProcAddress(GetModuleHandleW(L"kernel32.dll"),
-                             "IsWow64Process2");
+    Kernel = GetModuleHandleW(L"kernel32.dll");
+    if (!Kernel) {
+        return 0;
+    }
+    Address = GetProcAddress(Kernel, "IsWow64Process2");
     memcpy(&QueryMachine, &Address, sizeof(QueryMachine));
     if (!QueryMachine || !QueryMachine(Process, &Guest, &Native)) {
         return 0;
@@ -218,6 +247,7 @@ typedef struct _PH_TOKEN_USER {
 typedef const PH_TOKEN_USER *PCPH_TOKEN_USER;
 
 static
+_Success_(return != 0)
 BOOL
 PhQueryUser(
     _In_ HANDLE Process,
@@ -261,13 +291,17 @@ PhCanAttachNative(
     DWORD Pid;
     DWORD Session;
     DWORD TargetSession;
+    HMODULE Kernel;
     FARPROC Address;
     PPH_QUERY_CRITICAL QueryCritical;
     BOOL Critical;
 
+    Kernel = GetModuleHandleW(L"kernel32.dll");
+    if (!Kernel) {
+        return FALSE;
+    }
     Pid = GetProcessId(Process);
-    Address = GetProcAddress(GetModuleHandleW(L"kernel32.dll"),
-                             "IsProcessCritical");
+    Address = GetProcAddress(Kernel, "IsProcessCritical");
     memcpy(&QueryCritical, &Address, sizeof(QueryCritical));
     return Pid && Pid != GetCurrentProcessId() &&
 #ifdef PH_ARM64_CONTROLLER
@@ -346,6 +380,7 @@ PhReadProcess(
     return 0;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryEnumProcesses(
     _Out_ PPH_WIN_PROCESS_INFO *Processes,
@@ -433,6 +468,7 @@ PhRaw(
 }
 
 static
+_Success_(return != NULL)
 PCBYTE
 PhSectionData(
     _In_ PCPH_PE_IMAGE Pe,
@@ -836,6 +872,7 @@ PhParsePe(
 }
 
 static
+_Success_(return == PH_TELEMETRY_SUCCESS)
 LONG
 PhOpenPe(
     _In_z_ PCSTR Path,
@@ -850,6 +887,7 @@ PhOpenPe(
     if (!Path || !*Path || !Info) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
+    memset(Pe, 0, sizeof(*Pe));
     memset(Info, 0, sizeof(*Info));
     Status = PhMapFile(Path, &Base, &Pe->Size);
     if (Status) {
@@ -871,15 +909,22 @@ PhImageArch(
     )
 {
     PH_PE_IMAGE Pe;
-    PH_PE_DEBUG_INFO Info;
+    PPH_PE_DEBUG_INFO Info;
+    ULONG Arch = 0;
 
-    if (PhOpenPe(Path, TRUE, &Pe, &Info)) {
+    Info = malloc(sizeof(*Info));
+    if (!Info) {
         return 0;
     }
-    PhUnmapFile(Pe.Data, Pe.Size);
-    return Info.TargetArch;
+    if (!PhOpenPe(Path, TRUE, &Pe, Info)) {
+        Arch = Info->TargetArch;
+        PhUnmapFile(Pe.Data, Pe.Size);
+    }
+    free(Info);
+    return Arch;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryInspectPeDebugInfo(
     _In_z_ const char *Path,
@@ -1087,6 +1132,7 @@ PhExportSymbols(
     PPH_PE_IMAGE Pe = Table->Pe;
     PIMAGE_DATA_DIRECTORY Directory;
     IMAGE_EXPORT_DIRECTORY Exports;
+    PCBYTE Data;
     PCBYTE Functions;
     PCBYTE Ordinals;
     PCBYTE Names;
@@ -1098,8 +1144,12 @@ PhExportSymbols(
     if (!Directory->Size) {
         return 0;
     }
-    memcpy(&Exports, PhSectionData(Pe, Directory->VirtualAddress,
-                                    Directory->Size, 0, NULL), sizeof(Exports));
+    Data = PhSectionData(Pe, Directory->VirtualAddress,
+                         Directory->Size, 0, NULL);
+    if (!Data || Directory->Size < sizeof(Exports)) {
+        return PH_TELEMETRY_INVALID_IMAGE;
+    }
+    memcpy(&Exports, Data, sizeof(Exports));
     Functions = PhSectionData(Pe, Exports.AddressOfFunctions,
                               Exports.NumberOfFunctions * 4ull, 0, NULL);
     Names = PhSectionData(Pe, Exports.AddressOfNames,
@@ -1297,6 +1347,7 @@ typedef struct _PH_DBG_API {
 typedef const PH_DBG_API *PCPH_DBG_API;
 
 static
+_Success_(return != 0)
 BOOL
 PhBindDbgHelp(
     _In_ HMODULE Library,
@@ -1367,7 +1418,7 @@ LONG
 PhFindPdb(
     _Inout_ PPH_PDB_LOOKUP Lookup,
     _In_z_ PCSTR ModulePath,
-    _In_opt_ PCSTR ExplicitPdbPath,
+    _In_opt_z_ PCSTR ExplicitPdbPath,
     _In_ BOOL Force
     )
 {
@@ -1446,7 +1497,7 @@ LONG
 PhReadPdb(
     _Inout_ PPH_SYMBOL_TABLE Table,
     _In_z_ PCSTR ModulePath,
-    _In_opt_ PCSTR ExplicitPdbPath,
+    _In_opt_z_ PCSTR ExplicitPdbPath,
     _In_ BOOL Force,
     _Inout_ PPH_WIN_MODULE_SYMBOLS Result
     )
@@ -1532,17 +1583,18 @@ End:
     return Status;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryResolveModuleSymbolsWin(
     _In_z_ const char *ModulePath,
     _In_ uint64_t BaseVa,
-    _In_opt_ const char *ExplicitPdbPath,
+    _In_opt_z_ const char *ExplicitPdbPath,
     _In_ uint32_t ForceLoad,
     _Out_ PPH_WIN_MODULE_SYMBOLS Result
     )
 {
     PH_PE_IMAGE Pe;
-    PH_PE_DEBUG_INFO Info;
+    PPH_PE_DEBUG_INFO Info;
     PH_SYMBOL_TABLE Table = { 0 };
     ULONG Index;
     LONG Status;
@@ -1552,13 +1604,18 @@ PhTelemetryResolveModuleSymbolsWin(
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
     memset(Result, 0, sizeof(*Result));
-    Status = PhOpenPe(ModulePath, FALSE, &Pe, &Info);
+    Info = malloc(sizeof(*Info));
+    if (!Info) {
+        return PH_TELEMETRY_NO_MEMORY;
+    }
+    Status = PhOpenPe(ModulePath, FALSE, &Pe, Info);
     if (Status) {
+        free(Info);
         return Status;
     }
     Table.Pe = &Pe;
     Table.BaseVa = BaseVa ? BaseVa : Pe.Nt.OptionalHeader.ImageBase;
-    if (!Table.BaseVa || Table.BaseVa > UINT64_MAX - Info.SizeOfImage) {
+    if (!Table.BaseVa || Table.BaseVa > UINT64_MAX - Info->SizeOfImage) {
         Status = PH_TELEMETRY_INVALID_ARGUMENT;
     } else {
         Status = PhUnwindSymbols(&Table);
@@ -1574,8 +1631,9 @@ PhTelemetryResolveModuleSymbolsWin(
         Status = PhMergeSymbols(&Table, Result);
     }
     PhUnmapFile(Pe.Data, Pe.Size);
+    free(Info);
     for (Index = 0; Index < Table.Count; Index++) {
-        free(Table.Candidates[Index].Symbol.SymbolName);
+        PhFreeSymbolName(&Table.Candidates[Index].Symbol);
     }
     free(Table.Candidates);
     if (Status) {
@@ -1586,6 +1644,7 @@ PhTelemetryResolveModuleSymbolsWin(
 
 #else
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryEnumProcesses(
     _Out_ PPH_WIN_PROCESS_INFO *Processes,
@@ -1597,6 +1656,7 @@ PhTelemetryEnumProcesses(
     return PH_TELEMETRY_NOT_IMPLEMENTED;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryInspectPeDebugInfo(
     _In_z_ const char *Path,
@@ -1608,11 +1668,12 @@ PhTelemetryInspectPeDebugInfo(
     return PH_TELEMETRY_NOT_IMPLEMENTED;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryResolveModuleSymbolsWin(
     _In_z_ const char *ModulePath,
     _In_ uint64_t BaseVa,
-    _In_opt_ const char *ExplicitPdbPath,
+    _In_opt_z_ const char *ExplicitPdbPath,
     _In_ uint32_t ForceLoad,
     _Out_ PPH_WIN_MODULE_SYMBOLS Result
     )

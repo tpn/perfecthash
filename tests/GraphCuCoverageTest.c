@@ -261,7 +261,8 @@ RunCase(
     static VERTEX_PAIR Pairs[MAX_HOT_KEYS + 1];
     static ULONG HostAssigned[MAX_BYTES / sizeof(ULONG)];
     const ULONG Neighbors[] = { 3, 9, 17, 33 };
-    ULONG Bytes;
+    SIZE_T Bytes;
+    ULONG LastByte;
     ULONG EmittedBytes;
     ULONG Trial;
     ULONG Index;
@@ -330,12 +331,13 @@ RunCase(
 
     Cpu.NumberOfVertices = Gpu.NumberOfVertices = Vertices;
     Bytes = Vertices * (Narrow ? sizeof(USHORT) : sizeof(ULONG));
-    EmittedBytes = Mixed ? Bytes / 2 : Bytes;
-    CHECK(Bytes <= MAX_BYTES);
+    CHECK(Bytes && Bytes <= MAX_BYTES);
+    LastByte = (ULONG)Bytes - 1;
+    EmittedBytes = (ULONG)(Mixed ? Bytes / 2 : Bytes);
     Info.AssignedSizeInBytes = Bytes;
-    Info.AssignedArrayNumberOfPages = 1 + (Bytes - 1) / PAGE_SIZE;
-    Info.AssignedArrayNumberOfLargePages = 1 + (Bytes - 1) / LARGE_PAGE_SIZE;
-    Info.AssignedArrayNumberOfCacheLines = 1 + (Bytes - 1) / CACHE_LINE_SIZE;
+    Info.AssignedArrayNumberOfPages = 1 + LastByte / PAGE_SIZE;
+    Info.AssignedArrayNumberOfLargePages = 1 + LastByte / LARGE_PAGE_SIZE;
+    Info.AssignedArrayNumberOfCacheLines = 1 + LastByte / CACHE_LINE_SIZE;
     Info.AssignedArrayNumberOfGpuSectors =
         1 + (EmittedBytes - 1) / GPU_SECTOR_SIZE;
     Info.AssignedArrayNumberOfGpuCacheLines =

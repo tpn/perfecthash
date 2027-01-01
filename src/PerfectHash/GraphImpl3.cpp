@@ -265,6 +265,10 @@ GraphFinishAddKeys(
         return;
     }
 
+    if (PH_UNLIKELY(!Pairs || !(Graph->*Traits::Vertices))) {
+        PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+    }
+
     if (GraphUsesPackedVertices<Traits>(Graph)) {
         PULONG Vertices = Graph->PackedVertices3;
 
@@ -343,6 +347,7 @@ GraphAddKeysScalarLoop(
 }
 
 template<typename Traits, bool Add>
+_Requires_exclusive_lock_held_(Graph->Lock)
 HRESULT
 GraphHashKeysImpl(
     _Inout_ PGRAPH Graph,
@@ -390,6 +395,7 @@ GraphHashKeysImpl(
 }
 
 template<typename Traits>
+_Requires_exclusive_lock_held_(Graph->Lock)
 HRESULT
 GraphHashKeysThenAddImpl(
     _Inout_ PGRAPH Graph,
@@ -447,6 +453,20 @@ GraphHashKeysThenAddImpl(
     return S_OK;
 }
 
+template<bool UsePacked, typename StateType>
+FORCEINLINE
+bool
+GraphIsLeaf(
+    _In_ StateType State
+    )
+{
+    if constexpr (UsePacked) {
+        return (State >> 24) == 1u;
+    } else {
+        return State.Degree == 1u;
+    }
+}
+
 //
 // Follow each degree-one chain without rescanning or reloading the
 // neighbor's state.  The reverse order and the peeled vertex share a slot.
@@ -456,18 +476,22 @@ template<typename Traits, bool UsePacked, bool TrackParity>
 ULONG
 GraphPeel(
     _Inout_ PGRAPH Graph,
-    _Inout_ ULONG &Parity
+    _Inout_ ULONG &Parity,
+    _In_reads_(Graph->NumberOfKeys) const typename Traits::Pair *Pairs
     )
 {
     using Vertex = typename Traits::Vertex;
     using EdgeType = typename Traits::Edge;
-    const auto *Pairs = Graph->*Traits::Pairs;
     auto *Peeled = Graph->*Traits::Peeled;
     auto *Order = Graph->*Traits::Order;
     ULONG OrderIndex = Graph->NumberOfKeys;
     ULONG NumberOfVertices = Graph->NumberOfVertices;
     ULONG StartVertex;
     auto *Vertices = GraphVertexArray<Traits, UsePacked>(Graph);
+
+    if (PH_UNLIKELY(!Vertices || !Order || !Pairs || (UsePacked && !Peeled))) {
+        PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+    }
 
     for (StartVertex = 0; StartVertex < NumberOfVertices; ++StartVertex) {
         Vertex Current = (Vertex)StartVertex;
@@ -477,15 +501,12 @@ GraphPeel(
             EdgeType Edge;
             Vertex Neighbor;
 
+            if (!GraphIsLeaf<UsePacked>(State)) {
+                break;
+            }
             if constexpr (UsePacked) {
-                if ((State >> 24) != 1u) {
-                    break;
-                }
                 Edge = State & PH_PACKED_EDGE_MASK;
             } else {
-                if (State.Degree != 1u) {
-                    break;
-                }
                 Edge = State.Edges;
             }
 
@@ -666,10 +687,13 @@ GraphIsAcyclicImpl(
 
     if constexpr (Traits::SupportsPacked) {
         OrderIndex = GraphUsesPackedVertices<Traits>(Graph) ?
-            GraphPeel<Traits, true, Rescue>(Graph, Parity) :
-            GraphPeel<Traits, false, Rescue>(Graph, Parity);
+            GraphPeel<Traits, true, Rescue>(
+                Graph, Parity, Graph->VertexPairs) :
+            GraphPeel<Traits, false, Rescue>(
+                Graph, Parity, Graph->VertexPairs);
     } else {
-        OrderIndex = GraphPeel<Traits, false, false>(Graph, Parity);
+        OrderIndex = GraphPeel<Traits, false, false>(
+            Graph, Parity, Graph->Vertex16Pairs);
     }
 
     Graph->*Traits::OrderIndex = (typename Traits::OrderType)OrderIndex;
@@ -728,6 +752,12 @@ GraphAssignLoop(
     ULONG NumberOfKeys = Graph->NumberOfKeys;
     ULONG Index;
 
+    if constexpr (WithOutputs) {
+        if (PH_UNLIKELY(!Outputs)) {
+            PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+        }
+    }
+
     Index = 0;
     if constexpr (Rescue) {
         ULONG Remaining = (ULONG)Graph->OrderIndex;
@@ -775,6 +805,7 @@ GraphAssignImpl(
     _Inout_ PGRAPH Graph
     )
 {
+    auto *Assigned = Graph->*Traits::Assigned;
 #ifdef PH_WINDOWS
     PRTL Rtl = Graph->Context->Rtl;
 #endif
@@ -784,7 +815,10 @@ GraphAssignImpl(
     PPH_CHM_OUTPUTS32 Outputs = nullptr;
 
     ASSERT(Graph->Flags.IsAcyclic || (Rescue && Graph->OrderIndex > 0));
-    ZeroMemory(Graph->*Traits::Assigned, Graph->Info->AssignedSizeInBytes);
+    if (!Assigned) {
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
+    ZeroMemory(Assigned, Graph->Info->AssignedSizeInBytes);
 
     EVENT_WRITE_GRAPH_ASSIGN_START();
     START_GRAPH_COUNTER();

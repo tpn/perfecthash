@@ -72,6 +72,7 @@ PhReleaseCapture(
 }
 
 static
+_Success_(return != 0)
 BOOL
 PhRemoteModule(
     _In_ DWORD Pid,
@@ -112,6 +113,7 @@ PhRemoteModule(
 //
 
 static
+_Success_(return != 0)
 BOOL
 PhReadRemote(
     _In_ HANDLE Process,
@@ -131,6 +133,7 @@ PhReadRemote(
 }
 
 static
+_Success_(return != 0)
 BOOL
 PhRemoteExportIndex(
     _In_ HANDLE Process,
@@ -143,7 +146,7 @@ PhRemoteExportIndex(
     ULONG Low = 0;
     ULONG High = Exports->NumberOfNames;
     SIZE_T Length = strlen(Procedure) + 1;
-    CHAR Name[256];
+    CHAR Name[257];
 
     if (*Procedure == '#') {
         PSTR End;
@@ -158,7 +161,7 @@ PhRemoteExportIndex(
         return TRUE;
     }
     if (!Exports->AddressOfNames || !Exports->AddressOfNameOrdinals ||
-        Length > sizeof(Name)) {
+        Length >= sizeof(Name)) {
         return FALSE;
     }
     while (Low < High) {
@@ -183,6 +186,7 @@ PhRemoteExportIndex(
             (Bytes < Length && !memchr(Name, 0, Bytes))) {
             return FALSE;
         }
+        Name[Bytes] = 0;
         Order = strncmp(Procedure, Name, Bytes);
         if (Order < 0) {
             High = Mid;
@@ -216,7 +220,7 @@ PhRemoteProcedure(
     IMAGE_EXPORT_DIRECTORY Exports;
     ULONG Index;
     ULONG Rva;
-    CHAR Forwarder[256];
+    CHAR Forwarder[257];
     PSTR Separator;
     WCHAR Library[MAX_PATH];
     MODULEENTRY32W Next;
@@ -260,13 +264,14 @@ PhRemoteProcedure(
     //
 
     Length = Directory->Size - (Rva - Directory->VirtualAddress);
-    if (Length > sizeof(Forwarder)) {
-        Length = sizeof(Forwarder);
+    if (Length >= sizeof(Forwarder)) {
+        Length = sizeof(Forwarder) - 1;
     }
     if (!PhReadRemote(Process, Module, Rva, Forwarder, Length) ||
         !memchr(Forwarder, 0, Length)) {
         return NULL;
     }
+    Forwarder[Length] = 0;
     Separator = strrchr(Forwarder, '.');
     if (!Separator || Separator == Forwarder || !Separator[1]) {
         return NULL;
@@ -441,6 +446,7 @@ End:
     return Result;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryStartWinLiveHookCapture(
     _In_ uint32_t Pid,
@@ -581,6 +587,7 @@ PhDurations(
     );
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryPollWinLiveHookCapture(
     _Inout_ PPH_WIN_HOOK_CAPTURE Capture,
@@ -609,6 +616,7 @@ PhTelemetryPollWinLiveHookCapture(
     return PH_TELEMETRY_SUCCESS;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryReadWinLiveHookDurations(
     _In_ PPH_WIN_HOOK_CAPTURE Capture,
@@ -648,6 +656,7 @@ PhTelemetryStopWinLiveHookCapture(
 
 #include <PerfectHash/PhTelemetry.h>
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryStartWinLiveHookCapture(
     _In_ uint32_t Pid,
@@ -682,6 +691,7 @@ PhTelemetrySetWinLiveHookConfig(
     return PH_TELEMETRY_NOT_IMPLEMENTED;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryPollWinLiveHookCapture(
     _Inout_ PPH_WIN_HOOK_CAPTURE Capture,
@@ -697,6 +707,7 @@ PhTelemetryPollWinLiveHookCapture(
     return PH_TELEMETRY_NOT_IMPLEMENTED;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryReadWinLiveHookDurations(
     _In_ PPH_WIN_HOOK_CAPTURE Capture,

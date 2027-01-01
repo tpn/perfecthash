@@ -182,7 +182,7 @@ typedef ALIGNED_ALLOCATION *PALIGNED_ALLOCATION;
 static
 PALIGNED_ALLOCATION
 AlignedAllocationHeader(
-    _In_ PVOID Address
+    _Pre_notnull_ PVOID Address
     )
 {
     return (PALIGNED_ALLOCATION)ALIGN_DOWN_POINTER(Address) - 1;

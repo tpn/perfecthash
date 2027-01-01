@@ -323,7 +323,7 @@ static Selection Select(Id Length, const std::vector<Id> &Ids,
         // Alternate ends. Resolve tail offsets against the stored prefix
         // length here, never against the eventual query length.
         for (Id J = 0; J < std::min(Length, 256u); ++J) {
-            const Id Pos = J % 2 ? Length - 1 - J / 2 : J / 2;
+            const Id Pos = (J % 2) != 0 ? (Length - 1 - (J / 2)) : (J / 2);
             if (std::find(S.Offset, S.Offset + S.Count, Pos) !=
                 S.Offset + S.Count) {
                 continue;
@@ -861,7 +861,10 @@ Id _PH_STRING_TABLE::Prefix(View Query, bool Longest, bool Parallel) const
             return Fallback;
         }
     }
-    if (Parallel && Lanes > 1 && !Index.Assigned.empty()) {
+    if constexpr (Lanes == 1) {
+        Parallel = false;
+    }
+    if (Parallel && !Index.Assigned.empty()) {
         while (High - Low >= Lanes) {
             const size_t Start = Longest ? High - Lanes : Low;
             Id QueryCodes[Lanes], Slots[Lanes];

@@ -369,7 +369,9 @@ PhCuDriverLoadOnce(
 {
     UNREFERENCED_PARAMETER(Once);
     UNREFERENCED_PARAMETER(Parameter);
-    UNREFERENCED_PARAMETER(Context);
+    if (Context) {
+        *Context = NULL;
+    }
     PhCuDriverLoad();
     return TRUE;
 }
@@ -1146,13 +1148,14 @@ PhCuLargeFree(
 //
 
 static
+_Success_(return != FALSE)
 BOOLEAN
 PhCuVirtualAllocate(
     _In_ PPH_CU_DRIVER Driver,
     _In_ LONG DeviceOrdinal,
     _In_ ULONGLONG Bytes,
     _In_ LONG LocalityDomainId,
-    _Out_ PPH_CU_LARGE_ALLOCATION Allocation
+    _Inout_ PPH_CU_LARGE_ALLOCATION Allocation
     )
 {
     PH_CU_MEM_ALLOCATION_PROP Property;
@@ -1647,7 +1650,7 @@ static
 BOOLEAN
 PhCuLocalityPlaceHost(
     _In_ PPH_CU_LOCALITY_INFO Info,
-    _Out_writes_bytes_(Bytes) PVOID Address,
+    _Inout_updates_bytes_(Bytes) PVOID Address,
     _In_ ULONGLONG Bytes
     )
 {

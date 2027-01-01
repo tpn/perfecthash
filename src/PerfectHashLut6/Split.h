@@ -29,6 +29,7 @@ Abstract:
 // the least significant address bit of the returned truth table.
 //
 
+_Success_(return)
 bool
 Anchor(
     _In_ uint32_t N,
@@ -45,6 +46,7 @@ Anchor(
 // number of groups, at most 64. Pins specifies only the low address bits.
 //
 
+_Success_(return)
 bool
 Prefix(
     _In_ uint32_t N,

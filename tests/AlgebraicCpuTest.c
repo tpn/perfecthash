@@ -96,8 +96,12 @@ Return Value:
     uint64_t Index;
     uint64_t Value;
 
+    if (!PhAlgebraicByteCountFits(NumberOfKeys, sizeof(*Keys64), SIZE_MAX)) {
+        return NULL;
+    }
+
     if (KeySizeInBytes == 4) {
-        Keys32 = (uint32_t *)malloc((size_t)NumberOfKeys * sizeof(*Keys32));
+        Keys32 = (uint32_t *)calloc((size_t)NumberOfKeys, sizeof(*Keys32));
         if (Keys32 == NULL) {
             return NULL;
         }
@@ -115,7 +119,7 @@ Return Value:
         return Keys32;
     }
 
-    Keys64 = (uint64_t *)malloc((size_t)NumberOfKeys * sizeof(*Keys64));
+    Keys64 = (uint64_t *)calloc((size_t)NumberOfKeys, sizeof(*Keys64));
     if (Keys64 == NULL) {
         return NULL;
     }
@@ -227,7 +231,7 @@ Return Value:
 
     CHECK(PhAlgebraicVerify(Build) == PhAlgebraicSuccess);
 
-    Indexes = (uint32_t *)malloc((size_t)NumberOfKeys * sizeof(*Indexes));
+    Indexes = (uint32_t *)calloc((size_t)NumberOfKeys, sizeof(*Indexes));
     Seen = (uint8_t *)calloc((size_t)NumberOfKeys, 1);
     CHECK(Indexes != NULL && Seen != NULL);
 
@@ -368,6 +372,9 @@ CheckRejections(
     }
 
     memset(&Build, 0, sizeof(Build));
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhAlgebraicBuild(NULL) == PhAlgebraicInvalidArgument);
     CHECK(PhAlgebraicBuild(&Build) == PhAlgebraicInvalidArgument);
 
@@ -383,6 +390,9 @@ CheckRejections(
     CHECK(PhAlgebraicBuild(&Build) == PhAlgebraicInvalidArgument);
 
     Build.Family = PhAlgebraicFamilyTwoEq64;
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(!IsValidPhAlgebraicBuildFlags(NULL));
     CHECK(IsValidPhAlgebraicBuildFlags(&Build.Flags));
     Build.Flags.Verify = 1;
@@ -556,6 +566,7 @@ Return Value:
 }
 
 static
+_Success_(return != 0)
 int
 ParseCount(
     _In_z_ const char *Text,

@@ -141,7 +141,7 @@ template<EXTRACTION Kind>
 __device__ __forceinline__ uint32_t
 Extract(const DESCRIPTOR &D, uint64_t Key)
 {
-    constexpr auto Runs = unsigned(Kind);
+    [[maybe_unused]] constexpr auto Runs = unsigned(Kind);
     if constexpr (Kind == EXTRACTION::Runs0) {
         return 0;
     } else if constexpr (Runs < unsigned(EXTRACTION::Prefix)) {
@@ -379,7 +379,7 @@ ProbeTile(
     using Key = typename Shape::Key;
     Key Input[Items];
     uint32_t Slots[Items];
-    unsigned Index;
+    [[maybe_unused]] unsigned Index;
 
     //
     // Vector tiles assign four consecutive keys to each thread. Scalar

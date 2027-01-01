@@ -69,6 +69,7 @@ PhDictNextTempId(
 //
 
 static
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictWidePath(
     _In_z_ const char *Path,
@@ -123,10 +124,11 @@ PhDictUnmap(
 #endif
 }
 
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictOpenFile(
     _In_z_ const char *Path,
-    _Outptr_result_maybenull_ PPH_DICT *DictPointer
+    _Outptr_result_nullonfailure_ PPH_DICT *DictPointer
     )
 {
     const void *Bytes;

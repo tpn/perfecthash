@@ -29,6 +29,7 @@ C_ASSERT(BestCoverageTypeLowestSimulatedDtlbMissesId == 77);
 C_ASSERT(BestCoverageTypeHighestSimulatedDtlbMissesId == 78);
 
 #define REPEATED_PROBES 65536u
+#define MAX_DTLB_ENTRIES 256u
 
 typedef PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID COVERAGE_TYPE;
 
@@ -126,7 +127,7 @@ CountMisses(
     _In_ ULONG Capacity
     )
 {
-    ULONG Tags[256];
+    ULONG Tags[MAX_DTLB_ENTRIES] = { 0 };
     ULONG Resident = 0;
     ULONG Misses = 0;
     ULONG Page;
@@ -162,6 +163,7 @@ CountMisses(
 }
 
 static
+_Success_(return != FALSE)
 BOOLEAN
 Recount(
     _In_ PGRAPH Graph,
@@ -181,7 +183,9 @@ Recount(
     ULONG Second;
     ULARGE_INTEGER Pair;
 
-    if (Lines > ARRAYSIZE(Hits) || 2 * Count > ARRAYSIZE(Offsets) ||
+    memset(Score, 0, sizeof(*Score));
+    if (Lines > ARRAYSIZE(Hits) || Count > ARRAYSIZE(Offsets) / 2 ||
+        Capacity > MAX_DTLB_ENTRIES ||
         (Test->Subset == Test->Keys && Graph->NumberOfVertices != 64) ||
         (Test == &LargePages &&
          Graph->Info->EndpointPageShift != LARGE_PAGE_SHIFT) ||
@@ -334,7 +338,7 @@ ObserveSolve(
 {
     HRESULT Result;
     ULONG PreviousCalls = HashCalls;
-    REFERENCE_SCORE Score = { 0 };
+    REFERENCE_SCORE Score;
     PPERFECT_HASH_CONTEXT Context = Graph->Context;
     BOOLEAN CheckFilter;
     BOOLEAN ExpectSkip = FALSE;
@@ -477,7 +481,7 @@ Search(
     PPERFECT_HASH_TABLE Table = NULL;
     PERFECT_HASH_KEYS_LOAD_FLAGS Load = { 0 };
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
-    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[12] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[16] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
     for (Index = 0; Index < Test->Keys; Index++) {
@@ -548,6 +552,7 @@ Search(
         Params[Count].AsKeysSubset.ValueSizeInBytes = sizeof(ULONG);
         Params[Count++].AsKeysSubset.NumberOfValues = Test->Subset;
     }
+    ASSERT(Count <= ARRAYSIZE(Params));
     Create.SizeOfStruct = sizeof(Create);
     Create.NumberOfElements = Count;
     Create.Params = Params;

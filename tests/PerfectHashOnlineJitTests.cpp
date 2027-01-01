@@ -58,6 +58,18 @@ namespace {
 #define PERFECTHASH_TEST_BUILD_LIB_DIR ""
 #endif
 
+std::vector<uint32_t>
+MakeGuardedIndexes(
+    size_t Length,
+    uint32_t Guard
+    )
+{
+    std::vector<uint32_t> Indexes(Length, Guard);
+
+    Indexes.push_back(Guard);
+    return Indexes;
+}
+
 class ScopedEnvVar {
 public:
   ScopedEnvVar(const char *name, const char *value) : name_(name) {
@@ -287,7 +299,7 @@ VerifyExactHitRates(
     constexpr uint32_t Canary = 0xBEEFCAFEu;
     constexpr size_t Capacity = 1025;
     const bool ReturnRows = Layout.Rows || Layout.Entries;
-    std::array<Key, Capacity> Probes;
+    std::vector<Key> Probes(Capacity);
     std::array<uint32_t, Capacity> Expected;
     std::array<uint32_t, Capacity + 2> Output;
     size_t Index;
@@ -367,8 +379,16 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
   SYSTEM_INFO system{};
   GetSystemInfo(&system);
   const size_t page = system.dwPageSize;
+  // Reserve room for rounding up to a page and adding a guard page.
+  if (!page || page > SIZE_MAX / 2 ||
+      count > (SIZE_MAX - 2 * page) / sizeof(Entry)) {
+    FAIL() << "A verification array exceeds the address space";
+  }
   const size_t span = (count * sizeof(Entry) + page - 1) / page * page;
   const size_t stride = span + page;
+  if (stride > (SIZE_MAX - span) / 4) {
+    FAIL() << "Guarded verification arrays exceed the address space";
+  }
   auto release = [](BYTE *p) { VirtualFree(p, 0, MEM_RELEASE); };
   std::unique_ptr<BYTE, decltype(release)> memory(
       static_cast<BYTE *>(VirtualAlloc(nullptr, 4 * stride + span,
@@ -817,6 +837,9 @@ void CheckPilotAes(PH_ONLINE_JIT_CONTEXT *Context, const std::vector<Key> &Keys,
                      Keys.size(), PilotAes, &Table), S_OK);
   std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
       Owner(Table, &PhOnlineJitReleaseTable);
+  if (!Table || !Table->PilotTable) {
+    FAIL() << "Missing compact pilot table";
+  }
   CheckPilotAesExports(Table);
   ASSERT_EQ(Table->PilotTable->KeySizeInBytes, sizeof(Key));
   ASSERT_NE(Table->PilotTable->Flags.UseAes, 0u);
@@ -2533,11 +2556,15 @@ static void CheckRawDogDispatch(PH_ONLINE_JIT_TABLE *table,
                                 PH_ONLINE_JIT_MAX_ISA requested_isa) {
   PPERFECT_HASH_TABLE_JIT_INTERFACE jit = nullptr;
   ASSERT_GE(QueryTableJit(table->Table, &jit), 0);
-  ASSERT_NE(jit, nullptr);
+  if (!jit) {
+    FAIL() << "QueryTableJit returned no JIT interface";
+  }
   PERFECT_HASH_TABLE_JIT_INFO info = {};
   const HRESULT result = jit->Vtbl->GetInfo(jit, &info);
   jit->Vtbl->Release(jit);
-  ASSERT_GE(result, 0);
+  if (FAILED(result)) {
+    FAIL() << "GetInfo failed, hr=" << result;
+  }
   EXPECT_TRUE(info.Flags.BackendRawDog);
   EXPECT_TRUE(info.Flags.Index32BatchCompiled);
 
@@ -2849,7 +2876,7 @@ TEST(PerfectHashOnlineJitTests,
 
         // Verify loop-in-JIT batch API across all boundary & tail lengths.
         for (size_t len : kBatchLengths) {
-          std::vector<uint32_t> batch_out(len + 1, 0xDEADBEEFu);
+          auto batch_out = MakeGuardedIndexes(len, 0xDEADBEEFu);
           ASSERT_GE(PhOnlineJitIndex32Batch(table.get(),
                                             len > 0 ? keys.data() : nullptr,
                                             len,
@@ -2933,7 +2960,7 @@ TEST(PerfectHashOnlineJitTests, Downsized64Bmi2BatchChunkBoundariesParity) {
 
   for (size_t len : {size_t{0}, size_t{1}, size_t{15}, size_t{16}, size_t{17},
                      size_t{63}, size_t{64}, size_t{65}, size_t{139}}) {
-    std::vector<uint32_t> out(len + 1, 0xCAFEBABEu);
+    auto out = MakeGuardedIndexes(len, 0xCAFEBABEu);
     ASSERT_GE(PhOnlineJitIndex64Batch(table.get(),
                                       len > 0 ? keys.data() : nullptr,
                                       len,
@@ -3137,6 +3164,9 @@ TEST_F(OnlinePageTests, PreserveDefaultFastRangeGeometry)
 
         ASSERT_EQ(PhOnlineJitCreateTable32Ex(Context, Hash, Keys.data(),
                                              Count, Flags, &Table), S_OK);
+        if (!Table || !Table->Table) {
+            FAIL() << "Missing native table";
+        }
         ASSERT_EQ(PhOnlineJitGetTableInfo(Table, &Info), S_OK);
         ASSERT_GE(Info.NumberOfTableElements * Info.AssignedElementSizeInBytes,
                   PageBytes);
@@ -5584,7 +5614,7 @@ TEST(PerfectHashOnlineJitTests, StreamingBatchAsymmetricRingBoundaries) {
         ASSERT_EQ(info.NumberOfTableElements > 2ull * info.HashMask, reverse);
 
         auto check = [&](auto batch, size_t length) {
-          std::vector<uint32_t> out(length + 1, UINT32_MAX);
+          auto out = MakeGuardedIndexes(length, UINT32_MAX);
           ASSERT_EQ(batch(t, probes.data(), length, out.data()), S_OK);
           EXPECT_EQ(out.back(), UINT32_MAX);
           EXPECT_TRUE(std::equal(out.begin(), out.end() - 1, expected.begin()));
@@ -5702,7 +5732,7 @@ TEST(PerfectHashOnlineJitTests, PrefetchedStreamingBatchChm01ExactParityAllModes
         // Test explicit PhOnlineJitIndex32BatchPrefetch across ring-buffer boundary lengths.
         for (size_t len : {size_t{0}, size_t{1}, size_t{31}, size_t{32}, size_t{33},
                            size_t{63}, size_t{64}, size_t{65}, size_t{257}}) {
-          std::vector<uint32_t> out(len + 1, 0xBEEFCAFEu);
+          auto out = MakeGuardedIndexes(len, 0xBEEFCAFEu);
           ASSERT_GE(PhOnlineJitIndex32BatchPrefetch(
                         table.get(),
                         len > 0 ? keys.data() : nullptr,
@@ -6020,8 +6050,8 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
   std::array<Key, 257> probes;
   std::array<uint32_t, 257> expected;
   for (size_t i = 0; i < probes.size(); ++i) {
-    probes[i] = i % 2 ? static_cast<Key>((count + i) * multiplier)
-                      : keys[(i / 2) % count];
+    probes[i] = (i % 2) != 0 ? static_cast<Key>((count + i) * multiplier)
+                             : keys[(i / 2) % count];
     ASSERT_GE(scalar(raw, probes[i], &expected[i]), 0);
   }
   ASSERT_EQ(raw->PilotBatch, nullptr);
@@ -7047,8 +7077,8 @@ TEST(PerfectHashOnlineJitTests, Downsized64BatchAndPrefetchOddTailsParity) {
     const size_t batch_sizes[] = {0, 1, 2, 3, 5, 7, 8, 9, 15, 16, 17,
                                   63, 64, 65, 255, 256, 257, keys.size()};
     for (size_t bs : batch_sizes) {
-      std::vector<uint32_t> out_batch(bs + 1, 0xDEADBEEFu);
-      std::vector<uint32_t> out_pref(bs + 1, 0xDEADBEEFu);
+      auto out_batch = MakeGuardedIndexes(bs, 0xDEADBEEFu);
+      auto out_pref = MakeGuardedIndexes(bs, 0xDEADBEEFu);
       ASSERT_GE(PhOnlineJitIndex64Batch(tbl.get(), keys.data(), bs,
                                         bs ? out_batch.data() : nullptr),
                 0);
@@ -7077,7 +7107,7 @@ TEST(PerfectHashOnlineJitTests, Downsized64BatchAndPrefetchOddTailsParity) {
                                           &eff_width),
                 0);
       for (size_t bs : batch_sizes) {
-        std::vector<uint32_t> out_jit(bs + 1, 0xCAFEBABEu);
+        auto out_jit = MakeGuardedIndexes(bs, 0xCAFEBABEu);
         ASSERT_GE(PhOnlineJitIndex64Batch(tbl.get(), keys.data(), bs,
                                           bs ? out_jit.data() : nullptr),
                   0);
@@ -7115,7 +7145,7 @@ TEST(PerfectHashOnlineJitTests, Downsized64BatchAndPrefetchOddTailsParity) {
         EXPECT_EQ(llvm_backend, PhOnlineJitBackendLlvmJit);
         EXPECT_GT(llvm_width, 1u);
         for (size_t bs : batch_sizes) {
-          std::vector<uint32_t> out_llvm(bs + 1, 0xFEEDFACEu);
+          auto out_llvm = MakeGuardedIndexes(bs, 0xFEEDFACEu);
           ASSERT_GE(PhOnlineJitIndex64Batch(tbl.get(), keys.data(), bs,
                                             bs ? out_llvm.data() : nullptr),
                     0);

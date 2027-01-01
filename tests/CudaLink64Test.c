@@ -440,14 +440,17 @@ RunOracle(
 }
 
 //
-// Check the forest the device left behind.  Returns the number of links.
+// Verify the device forest and find its roots in one pass.  Parents
+// precede children, so the root of each parent has already been computed.
 //
 
 static
+_Success_(return == 0)
 INT
 CheckForest(
     _In_ PPH_CU_LINK64_REQUEST Request,
-    _In_ const ULONGLONG *Link,
+    _In_reads_(Request->NumberOfVertices) const ULONGLONG *Link,
+    _Out_writes_(Request->NumberOfVertices) PULONG Roots,
     _Out_ PULONG NumberOfLinks
     )
 {
@@ -460,6 +463,7 @@ CheckForest(
     for (Vertex = 0; Vertex < Request->NumberOfVertices; Vertex++) {
         Parent = (ULONG)Link[Vertex] & Mask;
         if (!Parent) {
+            Roots[Vertex] = Vertex;
             continue;
         }
         Links++;
@@ -469,37 +473,16 @@ CheckForest(
         // it is always in bank A.
         //
 
-        CHECK(Parent - 1u < Vertex);
+        Parent--;
+        CHECK(Parent < Request->NumberOfVertices);
+        CHECK(Parent < Vertex);
         if (!Signed) {
-            CHECK(Parent - 1u < Request->Bank1Vertices);
+            CHECK(Parent < Request->Bank1Vertices);
         }
+        Roots[Vertex] = Roots[Parent];
     }
     *NumberOfLinks = Links;
     return 0;
-}
-
-//
-// Write each vertex's root to Roots.  Parents precede children, so one
-// ascending pass suffices.
-//
-
-static
-VOID
-ComputeRoots(
-    _In_ PPH_CU_LINK64_REQUEST Request,
-    _In_ const ULONGLONG *Link,
-    _Out_ PULONG Roots
-    )
-{
-    const BOOLEAN Signed = Request->Layout == PH_CU_LINK64_LAYOUT_CLASSIC_POW2;
-    const ULONG Mask = Signed ? 0x7fffffffu : 0xffffffffu;
-    ULONG Vertex;
-    ULONG Parent;
-
-    for (Vertex = 0; Vertex < Request->NumberOfVertices; Vertex++) {
-        Parent = (ULONG)Link[Vertex] & Mask;
-        Roots[Vertex] = Parent ? Roots[Parent - 1u] : Vertex;
-    }
 }
 
 //
@@ -555,6 +538,7 @@ RunDevice(
     ULONG Links = 0;
     ULONG Vertex;
 
+    CHECK(Request->NumberOfVertices <= MAXIMUM_VERTICES);
     Result = PhCuLink64Solve(Request, &Status);
     if (StatusPointer) {
         *StatusPointer = Status;
@@ -568,7 +552,7 @@ RunDevice(
 
     CUDA_CHECK(cudaMemcpy(Buffers.LinkCopy, Request->Link, LinkBytes,
                           cudaMemcpyDeviceToHost));
-    CHECK(!CheckForest(Request, Buffers.LinkCopy, &Links));
+    CHECK(!CheckForest(Request, Buffers.LinkCopy, Buffers.Roots, &Links));
 
     if (FAILED(Result)) {
         CHECK(Status.Abort != PH_CU_LINK64_ABORT_NONE);
@@ -601,7 +585,6 @@ RunDevice(
     //
 
     CHECK(Links == Request->NumberOfKeys);
-    ComputeRoots(Request, Buffers.LinkCopy, Buffers.Roots);
     for (Vertex = 0; Vertex < Request->NumberOfVertices; Vertex++) {
         ULONG Walk = Vertex;
         ULONG Parent;
@@ -649,18 +632,51 @@ TestApi(
     // Every entry point checks its arguments before it reads them.
     //
 
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCuLink64SubmitBuild(NULL) == E_INVALIDARG);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCuLink64SubmitResolve(NULL) == E_INVALIDARG);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCuLink64Submit(NULL) == E_INVALIDARG);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCuLink64Collect(NULL, &Status) == E_INVALIDARG);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCuLink64Collect(&Good, NULL) == E_INVALIDARG);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCuLink64SolveHost(NULL) == E_INVALIDARG);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(!PhCuLink64HashKey(NULL, 1, &Vertex1, &Vertex2));
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(!PhCuLink64HashKey(&Good, 1, NULL, &Vertex2));
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(!PhCuLink64HashKey(&Good, 1, &Vertex1, NULL));
     CHECK(PhCuLink64HashKey(&Good, 1, &Vertex1, &Vertex2));
 
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCuLink64Solve(NULL, &Status) == E_INVALIDARG);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCuLink64Solve(&Good, NULL) == E_INVALIDARG);
 
     Request = Good;
@@ -820,8 +836,17 @@ TestApi(
 
     memset(&Screen, 0, sizeof(Screen));
     CHECK(PhCuLink64Screen(&Screen, &Status) == E_INVALIDARG);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCuLink64Screen(NULL, &Status) == E_INVALIDARG);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCuLink64CollectScreen(NULL, &Status) == E_INVALIDARG);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCuLink64CollectScreen(&Screen, NULL) == E_INVALIDARG);
     CHECK(PhCuLink64CollectScreen(&Screen, &Status) == E_INVALIDARG);
 
@@ -1294,6 +1319,7 @@ PoolShuffle(
 //
 
 static
+_Success_(return != FALSE)
 BOOLEAN
 PoolFindExtra(
     _In_ BOOLEAN MatchPair,
@@ -2231,6 +2257,9 @@ TestHost(
     CHECK(PhCuLocalityGetInterfaceV2(0) == NULL);
     Api = PhCuLocalityGetInterfaceV2(sizeof(PH_CU_LOCALITY_INTERFACE));
     CHECK(Api != NULL);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCuLocalityQuery(Device, NULL) == E_POINTER);
     CHECK(FAILED(PhCuLocalityQuery(4096, &Bad)));
     CHECK(PhCuLocalityQuery(Device, &Info) == S_OK);

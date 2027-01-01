@@ -439,7 +439,7 @@ MaterializeChm02Winner(
         Result = WaitForChm02WinnerStream(Graph, Output, SizeInBytes,
                                           &CopyPending);
         if (FAILED(Result)) {
-            SIZE_T ReleaseSize = VFS(
+            SIZE_T ReleaseSize = (
                 LargePages ? ALIGN_UP(SizeInBytes, GetLargePageMinimum()) :
                              SizeInBytes
             );
@@ -449,7 +449,7 @@ MaterializeChm02Winner(
                 Device->PendingOutput = Output;
                 Device->PendingOutputSize = ReleaseSize;
             } else if (Output && !VirtualFree(Output,
-                                              ReleaseSize,
+                                              VFS(ReleaseSize),
                                               MEM_RELEASE)) {
                 SYS_ERROR(VirtualFree);
                 PH_RAISE(E_UNEXPECTED);

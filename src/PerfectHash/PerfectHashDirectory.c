@@ -1358,16 +1358,18 @@ End:
 #endif
 
 static
+_Success_(return >= 0)
 HRESULT
 PrepareRenamedFilePath(
     _In_ PPERFECT_HASH_FILE File,
     _In_ PCUNICODE_STRING NewDirectory,
-    _Out_ PPERFECT_HASH_PATH *NewPath
+    _Outptr_result_nullonfailure_ PPERFECT_HASH_PATH *NewPath
     )
 {
     HRESULT Result;
-    PPERFECT_HASH_PATH Path;
+    PPERFECT_HASH_PATH Path = NULL;
 
+    *NewPath = NULL;
     AcquirePerfectHashFileLockShared(File);
 
     if (IsFileReadOnly(File) ||
@@ -1383,7 +1385,7 @@ PrepareRenamedFilePath(
     Result = File->Vtbl->CreateInstance(File,
                                         NULL,
                                         &IID_PERFECT_HASH_PATH,
-                                        &Path);
+                                        PPV(&Path));
     if (FAILED(Result)) {
         goto End;
     }
@@ -1649,7 +1651,7 @@ Return Value:
         // Wire up the length such that we skip the leading underscore.
         //
 
-        String->Length = sizeof(L'_');
+        String->Length = sizeof(WCHAR);
         String->MaximumLength = sizeof(Buffer);
         String->Buffer = (PWSTR)Buffer;
 

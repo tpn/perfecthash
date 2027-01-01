@@ -611,6 +611,7 @@ PhBuildCodeIndex(
     uint64_t Last;
     uint64_t Line;
     uint64_t Total = 0;
+    uint32_t Capacity;
     uint32_t Item;
     uint32_t Unique;
     uint32_t Used = 0;
@@ -633,25 +634,34 @@ PhBuildCodeIndex(
             return 0;
         }
     }
-    Keys = malloc((size_t)Total * sizeof(*Keys));
+    Capacity = (uint32_t)Total;
+    Keys = malloc(Capacity * sizeof(*Keys));
     if (!Keys) {
         return 0;
     }
     for (Item = 0; Item < Count; Item++) {
         Last = (Ranges[Item].Address + Ranges[Item].Size - 1) >> Shift;
         for (Line = Ranges[Item].Address >> Shift; Line <= Last; Line++) {
+            if (Used >= Capacity) {
+                free(Keys);
+                return 0;
+            }
             Keys[Used++] = Line;
         }
     }
-    qsort(Keys, Used, sizeof(*Keys), PhCompareLines);
-    Unique = 1;
-    for (Item = 1; Item < Used; Item++) {
-        if (Keys[Item] != Keys[Unique - 1]) {
+    if (Used != Capacity) {
+        free(Keys);
+        return 0;
+    }
+    qsort(Keys, Capacity, sizeof(*Keys), PhCompareLines);
+    Unique = 0;
+    for (Item = 0; Item < Capacity; Item++) {
+        if (!Unique || Keys[Item] != Keys[Unique - 1]) {
             Keys[Unique++] = Keys[Item];
         }
     }
     Index->Heads = calloc(Unique, sizeof(*Index->Heads));
-    Index->Links = malloc(Used * sizeof(*Index->Links));
+    Index->Links = malloc(Capacity * sizeof(*Index->Links));
     if (!Index->Heads || !Index->Links ||
         !PhBuildPilot(&Index->Lines, Keys, Unique)) {
         free(Keys);

@@ -68,29 +68,32 @@ typedef const PH_DICT *PCPH_DICT;
 // on failure. Close releases the handle and its owned bytes or mapping.
 //
 
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictBuild32(
     _In_reads_(Count) const uint32_t *Keys,
     _In_reads_opt_(Count) const uint32_t *Rows,
     _In_ size_t Count,
     _In_ uint32_t Layout,
-    _Outptr_result_maybenull_ PPH_DICT *DictPointer
+    _Outptr_result_nullonfailure_ PPH_DICT *DictPointer
     );
 
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictBuild64(
     _In_reads_(Count) const uint64_t *Keys,
     _In_reads_opt_(Count) const uint32_t *Rows,
     _In_ size_t Count,
     _In_ uint32_t Layout,
-    _Outptr_result_maybenull_ PPH_DICT *DictPointer
+    _Outptr_result_nullonfailure_ PPH_DICT *DictPointer
     );
 
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictOpenBuffer(
     _In_reads_bytes_(Size) const void *Bytes,
     _In_ size_t Size,
-    _Outptr_result_maybenull_ PPH_DICT *DictPointer
+    _Outptr_result_nullonfailure_ PPH_DICT *DictPointer
     );
 
 //
@@ -99,10 +102,11 @@ PhDictOpenBuffer(
 // truncate or modify a mapped file in place, even in another process.
 //
 
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictOpenFile(
     _In_z_ const char *Path,
-    _Outptr_result_maybenull_ PPH_DICT *DictPointer
+    _Outptr_result_nullonfailure_ PPH_DICT *DictPointer
     );
 
 //
@@ -157,6 +161,7 @@ PhDictFind64(
     _In_ uint64_t Key
     );
 
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictFindBatch32(
     _In_ PCPH_DICT Dict,
@@ -165,6 +170,7 @@ PhDictFindBatch32(
     _Out_writes_opt_(Count) uint32_t *Rows
     );
 
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictFindBatch64(
     _In_ PCPH_DICT Dict,
@@ -186,6 +192,7 @@ typedef struct _PH_DICT_SPLIT_VIEW {
     const uint32_t *Rows;
 } PH_DICT_SPLIT_VIEW, *PPH_DICT_SPLIT_VIEW;
 
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictGetSplitView(
     _In_ PCPH_DICT Dict,

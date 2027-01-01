@@ -3286,7 +3286,7 @@ GetNumberOfRtlModules(
     _In_ PRTL Rtl
     )
 {
-    UNREFERENCED_PARAMETER(Rtl);
+    (void)Rtl;
     return (BYTE)ARRAYSIZE(Rtl->Modules);
 }
 

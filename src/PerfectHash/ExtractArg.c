@@ -904,11 +904,13 @@ End:
 //
 
 static
+_Success_(return != 0)
 ULONG
 ParseKeysSubsetText(
     _In_reads_bytes_(Length) const BYTE *Input,
     _In_ ULONG Length,
-    _Out_opt_ PULONG Values
+    _In_ ULONG Capacity,
+    _Out_writes_to_opt_(Capacity, return) PULONG Values
     )
 {
     BYTE Character;
@@ -944,7 +946,7 @@ ParseKeysSubsetText(
         }
 
         Base = 10;
-        if (Length - Offset >= 2 && Character == '0' &&
+        if (Offset + 1 < Length && Character == '0' &&
             (Input[Offset + 1] == 'x' || Input[Offset + 1] == 'X')) {
             Base = 16;
             Offset += 2;
@@ -972,6 +974,9 @@ ParseKeysSubsetText(
             return 0;
         }
         if (Values) {
+            if (Count >= Capacity) {
+                return 0;
+            }
             Values[Count] = Value;
         }
         Count++;
@@ -1098,7 +1103,7 @@ ExtractKeysSubsetFile(
         }
         Input = NULL;
     } else {
-        Count = ParseKeysSubsetText(Input, Length, NULL);
+        Count = ParseKeysSubsetText(Input, Length, 0, NULL);
         if (!Count || Count > UINT32_MAX / sizeof(ULONG)) {
             goto End;
         }
@@ -1107,7 +1112,10 @@ ExtractKeysSubsetFile(
             Result = E_OUTOFMEMORY;
             goto End;
         }
-        ParseKeysSubsetText(Input, Length, Values);
+        if (ParseKeysSubsetText(Input, Length, Count, Values) != Count) {
+            Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Values);
+            goto End;
+        }
     }
 
     Subset->Values = Values;

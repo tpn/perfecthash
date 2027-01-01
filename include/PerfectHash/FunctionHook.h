@@ -26,7 +26,8 @@ extern "C" {
 //
 // Entry and exit independently filter five-byte direct call sites.  ReturnRip
 // is the zero-extended, module-relative address of the call instruction.
-// Serialize changes outside of callbacks and the loader lock. Clear
+// Serialize changes outside of callbacks and the loader lock. Setting
+// all pointers to NULL and both integers to zero disables dispatch. Clear also
 // waits for outstanding callbacks of that kind before returning. Callbacks
 // must return normally. Clear before releasing callback data or code.
 //

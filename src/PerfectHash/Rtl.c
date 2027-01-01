@@ -111,7 +111,7 @@ RtlUnicodeStringToInt64(
         Base = 10;
     }
 
-    Limit = (ULONGLONG)MAXLONGLONG + Negative;
+    Limit = (ULONGLONG)MAXLONGLONG + (Negative ? 1ULL : 0ULL);
     Cutoff = Limit / Base;
     Remainder = (ULONG)(Limit % Base);
     FirstDigit = Index;
@@ -933,7 +933,9 @@ RtlInitializeSystemCacheTopology(
 {
     UNREFERENCED_PARAMETER(InitOnce);
     UNREFERENCED_PARAMETER(Parameter);
-    UNREFERENCED_PARAMETER(Context);
+    if (Context) {
+        *Context = NULL;
+    }
 
     PhRtlQueryCacheTopology(&SystemCacheTopology,
                             SystemProcessorCaches,
@@ -1316,8 +1318,8 @@ PhRtlQueryRecommendedCpuAffinity(
         SIZE_T CandidateCapacity = ARRAYSIZE(StackCandidates);
         SIZE_T CandidateCount = 0;
         PRTL_PROCESSOR_CACHE ExtraCaches = NULL;
-        SIZE_T ExtraCacheCount = 0;
-        ULONG Offset;
+        ULONG ExtraCacheCount = 0;
+        SIZE_T Offset;
         USHORT GroupIndex;
         ULONG SetIndex;
         ULONG BitIndex;
@@ -1489,7 +1491,7 @@ PhRtlQueryRecommendedCpuAffinity(
 
             if (!CpuSetsFailed) {
                 USHORT MaxGroupSeen = 0;
-                SIZE_T TotalEntries = 0;
+                ULONG TotalEntries = 0;
 
                 Offset = 0u;
                 while (Offset + sizeof(RTL_WIN_CPU_SET_ENTRY) <=
@@ -1538,11 +1540,10 @@ PhRtlQueryRecommendedCpuAffinity(
                     }
                 }
 
-                if (((SIZE_T)MaxGroupSeen + 1u) * 64u >
-                    RTL_CACHED_PROCESSOR_LIMIT) {
+                ExtraCacheCount = ((ULONG)MaxGroupSeen + 1u) * 64u;
+                if (ExtraCacheCount > RTL_CACHED_PROCESSOR_LIMIT) {
                     RTL_CACHE_TOPOLOGY UnusedTopology;
 
-                    ExtraCacheCount = ((SIZE_T)MaxGroupSeen + 1u) * 64u;
                     ExtraCaches = (PRTL_PROCESSOR_CACHE)HeapAlloc(
                         Heap,
                         0,
@@ -1621,8 +1622,8 @@ PhRtlQueryRecommendedCpuAffinity(
                     }
 
                     {
-                        SIZE_T Flat = (SIZE_T)Entry->Group * 64u +
-                                      Entry->LogicalProcessorIndex;
+                        ULONG Flat = (ULONG)Entry->Group * 64u +
+                                     Entry->LogicalProcessorIndex;
                         ULONG L3 = 0;
                         RTL_AFFINITY_CANDIDATE Candidate;
 

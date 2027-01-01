@@ -1,0 +1,196 @@
+name: MSVC analysis
+
+on:
+  push:
+    branches: [main, '[0-9]+.[0-9]+.x', 'release/**']
+    paths: &native
+      - 'CMakeLists.txt'
+      - 'CMakePresets.json'
+      - 'cmake/**'
+      - 'include/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'examples/**'
+      - '!**/*.md'
+      - '!src/PerfectHashWasm/**'
+      - '!include/PerfectHash/PerfectHashWasm.h'
+      - 'ci/install-cuda-redist.py'
+      - '.github/workflows/msvc-analyze.yml'
+  pull_request:
+    paths: *native
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+    inputs:
+      run_deep:
+        description: Include CUDA, LLVM, generated tables and ARM64
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: msvc-analyze-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sal-x64:
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
+      - name: Verify first-party analysis flags and the Ninja build plan
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ninja --version
+          cmake -S . -B fast -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
+            -DPERFECTHASH_ENABLE_PENTER=ON -DPERFECTHASH_ENABLE_LLVM=OFF `
+            -DPERFECTHASH_ENABLE_MSVC_ANALYZE=ON -DPERFECTHASH_MSVC_ANALYZE_MODE=only `
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          cmake -Dbuild=fast -Dmode=only -Drequired=FunctionHook.dir -P cmake/PerfectHashMsvcAnalyze.cmake
+      - name: Analyze this shard without linking
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+          import subprocess
+          import zlib
+
+          # CPU probes can add targets on some runners. Partition by relative
+          # object path so these additions never move other files between jobs.
+          shard = ${{ matrix.shard }}
+          count = ${{ strategy.job-total }}
+          commands = json.loads(Path("fast/compile_commands.json").read_text(encoding="utf-8"))
+          objects = []
+          for entry in commands:
+              if "/analyze:only " in entry["command"]:
+                  base = Path(entry["directory"])
+                  obj = base / entry["output"]
+                  objects.append(obj.relative_to(base).as_posix())
+          targets = [obj for obj in objects if zlib.crc32(obj.encode()) % count == shard]
+          if not targets:
+              raise SystemExit("Empty MSVC analysis shard")
+          print(f"Analyzing {len(targets)} of {len(objects)} objects", flush=True)
+          subprocess.run(["cmake", "--build", "fast", "--parallel", "--target", *targets], check=True)
+
+  deep-sal-x64:
+    if: &deep >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_deep) ||
+      (github.event_name == 'push' && github.ref_name != 'main')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
+      - name: Install CUDA 13.5.1 compiler and headers
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $cuda = Join-Path $env:RUNNER_TEMP 'cuda'
+          python ci/install-cuda-redist.py --dest $cuda
+          "CUDA_PATH=$cuda" >> $env:GITHUB_ENV
+          "$cuda\bin" >> $env:GITHUB_PATH
+          "$cuda\bin\x64" >> $env:GITHUB_PATH
+      - name: Install native LLVM development package
+        env:
+          LLVM_ARCH: x86_64
+          LLVM_SHA256: 16af05919cf36958dfb4ddaa4fc4d9d4ff577f5daeb76bc112ea49cd8ced82b2
+        run: &llvm |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $package = "clang+llvm-23.1.6-$env:LLVM_ARCH-pc-windows-msvc"
+          $archive = "$env:RUNNER_TEMP/$package.tar.xz"
+          curl.exe --proto '=https' --proto-redir '=https' -fL --retry 3 -o $archive "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/$package.tar.xz"
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:LLVM_SHA256) {
+            throw 'Unexpected LLVM archive checksum'
+          }
+          tar.exe -xf $archive -C $env:RUNNER_TEMP
+          "$env:RUNNER_TEMP/$package/bin" >> $env:GITHUB_PATH
+          "LLVM_DIR=$env:RUNNER_TEMP/$package/lib/cmake/llvm" >> $env:GITHUB_ENV
+      - name: Analyze and link with CUDA host code and LLVM
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake -S . -B full -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_EXPORT_COMPILE_COMMANDS=ON `
+            -DPERFECTHASH_ENABLE_MSVC_ANALYZE=ON -DPERFECTHASH_MSVC_ANALYZE_MODE=full `
+            -DPERFECTHASH_MSVC_ANALYZE_SARIF=ON -DPERFECTHASH_ENABLE_PENTER=ON `
+            -DPERFECTHASH_ENABLE_LLVM=ON "-DLLVM_DIR=$env:LLVM_DIR" -DPERFECTHASH_STATIC_LLVM=OFF `
+            -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89 `
+            "-DCMAKE_CUDA_COMPILER=$env:CUDA_PATH/bin/nvcc.exe" "-DCUDAToolkit_ROOT=$env:CUDA_PATH"
+          cmake -Dbuild=full -Dmode=full -Dsarif=ON -P cmake/PerfectHashMsvcAnalyze.cmake
+          cmake --build full --parallel 2 --target all FunctionHook PerfectHashCuda PerfectHashCudaLocality PerfectHashLLVM
+      - name: Check standalone examples and an offline table
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $flags = @('/nologo', '/c', '/WX', '/analyze', '/external:env:INCLUDE',
+                     '/external:env:EXTERNAL_INCLUDE', '/external:W0', '/analyze:external-',
+                     '/analyze:plugin', 'EspXEngine.dll', '/analyze:rulesetdirectory',
+                     "$env:VCToolsInstallDir\CodeAnalysis\Rulesets", '/analyze:ruleset',
+                     "$PWD\cmake\PerfectHashSal.ruleset", '/analyze:log:format:sarif')
+          foreach ($example in 'cpp-console-online-rawdog-jit','cpp-console-online-jit','sqlite-online-jit') {
+            $dir = New-Item -ItemType Directory "full/sarif/$example"
+            $files = @((Get-ChildItem "examples/$example/src/*.cpp").FullName)
+            cl.exe @flags /std:c++17 /EHsc /Iinclude /external:Iexamples/sqlite-online-jit/sqlite /analyze:log "$dir\" @files
+          }
+          Copy-Item keys/HologramWorld-31016.keys Demo.keys
+          $base = New-Item -ItemType Directory demo
+          .\full\bin\PerfectHashCreate.exe "$PWD\Demo.keys" "$base" Chm01 MultiplyShiftR And 1 `
+            --KeySizeInBytes=4 --TableElements=131072 --Rng=Philox43210 --RngSeed=0 `
+            --MaxSolveAttempts=128 --DisableCsvOutputFile
+          $dir = New-Item -ItemType Directory full/sarif/generated
+          $files = Get-ChildItem $base -Filter '*.c' -Recurse
+          if (!$files) { throw 'Missing generated C files' }
+          # C5045 reports where MSVC adds Spectre mitigations with /Qspectre.
+          foreach ($file in $files) {
+            cl.exe @flags /Wall /Od /Qspectre /wd5045 /std:c11 /Oi "/I$base" "/I$($file.Directory)" /analyze:log "$dir\" $file.FullName
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: msvc-sarif-x64
+          path: full/sarif/**/*.sarif
+          if-no-files-found: error
+
+  deep-sal-arm64:
+    if: *deep
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install native LLVM development package
+        env:
+          LLVM_ARCH: aarch64
+          LLVM_SHA256: fa5a25df6a1405fdfb9942f4d5cc73bfc3b8b31cfd43ee2fbd43bd2e3168be01
+        run: *llvm
+      - name: Analyze native ARM64, SVE2 and LLVM
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
+          & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -Arch arm64 -HostArch arm64 -SkipAutomaticLocation
+          cmake -S . -B arm -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_EXPORT_COMPILE_COMMANDS=ON `
+            -DPERFECTHASH_ENABLE_MSVC_ANALYZE=ON -DPERFECTHASH_MSVC_ANALYZE_MODE=only `
+            -DPERFECTHASH_ENABLE_LLVM=ON "-DLLVM_DIR=$env:LLVM_DIR" -DPERFECTHASH_STATIC_LLVM=OFF `
+            -DPERFECTHASH_ENABLE_GBENCH=ON -DPERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD=ON
+          cmake -Dbuild=arm -Dmode=only `
+            "-Drequired=PerfectHashLLVM.dir;Downsize64Sve2.c;GraphNeon.cpp;WinDisasmArm64.c" `
+            -P cmake/PerfectHashMsvcAnalyze.cmake
+          cmake --build arm --parallel

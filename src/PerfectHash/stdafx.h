@@ -47,14 +47,6 @@ Abstract:
 #include <Windows.h>
 #pragma warning(pop)
 
-//
-// <concurrencysal.h> appears to need _PREFAST_ defined.
-//
-
-#ifndef _PREFAST_
-#define _PREFAST_
-#endif
-
 #include <sal.h>
 #include <concurrencysal.h>
 

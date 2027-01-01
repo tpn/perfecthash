@@ -50,6 +50,7 @@ PhWidePath(
 }
 #endif
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhMapFile(
     _In_z_ const char *Path,
@@ -126,6 +127,7 @@ PhUnmapFile(
 #endif
 }
 
+_Success_(return != NULL)
 FILE *
 PhCreateTemporary(
     _In_z_ const char *Path,
@@ -133,8 +135,8 @@ PhCreateTemporary(
     )
 {
     FILE *File = NULL;
-    size_t Size = strlen(Path) + 40;
-    char *Name = malloc(Size);
+    size_t Size = strlen(Path);
+    char *Name;
 #ifdef _WIN32
     static volatile LONG Sequence;
     wchar_t *Wide;
@@ -142,6 +144,11 @@ PhCreateTemporary(
     int Descriptor;
 #endif
 
+    if (Size > SIZE_MAX - 40) {
+        return NULL;
+    }
+    Size += 40;
+    Name = malloc(Size);
     if (!Name) {
         return NULL;
     }

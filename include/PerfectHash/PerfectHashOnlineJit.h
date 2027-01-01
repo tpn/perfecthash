@@ -31,6 +31,82 @@ Abstract:
 #include <stddef.h>
 #include <stdint.h>
 
+//
+// Keep this API usable as a standalone header on non-Windows systems.
+//
+
+#ifdef _MSC_VER
+#include <sal.h>
+#endif
+#ifndef _In_
+#define PH_ONLINE_JIT_DEFINED_IN
+#define _In_
+#endif
+#ifndef _In_opt_
+#define PH_ONLINE_JIT_DEFINED_IN_OPT
+#define _In_opt_
+#endif
+#ifndef _In_reads_
+#define PH_ONLINE_JIT_DEFINED_IN_READS
+#define _In_reads_(Count)
+#endif
+#ifndef _In_reads_bytes_
+#define PH_ONLINE_JIT_DEFINED_IN_READS_BYTES
+#define _In_reads_bytes_(Count)
+#endif
+#ifndef _In_reads_opt_
+#define PH_ONLINE_JIT_DEFINED_IN_READS_OPT
+#define _In_reads_opt_(Count)
+#endif
+#ifndef _Inout_
+#define PH_ONLINE_JIT_DEFINED_INOUT
+#define _Inout_
+#endif
+#ifndef _Out_
+#define PH_ONLINE_JIT_DEFINED_OUT
+#define _Out_
+#endif
+#ifndef _Out_opt_
+#define PH_ONLINE_JIT_DEFINED_OUT_OPT
+#define _Out_opt_
+#endif
+#ifndef _Out_writes_
+#define PH_ONLINE_JIT_DEFINED_OUT_WRITES
+#define _Out_writes_(Count)
+#endif
+#ifndef _When_
+#define PH_ONLINE_JIT_DEFINED_WHEN
+#define _When_(Predicate, Annotation)
+#endif
+#ifndef _Out_writes_bytes_
+#define PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES
+#define _Out_writes_bytes_(Count)
+#endif
+#ifndef _Out_writes_bytes_opt_
+#define PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES_OPT
+#define _Out_writes_bytes_opt_(Count)
+#endif
+#ifndef _Out_writes_opt_
+#define PH_ONLINE_JIT_DEFINED_OUT_WRITES_OPT
+#define _Out_writes_opt_(Count)
+#endif
+#ifndef _Outptr_
+#define PH_ONLINE_JIT_DEFINED_OUTPTR
+#define _Outptr_
+#endif
+#ifndef _Outptr_result_maybenull_
+#define PH_ONLINE_JIT_DEFINED_OUTPTR_RESULT_MAYBENULL
+#define _Outptr_result_maybenull_
+#endif
+#ifndef _Pre_satisfies_
+#define PH_ONLINE_JIT_DEFINED_PRE_SATISFIES
+#define _Pre_satisfies_(Predicate)
+#endif
+#ifndef _Success_
+#define PH_ONLINE_JIT_DEFINED_SUCCESS
+#define _Success_(Predicate)
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -237,8 +313,8 @@ PhOnlineJitSetMaxConcurrency(
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitSetMaxSolveAttempts(
-    PH_ONLINE_JIT_CONTEXT *Context,
-    uint32_t MaxSolveAttempts
+    _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ uint32_t MaxSolveAttempts
     );
 
 //
@@ -257,10 +333,10 @@ PhOnlineJitSetMaxSolveAttempts(
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitSetCudaSolveOptions(
-    PH_ONLINE_JIT_CONTEXT *Context,
-    int32_t DeviceOrdinal,
-    uint32_t CuConcurrency,
-    uint32_t MaxSolveAttempts
+    _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ int32_t DeviceOrdinal,
+    _In_ uint32_t CuConcurrency,
+    _In_ uint32_t MaxSolveAttempts
     );
 
 //
@@ -278,10 +354,10 @@ PhOnlineJitSetCudaSolveOptions(
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitSetFastRangeOptions(
-    PH_ONLINE_JIT_CONTEXT *Context,
-    double Bank1Ratio,
-    double Bank2Ratio,
-    uint32_t Preset
+    _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ double Bank1Ratio,
+    _In_ double Bank2Ratio,
+    _In_ uint32_t Preset
     );
 
 typedef enum _PH_ONLINE_JIT_BEST_COVERAGE_TYPE {
@@ -349,29 +425,29 @@ typedef enum _PH_ONLINE_JIT_BEST_COVERAGE_TYPE {
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitSetBestGraphOptions32(
-    PH_ONLINE_JIT_CONTEXT *Context,
-    uint32_t BestCoverageType,
-    uint32_t AttemptBudget,
-    uint32_t BestGraphFlags,
-    const uint32_t *KeysSubset,
-    uint64_t KeysSubsetCount
+    _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ uint32_t BestCoverageType,
+    _In_ uint32_t AttemptBudget,
+    _In_ uint32_t BestGraphFlags,
+    _In_reads_opt_(KeysSubsetCount) const uint32_t *KeysSubset,
+    _In_ uint64_t KeysSubsetCount
     );
 
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitSetBestGraphOptions64(
-    PH_ONLINE_JIT_CONTEXT *Context,
-    uint32_t BestCoverageType,
-    uint32_t AttemptBudget,
-    uint32_t BestGraphFlags,
-    const uint64_t *KeysSubset,
-    uint64_t KeysSubsetCount
+    _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ uint32_t BestCoverageType,
+    _In_ uint32_t AttemptBudget,
+    _In_ uint32_t BestGraphFlags,
+    _In_reads_opt_(KeysSubsetCount) const uint64_t *KeysSubset,
+    _In_ uint64_t KeysSubsetCount
     );
 
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitClearBestGraphOptions(
-    PH_ONLINE_JIT_CONTEXT *Context
+    _Inout_ PH_ONLINE_JIT_CONTEXT *Context
     );
 
 PH_ONLINE_JIT_API
@@ -530,14 +606,15 @@ typedef struct _PH_DOWNSIZE_PLAN128 {
 //
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhDownsizeKeys128(
-    PH_ONLINE_JIT_CONTEXT *Context,
-    const PH_KEY128 *Keys,
-    uint64_t NumberOfKeys,
-    uint32_t OutputBits,
-    PH_DOWNSIZE_PLAN128 *Plan,
-    void *Projected
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_reads_(NumberOfKeys) const PH_KEY128 *Keys,
+    _In_ uint64_t NumberOfKeys,
+    _In_ uint32_t OutputBits,
+    _Out_ PH_DOWNSIZE_PLAN128 *Plan,
+    _Out_writes_bytes_opt_(NumberOfKeys * (OutputBits / 8)) void *Projected
     );
 
 //
@@ -590,31 +667,34 @@ PhFoldKey128(
 //
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitCreateTable128(
-    PH_ONLINE_JIT_CONTEXT *Context,
-    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
-    const PH_KEY128 *Keys,
-    uint64_t NumberOfKeys,
-    PH_ONLINE_JIT_TABLE **TablePointer
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    _In_reads_(NumberOfKeys) const PH_KEY128 *Keys,
+    _In_ uint64_t NumberOfKeys,
+    _Outptr_ PH_ONLINE_JIT_TABLE **TablePointer
     );
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitCreateTable128Ex(
-    PH_ONLINE_JIT_CONTEXT *Context,
-    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
-    const PH_KEY128 *Keys,
-    uint64_t NumberOfKeys,
-    uint32_t Flags,
-    PH_ONLINE_JIT_TABLE **TablePointer
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    _In_reads_(NumberOfKeys) const PH_KEY128 *Keys,
+    _In_ uint64_t NumberOfKeys,
+    _In_ uint32_t Flags,
+    _Outptr_ PH_ONLINE_JIT_TABLE **TablePointer
     );
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitGetDownsizePlan128(
-    PH_ONLINE_JIT_TABLE *Table,
-    PH_DOWNSIZE_PLAN128 *Plan
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _Out_ PH_DOWNSIZE_PLAN128 *Plan
     );
 
 //
@@ -623,12 +703,13 @@ PhOnlineJitGetDownsizePlan128(
 // Index128 accepts one key by value and requires a non-null output.
 //
 
+_Success_(return == 0)
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitIndex128(
-    PH_ONLINE_JIT_TABLE *Table,
-    PH_KEY128 Key,
-    uint32_t *Index
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ PH_KEY128 Key,
+    _Out_ uint32_t *Index
     );
 
 //
@@ -637,29 +718,36 @@ PhOnlineJitIndex128(
 //
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitIndex128Batch(
-    PH_ONLINE_JIT_TABLE *Table,
-    const PH_KEY128 *Keys,
-    size_t NumberOfKeys,
-    uint32_t *Indexes
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const PH_KEY128 *Keys,
+    _In_ size_t NumberOfKeys,
+    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Indexes
     );
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitFind128(
-    PH_ONLINE_JIT_TABLE *Table,
-    PH_KEY128 Key,
-    uint32_t *Index
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ PH_KEY128 Key,
+    _Out_ uint32_t *Index
     );
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitFind128Batch(
-    PH_ONLINE_JIT_TABLE *Table,
-    const PH_KEY128 *Keys,
-    size_t NumberOfKeys,
-    uint32_t *Indexes
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const PH_KEY128 *Keys,
+    _In_ size_t NumberOfKeys,
+    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Indexes
     );
 
 //
@@ -867,18 +955,19 @@ PhOnlineJitGetCudaPtxSupportedFlags(
     );
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitGetCudaPtxEx(
-    PH_ONLINE_JIT_TABLE *Table,
-    const PH_ONLINE_JIT_CUDA_PTX_OPTIONS *Options,
-    char **PtxText,
-    size_t *PtxSize
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_opt_ const PH_ONLINE_JIT_CUDA_PTX_OPTIONS *Options,
+    _Out_ char **PtxText,
+    _Out_opt_ size_t *PtxSize
     );
 
 PH_ONLINE_JIT_API
 void
 PhOnlineJitFreeCudaPtx(
-    char *PtxText
+    _In_opt_ char *PtxText
     );
 
 //
@@ -948,8 +1037,8 @@ typedef struct _PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR {
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitGetCudaTableDescriptor(
-    PH_ONLINE_JIT_TABLE *Table,
-    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR *Descriptor
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _Inout_ PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR *Descriptor
     );
 
 //
@@ -960,13 +1049,14 @@ PhOnlineJitGetCudaTableDescriptor(
 // Release the result with PhOnlineJitReleaseTable.
 //
 
+_Success_(return == 0)
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitImportCompactPilot(
-    const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR *Descriptor,
-    const void *TableData,
-    size_t TableDataSize,
-    PH_ONLINE_JIT_TABLE **TablePointer
+    _In_ const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR *Descriptor,
+    _In_reads_bytes_(TableDataSize) const void *TableData,
+    _In_ size_t TableDataSize,
+    _Outptr_result_maybenull_ PH_ONLINE_JIT_TABLE **TablePointer
     );
 
 #define PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT ((int32_t)0x80070057u)
@@ -1267,10 +1357,11 @@ PhOnlineCreateRawTableWithConcurrency(
 typedef uint32_t (*PH_ONLINE_JIT_INDEX32_FN)(uint32_t Key);
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitGetScalarIndex32Function(
-    const PH_ONLINE_JIT_TABLE *Table,
-    PH_ONLINE_JIT_INDEX32_FN *FunctionPointer
+    _In_ const PH_ONLINE_JIT_TABLE *Table,
+    _Out_ PH_ONLINE_JIT_INDEX32_FN *FunctionPointer
     );
 
 PH_ONLINE_JIT_API
@@ -1305,12 +1396,13 @@ PhOnlineJitIndex32x2(
 //
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitFind64(
-    PH_ONLINE_JIT_TABLE *Table,
-    uint64_t Key,
-    const uint64_t *OrderedKeys,
-    uint32_t *Index
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ uint64_t Key,
+    _In_ const uint64_t *OrderedKeys,
+    _Out_ uint32_t *Index
     );
 
 PH_ONLINE_JIT_API
@@ -1446,31 +1538,6 @@ typedef struct _PH_ONLINE_JIT_VERIFY {
     ((uint8_t)(((uint64_t)(Key) * UINT64_C(0x9E3779B97F4A7C15)) >> 56))
 
 //
-// Allow standalone use without requiring the Windows SAL headers.
-//
-
-#ifndef _In_
-#define PH_ONLINE_JIT_DEFINED_IN
-#define _In_
-#endif
-#ifndef _In_opt_
-#define PH_ONLINE_JIT_DEFINED_IN_OPT
-#define _In_opt_
-#endif
-#ifndef _In_reads_opt_
-#define PH_ONLINE_JIT_DEFINED_IN_READS_OPT
-#define _In_reads_opt_(Count)
-#endif
-#ifndef _Out_writes_bytes_
-#define PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES
-#define _Out_writes_bytes_(Count)
-#endif
-#ifndef _Out_writes_opt_
-#define PH_ONLINE_JIT_DEFINED_OUT_WRITES_OPT
-#define _Out_writes_opt_(Count)
-#endif
-
-//
 // Build packed verification entries once, with Row equal to the slot.
 // Supply the original set of distinct member keys in any order and a
 // separate, aligned array of PH_ONLINE_JIT_ENTRY32 or PH_ONLINE_JIT_ENTRY64
@@ -1480,6 +1547,7 @@ typedef struct _PH_ONLINE_JIT_VERIFY {
 //
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitPrepareExactEntries(
     _In_ PH_ONLINE_JIT_TABLE *Table,
@@ -1490,6 +1558,8 @@ PhOnlineJitPrepareExactEntries(
     );
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
+_Pre_satisfies_(NumberOfKeys == 0 || (Keys && Verify && Rows))
 int32_t
 PhOnlineJitLookupExact32(
     _In_ PH_ONLINE_JIT_TABLE *Table,
@@ -1500,6 +1570,8 @@ PhOnlineJitLookupExact32(
     );
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
+_Pre_satisfies_(NumberOfKeys == 0 || (Keys && Verify && Rows))
 int32_t
 PhOnlineJitLookupExact64(
     _In_ PH_ONLINE_JIT_TABLE *Table,
@@ -1509,25 +1581,73 @@ PhOnlineJitLookupExact64(
     _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
     );
 
-#ifdef PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES
-#undef _Out_writes_bytes_
-#undef PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES
-#endif
-#ifdef PH_ONLINE_JIT_DEFINED_OUT_WRITES_OPT
-#undef _Out_writes_opt_
-#undef PH_ONLINE_JIT_DEFINED_OUT_WRITES_OPT
-#endif
-#ifdef PH_ONLINE_JIT_DEFINED_IN_READS_OPT
-#undef _In_reads_opt_
-#undef PH_ONLINE_JIT_DEFINED_IN_READS_OPT
+#ifdef PH_ONLINE_JIT_DEFINED_IN
+#undef _In_
+#undef PH_ONLINE_JIT_DEFINED_IN
 #endif
 #ifdef PH_ONLINE_JIT_DEFINED_IN_OPT
 #undef _In_opt_
 #undef PH_ONLINE_JIT_DEFINED_IN_OPT
 #endif
-#ifdef PH_ONLINE_JIT_DEFINED_IN
-#undef _In_
-#undef PH_ONLINE_JIT_DEFINED_IN
+#ifdef PH_ONLINE_JIT_DEFINED_IN_READS
+#undef _In_reads_
+#undef PH_ONLINE_JIT_DEFINED_IN_READS
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_IN_READS_BYTES
+#undef _In_reads_bytes_
+#undef PH_ONLINE_JIT_DEFINED_IN_READS_BYTES
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_IN_READS_OPT
+#undef _In_reads_opt_
+#undef PH_ONLINE_JIT_DEFINED_IN_READS_OPT
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_INOUT
+#undef _Inout_
+#undef PH_ONLINE_JIT_DEFINED_INOUT
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_OUT
+#undef _Out_
+#undef PH_ONLINE_JIT_DEFINED_OUT
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_OUT_OPT
+#undef _Out_opt_
+#undef PH_ONLINE_JIT_DEFINED_OUT_OPT
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_OUT_WRITES
+#undef _Out_writes_
+#undef PH_ONLINE_JIT_DEFINED_OUT_WRITES
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_WHEN
+#undef _When_
+#undef PH_ONLINE_JIT_DEFINED_WHEN
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES
+#undef _Out_writes_bytes_
+#undef PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES_OPT
+#undef _Out_writes_bytes_opt_
+#undef PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES_OPT
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_OUT_WRITES_OPT
+#undef _Out_writes_opt_
+#undef PH_ONLINE_JIT_DEFINED_OUT_WRITES_OPT
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_OUTPTR
+#undef _Outptr_
+#undef PH_ONLINE_JIT_DEFINED_OUTPTR
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_OUTPTR_RESULT_MAYBENULL
+#undef _Outptr_result_maybenull_
+#undef PH_ONLINE_JIT_DEFINED_OUTPTR_RESULT_MAYBENULL
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_PRE_SATISFIES
+#undef _Pre_satisfies_
+#undef PH_ONLINE_JIT_DEFINED_PRE_SATISFIES
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_SUCCESS
+#undef _Success_
+#undef PH_ONLINE_JIT_DEFINED_SUCCESS
 #endif
 
 PH_ONLINE_JIT_API

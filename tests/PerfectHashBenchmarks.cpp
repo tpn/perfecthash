@@ -2369,7 +2369,7 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
       (!policy.has_caller_ga || policy.caller_ga.Group == 0);
   if (pin_cpu_set && single_group_unrestricted_cpu_sets) {
     const bool in_mask_range =
-        pin_cpu < kWinDwordPtrBits && pin_cpu < kWinAffinityBits;
+        pin_cpu < (std::min)(kWinDwordPtrBits, kWinAffinityBits);
     const DWORD_PTR target_mask =
         in_mask_range ? (static_cast<DWORD_PTR>(1) << pin_cpu) : 0;
     const bool caller_allows =
@@ -4047,15 +4047,26 @@ int RunBenchmark(const BenchmarkOptions &base,
         onlineJitWrapper.UsePrefetchBatch =
             options.prefetch_batch ? TRUE : FALSE;
 
+        auto LookupFailed = [&](HRESULT Status) {
+          if (SUCCEEDED(Status)) {
+            return false;
+          }
+          std::cerr << "Lookup failed, hr=0x" << std::hex
+                    << static_cast<unsigned>(Status) << std::dec << "\n";
+          worker_rc = 1;
+          return true;
+        };
+
         auto perfectHashLookup = [&]() {
           if (options.prefetch_batch) {
             const auto *keys_u32 =
                 reinterpret_cast<const uint32_t *>(keys.data());
             for (size_t loop = 0; loop < options.loops; ++loop) {
-              PhOnlineJitIndex32BatchPrefetch(&onlineJitWrapper,
-                                              keys_u32,
-                                              keys.size(),
-                                              batch_outputs.data());
+              if (LookupFailed(PhOnlineJitIndex32BatchPrefetch(
+                      &onlineJitWrapper, keys_u32, keys.size(),
+                      batch_outputs.data()))) {
+                return;
+              }
               if (!keys.empty()) {
                 sink ^= static_cast<ULONG>(
                     batch_outputs[loop % keys.size()] ^
@@ -4069,10 +4080,11 @@ int RunBenchmark(const BenchmarkOptions &base,
             const auto *keys_u32 =
                 reinterpret_cast<const uint32_t *>(keys.data());
             for (size_t loop = 0; loop < options.loops; ++loop) {
-              PhOnlineJitIndex32Batch(&onlineJitWrapper,
-                                      keys_u32,
-                                      keys.size(),
-                                      batch_outputs.data());
+              if (LookupFailed(PhOnlineJitIndex32Batch(
+                      &onlineJitWrapper, keys_u32, keys.size(),
+                      batch_outputs.data()))) {
+                return;
+              }
               if (!keys.empty()) {
                 sink ^= static_cast<ULONG>(
                     batch_outputs[loop % keys.size()] ^
@@ -4091,8 +4103,10 @@ int RunBenchmark(const BenchmarkOptions &base,
                 if (jitInterface->Vtbl->Index32x16Ptr != nullptr) {
                   ULONG out16[16];
                   for (size_t i = 0; i < limit; i += 16) {
-                    jitInterface->Vtbl->Index32x16Ptr(
-                        jitInterface, &keys[i], out16);
+                    if (LookupFailed(jitInterface->Vtbl->Index32x16Ptr(
+                            jitInterface, &keys[i], out16))) {
+                      return;
+                    }
                     for (size_t lane = 0; lane < 16; ++lane) {
                       sink ^= out16[lane];
                     }
@@ -4115,39 +4129,18 @@ int RunBenchmark(const BenchmarkOptions &base,
                     ULONG index14 = 0;
                     ULONG index15 = 0;
                     ULONG index16 = 0;
-                    jitInterface->Vtbl->Index32x16(jitInterface,
-                                                   keys[i],
-                                                   keys[i + 1],
-                                                   keys[i + 2],
-                                                   keys[i + 3],
-                                                   keys[i + 4],
-                                                   keys[i + 5],
-                                                   keys[i + 6],
-                                                   keys[i + 7],
-                                                   keys[i + 8],
-                                                   keys[i + 9],
-                                                   keys[i + 10],
-                                                   keys[i + 11],
-                                                   keys[i + 12],
-                                                   keys[i + 13],
-                                                   keys[i + 14],
-                                                   keys[i + 15],
-                                                   &index1,
-                                                   &index2,
-                                                   &index3,
-                                                   &index4,
-                                                   &index5,
-                                                   &index6,
-                                                   &index7,
-                                                   &index8,
-                                                   &index9,
-                                                   &index10,
-                                                   &index11,
-                                                   &index12,
-                                                   &index13,
-                                                   &index14,
-                                                   &index15,
-                                                   &index16);
+                    if (LookupFailed(jitInterface->Vtbl->Index32x16(
+                            jitInterface, keys[i], keys[i + 1], keys[i + 2],
+                            keys[i + 3], keys[i + 4], keys[i + 5], keys[i + 6],
+                            keys[i + 7], keys[i + 8], keys[i + 9],
+                            keys[i + 10], keys[i + 11], keys[i + 12],
+                            keys[i + 13], keys[i + 14], keys[i + 15], &index1,
+                            &index2, &index3, &index4, &index5, &index6,
+                            &index7, &index8, &index9, &index10, &index11,
+                            &index12, &index13, &index14, &index15,
+                            &index16))) {
+                      return;
+                    }
                     sink ^= index1 ^ index2 ^ index3 ^ index4 ^
                             index5 ^ index6 ^ index7 ^ index8 ^
                             index9 ^ index10 ^ index11 ^ index12 ^
@@ -4156,7 +4149,10 @@ int RunBenchmark(const BenchmarkOptions &base,
                 }
                 for (size_t i = limit; i < keys.size(); ++i) {
                   ULONG index = 0;
-                  jitInterface->Vtbl->Index32(jitInterface, keys[i], &index);
+                  if (LookupFailed(jitInterface->Vtbl->Index32(
+                          jitInterface, keys[i], &index))) {
+                    return;
+                  }
                   sink ^= index;
                 }
               }
@@ -4172,29 +4168,22 @@ int RunBenchmark(const BenchmarkOptions &base,
                   ULONG index6 = 0;
                   ULONG index7 = 0;
                   ULONG index8 = 0;
-                  jitInterface->Vtbl->Index32x8(jitInterface,
-                                                keys[i],
-                                                keys[i + 1],
-                                                keys[i + 2],
-                                                keys[i + 3],
-                                                keys[i + 4],
-                                                keys[i + 5],
-                                                keys[i + 6],
-                                                keys[i + 7],
-                                                &index1,
-                                                &index2,
-                                                &index3,
-                                                &index4,
-                                                &index5,
-                                                &index6,
-                                                &index7,
-                                                &index8);
+                  if (LookupFailed(jitInterface->Vtbl->Index32x8(
+                          jitInterface, keys[i], keys[i + 1], keys[i + 2],
+                          keys[i + 3], keys[i + 4], keys[i + 5], keys[i + 6],
+                          keys[i + 7], &index1, &index2, &index3, &index4,
+                          &index5, &index6, &index7, &index8))) {
+                    return;
+                  }
                   sink ^= index1 ^ index2 ^ index3 ^ index4 ^
                           index5 ^ index6 ^ index7 ^ index8;
                 }
                 for (size_t i = limit; i < keys.size(); ++i) {
                   ULONG index = 0;
-                  jitInterface->Vtbl->Index32(jitInterface, keys[i], &index);
+                  if (LookupFailed(jitInterface->Vtbl->Index32(
+                          jitInterface, keys[i], &index))) {
+                    return;
+                  }
                   sink ^= index;
                 }
               }
@@ -4206,20 +4195,19 @@ int RunBenchmark(const BenchmarkOptions &base,
                   ULONG index2 = 0;
                   ULONG index3 = 0;
                   ULONG index4 = 0;
-                  jitInterface->Vtbl->Index32x4(jitInterface,
-                                                keys[i],
-                                                keys[i + 1],
-                                                keys[i + 2],
-                                                keys[i + 3],
-                                                &index1,
-                                                &index2,
-                                                &index3,
-                                                &index4);
+                  if (LookupFailed(jitInterface->Vtbl->Index32x4(
+                          jitInterface, keys[i], keys[i + 1], keys[i + 2],
+                          keys[i + 3], &index1, &index2, &index3, &index4))) {
+                    return;
+                  }
                   sink ^= index1 ^ index2 ^ index3 ^ index4;
                 }
                 for (size_t i = limit; i < keys.size(); ++i) {
                   ULONG index = 0;
-                  jitInterface->Vtbl->Index32(jitInterface, keys[i], &index);
+                  if (LookupFailed(jitInterface->Vtbl->Index32(
+                          jitInterface, keys[i], &index))) {
+                    return;
+                  }
                   sink ^= index;
                 }
               }
@@ -4229,16 +4217,19 @@ int RunBenchmark(const BenchmarkOptions &base,
                 for (size_t i = 0; i < limit; i += 2) {
                   ULONG index1 = 0;
                   ULONG index2 = 0;
-                  jitInterface->Vtbl->Index32x2(jitInterface,
-                                                keys[i],
-                                                keys[i + 1],
-                                                &index1,
-                                                &index2);
+                  if (LookupFailed(jitInterface->Vtbl->Index32x2(
+                          jitInterface, keys[i], keys[i + 1], &index1,
+                          &index2))) {
+                    return;
+                  }
                   sink ^= index1 ^ index2;
                 }
                 for (size_t i = limit; i < keys.size(); ++i) {
                   ULONG index = 0;
-                  jitInterface->Vtbl->Index32(jitInterface, keys[i], &index);
+                  if (LookupFailed(jitInterface->Vtbl->Index32(
+                          jitInterface, keys[i], &index))) {
+                    return;
+                  }
                   sink ^= index;
                 }
               }
@@ -4250,7 +4241,10 @@ int RunBenchmark(const BenchmarkOptions &base,
           for (size_t loop = 0; loop < options.loops; ++loop) {
             for (ULONG key : keys) {
               ULONG index = 0;
-              shim->Vtbl->Index(table, key, &index);
+              if (LookupFailed(shim->Vtbl->Index(
+                      table, key, &index))) {
+                return;
+              }
               sink ^= index;
             }
           }
@@ -4285,12 +4279,18 @@ int RunBenchmark(const BenchmarkOptions &base,
         };
 
         perfectHashLookup();
+        if (worker_rc != 0) {
+          return;
+        }
         unorderedLookup();
         orderedLookup();
 
         for (size_t iteration = 0; iteration < options.iterations;
              ++iteration) {
           perfectHashTotal += MeasureMillis(perfectHashLookup);
+          if (worker_rc != 0) {
+            return;
+          }
           unorderedTotal += MeasureMillis(unorderedLookup);
           orderedTotal += MeasureMillis(orderedLookup);
         }
@@ -4937,12 +4937,12 @@ int RunCompare(const BenchmarkOptions &base) {
       auto found = llvm_results.find(build_key(entry));
       if (found != llvm_results.end() && found->second) {
         double llvm_ms = found->second->lookup_ph_ms;
-        double speedup = llvm_ms > 0.0 ? (llvm_ms / res.lookup_ph_ms) : 0.0;
-        double improvement =
+        double LlvmSpeedup = llvm_ms > 0.0 ? llvm_ms / res.lookup_ph_ms : 0.0;
+        double LlvmImprovement =
             llvm_ms > 0.0 ? (1.0 - (res.lookup_ph_ms / llvm_ms)) * 100.0 : 0.0;
         std::ostringstream oss;
-        oss << std::fixed << std::setprecision(2) << speedup << "x "
-            << std::showpos << std::setprecision(1) << improvement << "%"
+        oss << std::fixed << std::setprecision(2) << LlvmSpeedup << "x "
+            << std::showpos << std::setprecision(1) << LlvmImprovement << "%"
             << std::noshowpos;
         vs_llvm = oss.str();
       }

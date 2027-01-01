@@ -89,6 +89,7 @@ typedef PH_ONLINE_JIT_BATCH32_FN *PPH_ONLINE_JIT_BATCH32_FN;
 )
 
 static
+_When_(Result != 0, _Post_satisfies_(return < 0))
 int32_t
 PhNormalizeOnlineJitResult(
     _In_ HRESULT Result
@@ -595,30 +596,36 @@ PhOnlineJitCheckProjectedSize(
 
     {
         PERFECT_HASH_TABLE Table = { 0 };
-        PERFECT_HASH_CONTEXT Solver = { 0 };
+        PPERFECT_HASH_CONTEXT Solver;
         PERFECT_HASH_KEYS Keys = { 0 };
         PH_FAST_RANGE_OPTIONS DefaultBanks = { 0 };
         PERFECT_HASH_TABLE_CREATE_PARAMETER SeedParam = { 0 };
 
+#ifdef PH_WINDOWS
+        C_ASSERT(__alignof(PERFECT_HASH_CONTEXT) <= MEMORY_ALLOCATION_ALIGNMENT);
+#endif
+
+        Solver = (PPERFECT_HASH_CONTEXT)calloc(1, sizeof(*Solver));
+        if (!Solver) {
+            return E_OUTOFMEMORY;
+        }
         if (Context->SeedCount > 0) {
-            Solver.UserSeeds = &SeedParam.AsValueArray;
+            Solver->UserSeeds = &SeedParam.AsValueArray;
         }
         Keys.NumberOfKeys.QuadPart = NumberOfKeys;
         Table.Keys = &Keys;
-        Table.Context = &Solver;
+        Table.Context = Solver;
         Table.GraphImpl = 3;
         Table.TableCreateFlags = CreateFlags;
         Table.State.UsingCacheSkew = (CreateFlags.UseCacheSkew != FALSE);
         Result = PhChm01InitializeFastRangeBanks(&Table,
                                                  Banks ? Banks : &DefaultBanks);
-        if (FAILED(Result)) {
-            return Result;
+        if (SUCCEEDED(Result) &&
+            Table.RequestedNumberOfTableElements.QuadPart <= NumberOfKeys) {
+            Result = PH_E_NUM_VERTICES_LESS_THAN_OR_EQUAL_NUM_EDGES;
         }
-
-        if (Table.RequestedNumberOfTableElements.QuadPart <= NumberOfKeys) {
-            return PH_E_NUM_VERTICES_LESS_THAN_OR_EQUAL_NUM_EDGES;
-        }
-        return S_OK;
+        free(Solver);
+        return Result;
     }
 }
 
@@ -1106,6 +1113,8 @@ Arguments:
 
     Flags - Supplies `PH_ONLINE_JIT_CUDA_SOURCE_FLAG_*` emission flags.
 
+    Capacity - Supplies the size of the zeroed output buffer in bytes.
+
     Base - Supplies the output buffer sized by `PhEstimatePilotCudaSourceBytes`.
 
     NumberOfBytesWrittenPointer - Receives the exact number of bytes emitted.
@@ -1121,7 +1130,8 @@ PhEmitOnlinePilotCudaSource(
     _In_ const PH_ONLINE_JIT_TABLE *Wrapper,
     _In_ PCSTRING Name,
     _In_ ULONG Flags,
-    _Out_ PCHAR Base,
+    _In_ ULONGLONG Capacity,
+    _Inout_updates_bytes_(Capacity) PCHAR Base,
     _Out_ PULONGLONG NumberOfBytesWrittenPointer
     )
 {
@@ -1162,6 +1172,7 @@ PhEmitOnlinePilotCudaSource(
     OmitTableData =
         ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0);
 
+    UNREFERENCED_PARAMETER(Capacity);
     Output = Base;
     DecimalString.Buffer = DecimalBuffer;
     DecimalString.Length = 0;
@@ -1871,7 +1882,8 @@ PhEmitOnlineCudaSource(
     _In_ PPERFECT_HASH_TABLE Table,
     _In_ PCSTRING Name,
     _In_ ULONG Flags,
-    _Out_ PCHAR Base,
+    _In_ ULONGLONG Capacity,
+    _Inout_updates_bytes_(Capacity) PCHAR Base,
     _Out_ PULONGLONG NumberOfBytesWrittenPointer
     )
 {
@@ -1917,6 +1929,7 @@ PhEmitOnlineCudaSource(
     Seed3Byte3 = ((Seed3 >> 16) & 0xff);
     Seed3Byte4 = ((Seed3 >> 24) & 0xff);
 
+    UNREFERENCED_PARAMETER(Capacity);
     Output = Base;
     DecimalString.Buffer = NULL;
     DecimalString.Length = 0;
@@ -3073,6 +3086,7 @@ PhOnlineJitCreateTable32(
 }
 
 static
+_Success_(return == 0)
 HRESULT
 PhCreateOnlineJitTableInternal(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
@@ -3260,6 +3274,7 @@ PhCreateOnlineJitTableInternal(
     return S_OK;
 }
 
+_Success_(return == 0)
 HRESULT
 PhCreateOnlineJitTable(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
@@ -3750,12 +3765,14 @@ PhOnlineJitGetCudaSourceEx(
         Result = PhEmitOnlinePilotCudaSource(Table,
                                              &Name,
                                              Flags,
+                                             AllocationSize,
                                              Buffer,
                                              &NumberOfBytesWritten);
     } else {
         Result = PhEmitOnlineCudaSource(Table->Table,
                                         &Name,
                                         Flags,
+                                        AllocationSize,
                                         Buffer,
                                         &NumberOfBytesWritten);
     }
@@ -3793,6 +3810,7 @@ PhOnlineJitGetCudaPtxSupportedFlags(
 }
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitGetCudaPtxEx(
     _In_ PH_ONLINE_JIT_TABLE *Table,
@@ -3992,6 +4010,7 @@ PhOnlineJitFreeCudaTableData(
     free(TableData);
 }
 
+_Success_(return == 0)
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitImportCompactPilot(
@@ -4666,6 +4685,7 @@ PhRunPilotScalar32(
 #endif
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitGetScalarIndex32Function(
     _In_ const PH_ONLINE_JIT_TABLE *Table,
@@ -4812,6 +4832,7 @@ PhOnlineJitIndex64(
 }
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitFind64(
     _In_ PH_ONLINE_JIT_TABLE *Table,
@@ -6549,30 +6570,29 @@ PhLookupCompiledBatch(
 {
     uint32_t Slots[512];
     uint32_t Selection;
-    SIZE_T Offset;
     BOOLEAN Wide;
 
     Wide = Width == sizeof(uint64_t);
-    Offset = 0;
-    while (Offset < Count) {
+    while (Count) {
         SIZE_T Length;
         SIZE_T Index;
-        const VOID *Input;
         HRESULT Result;
 
-        Length = min(Count - Offset, ARRAYSIZE(Slots));
-        Input = (const BYTE *)Keys + Offset * Width;
+        Length = Count;
+        if (Length > ARRAYSIZE(Slots)) {
+            Length = ARRAYSIZE(Slots);
+        }
         if (Table->PilotTable) {
-            PhRunPilotBatch(Table, Input, Slots, Length);
+            PhRunPilotBatch(Table, Keys, Slots, Length);
         } else {
             if (Wide) {
                 Result = PhOnlineJitIndex64BatchChmNoPrefetch(Table,
-                                                              Input,
+                                                              Keys,
                                                               Length,
                                                               Slots);
             } else {
                 Result = PhOnlineJitIndex32BatchChmNoPrefetch(Table,
-                                                              Input,
+                                                              Keys,
                                                               Length,
                                                               Slots);
             }
@@ -6589,14 +6609,14 @@ PhLookupCompiledBatch(
 
         if (Table->PilotTable && !Verify->Tags) {
             if (Verify->Entries) {
-                PhVerifyPackedPilot(Input, Wide, Verify->Entries, Slots,
-                                    Length, Rows + Offset);
+                PhVerifyPackedPilot(Keys, Wide, Verify->Entries, Slots,
+                                    Length, Rows);
             } else {
-                PhVerifyPilotKeys(Input, Wide, Verify->Keys, Verify->Rows,
-                                  Slots, Length, Rows + Offset);
+                PhVerifyPilotKeys(Keys, Wide, Verify->Keys, Verify->Rows,
+                                  Slots, Length, Rows);
             }
         } else {
-            const BYTE *Probes = Input;
+            const BYTE *Probes = Keys;
 
             if (Verify->Tags) {
                 PhPrefetchLookupTags(Verify,
@@ -6604,7 +6624,7 @@ PhLookupCompiledBatch(
                                      min(Length, 2 * PH_LOOKUP_BLOCK_SIZE));
             }
             Selection = PhWarmLookupSlots(Verify,
-                                          Input,
+                                          Keys,
                                           Wide,
                                           Table->PilotTable != NULL,
                                           min(Length, PH_LOOKUP_BLOCK_SIZE),
@@ -6612,6 +6632,7 @@ PhLookupCompiledBatch(
             for (Index = 0; Index < Length; Index += PH_LOOKUP_BLOCK_SIZE) {
                 SIZE_T Ahead = Index + PH_LOOKUP_BLOCK_SIZE;
                 SIZE_T Tag = Ahead + PH_LOOKUP_BLOCK_SIZE;
+                SIZE_T Remaining = Length - Index;
                 uint32_t NextSelection = 0;
 
                 if (Verify->Tags && Tag < Length) {
@@ -6631,17 +6652,22 @@ PhLookupCompiledBatch(
                         Slots + Ahead
                     );
                 }
+                if (Remaining > PH_LOOKUP_BLOCK_SIZE) {
+                    Remaining = PH_LOOKUP_BLOCK_SIZE;
+                }
                 PhRetireLookupSlots(Verify,
                                     Probes + Index * Width,
                                     Wide,
-                                    min(Length - Index, PH_LOOKUP_BLOCK_SIZE),
+                                    Remaining,
                                     Slots + Index,
                                     Selection,
-                                    Rows + Offset + Index);
+                                    Rows + Index);
                 Selection = NextSelection;
             }
         }
-        Offset += Length;
+        Keys = (const BYTE *)Keys + Length * Width;
+        Rows += Length;
+        Count -= Length;
     }
     return S_OK;
 }
@@ -6807,6 +6833,7 @@ PhLookupBatch(
 }
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitPrepareExactEntries(
     _In_ PH_ONLINE_JIT_TABLE *Table,
@@ -6898,6 +6925,8 @@ PhOnlineJitPrepareExactEntries(
 }
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
+_Pre_satisfies_(NumberOfKeys == 0 || (Keys && Verify && Rows))
 int32_t
 PhOnlineJitLookupExact32(
     _In_ PH_ONLINE_JIT_TABLE *Table,
@@ -6916,6 +6945,8 @@ PhOnlineJitLookupExact32(
 }
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
+_Pre_satisfies_(NumberOfKeys == 0 || (Keys && Verify && Rows))
 int32_t
 PhOnlineJitLookupExact64(
     _In_ PH_ONLINE_JIT_TABLE *Table,

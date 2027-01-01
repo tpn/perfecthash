@@ -550,7 +550,7 @@ typedef
 _Success_(return == 0)
 ULONG
 (CPHCALLTYPE TEST_COMPILED_PERFECT_HASH_TABLE)(
-    _In_opt_ BOOLEAN DebugBreakOnFailure
+    _In_ BOOLEAN DebugBreakOnFailure
     );
 /*++
 

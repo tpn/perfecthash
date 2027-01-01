@@ -181,12 +181,12 @@ typedef struct _PH_NEON_ARENA {
 typedef struct _PH_NEON_RAWDOG_CACHE {
     ULONG LastCandidateKey;
     ULONG UsedSlots;
-    SIZE_T PageBytes;
+    ULONG PageBytes;
+    BOOLEAN Disabled;
+    BYTE Reserved[3];
     PH_NEON_ARENA Arena;
     PH_NEON_ARENA Pending;
     struct _PH_NEON_RAWDOG_CACHE *Next;
-    BOOLEAN Disabled;
-    BYTE Reserved[7];
     PH_NEON_RAWDOG_SLOT Slots[PH_NEON_RAWDOG_CACHE_SLOTS];
 } PH_NEON_RAWDOG_CACHE;
 typedef PH_NEON_RAWDOG_CACHE *PPH_NEON_RAWDOG_CACHE;
@@ -1876,9 +1876,7 @@ PhNeonFreeCache(
 // loader lock, avoid diagnostics and leave process exit to the OS.
 //
 
-#if defined(PH_WINDOWS)
-_Use_decl_annotations_
-#else
+#if !defined(PH_WINDOWS)
 static
 __attribute__((destructor))
 #endif
@@ -1968,7 +1966,7 @@ PhNeonEnsureArenaSlot(
     _Inout_ PPH_NEON_RAWDOG_CACHE Cache
     )
 {
-    SIZE_T PageBytes;
+    ULONG PageBytes;
     SIZE_T ArenaBytes;
     PBYTE NewArena;
 
@@ -1984,18 +1982,21 @@ PhNeonEnsureArenaSlot(
 
         GetSystemInfo(&SystemInfo);
         PageBytes = (SystemInfo.dwPageSize >= PAGE_SIZE)
-            ? (SIZE_T)SystemInfo.dwPageSize
-            : (SIZE_T)PAGE_SIZE;
+            ? SystemInfo.dwPageSize
+            : PAGE_SIZE;
 #else
         long SysPage;
 
         SysPage = sysconf(_SC_PAGESIZE);
-        PageBytes = (SysPage > 0) ? (SIZE_T)SysPage : (SIZE_T)PAGE_SIZE;
+        if (SysPage > 0 && (SIZE_T)SysPage > UINT32_MAX) {
+            return FALSE;
+        }
+        PageBytes = (SysPage > 0) ? (ULONG)SysPage : PAGE_SIZE;
 #endif
         Cache->PageBytes = PageBytes;
     }
 
-    ArenaBytes = PageBytes * (SIZE_T)PH_NEON_RAWDOG_CACHE_SLOTS;
+    ArenaBytes = (SIZE_T)PageBytes * PH_NEON_RAWDOG_CACHE_SLOTS;
 
 #if defined(PH_WINDOWS)
     NewArena = (PBYTE)VirtualAlloc(NULL,
@@ -2229,6 +2230,7 @@ namespace {
 
 template<bool Classic, bool Assigned16, bool CompareHigh, ULONG Groups = 4>
 FORCEINLINE
+_Success_(return != FALSE)
 BOOLEAN
 PhNeonStoreAotBlock(
     _Out_writes_(Groups * (Assigned16 ? 4 : 8)) uint32_t *Dst,
@@ -2436,14 +2438,14 @@ PhNeonAotMsrxEvenRange32(
     Scale2 = vreinterpretq_s32_u32(Bias2);
     Bias2 = vaddq_u32(Bias2, vdupq_n_u32(Params->BipartiteOffset));
 
-    for (Edge = 0; Edge < VectorEnd4; Edge += 4) {
+    for (Edge = 0; (SIZE_T)Edge + 4 <= VectorEnd4; Edge += 4) {
         uint32x4_t Input;
         int32x4_t A;
         int32x4_t B;
         uint32x4_t Vertex1;
         uint32x4_t Vertex2;
 
-        Input = vld1q_u32((const uint32_t *)Keys);
+        Input = vld1q_u32((const uint32_t *)&Keys[Edge]);
         Input = veorq_u32(Input, Sign);
         A = vreinterpretq_s32_u32(vmulq_u32(Input, Seed1));
         B = vreinterpretq_s32_u32(vmulq_u32(Input, Seed2));
@@ -2451,9 +2453,7 @@ PhNeonAotMsrxEvenRange32(
         B = vqdmulhq_s32(B, Scale2);
         Vertex1 = vaddq_u32(Bias1, vreinterpretq_u32_s32(A));
         Vertex2 = vaddq_u32(Bias2, vreinterpretq_u32_s32(B));
-        PhNeonStorePairs32((uint32_t *)Output, Vertex1, Vertex2, TRUE);
-        Keys += 4;
-        Output += 4;
+        PhNeonStorePairs32((uint32_t *)&Output[Edge], Vertex1, Vertex2, TRUE);
     }
 
     return Edge;
@@ -2463,8 +2463,10 @@ static
 EDGE
 PhNeonAotMsrxFastRange(
     _In_reads_(VectorEnd16) PKEY Keys,
-    _Out_ PVOID Output,
-    _In_ ULONG VectorEnd16,
+    _Out_writes_bytes_(VectorEnd16 * (Assigned16 ? sizeof(VERTEX16_PAIR) :
+                                                  sizeof(VERTEX_PAIR)))
+        PVOID Output,
+    _In_range_(16, 0xfffffff0u) ULONG VectorEnd16,
     _In_ ULONG Seed1,
     _In_ ULONG Seed2,
     _In_ ULONG Bank1Vertices,
@@ -2488,7 +2490,7 @@ PhNeonAotMsrxFastRange(
     Out32 = (PVERTEX_PAIR)Output;
 
     if (Assigned16 != FALSE) {
-        for (Edge = 0; Edge < VectorEnd16; Edge += 16) {
+        for (Edge = 0; (SIZE_T)Edge + 16 <= VectorEnd16; Edge += 16) {
             uint32x4_t K0;
             uint32x4_t K1;
             uint32x4_t K2;
@@ -2527,7 +2529,7 @@ PhNeonAotMsrxFastRange(
                       PhNeonPackLow16Pairs(A3, B3));
         }
     } else {
-        for (Edge = 0; Edge < VectorEnd16; Edge += 16) {
+        for (Edge = 0; (SIZE_T)Edge + 16 <= VectorEnd16; Edge += 16) {
             uint32x4_t K0;
             uint32x4_t K1;
             uint32x4_t K2;
@@ -2719,8 +2721,13 @@ FORCEINLINE
 EDGE
 PhNeonRunAotGeneral16(
     _In_reads_(VectorEnd16) PKEY Keys,
-    _Out_ PVOID Output,
-    _In_ ULONG VectorEnd16,
+    _Out_writes_bytes_to_(
+        VectorEnd16 * (Spec->Assigned16 ?
+            sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR)),
+        return * (Spec->Assigned16 ?
+            sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR)))
+        PVOID Output,
+    _In_range_(16, 0xfffffff0u) ULONG VectorEnd16,
     _In_ PCPH_NEON_EMIT_SPEC Spec,
     _In_ PCPH_NEON_KERNEL_PARAMS Params,
     _In_ PH_NEON_HASH_VARIANT Variant
@@ -2754,7 +2761,7 @@ PhNeonRunAotGeneral16(
     Out32 = (PVERTEX_PAIR)Output;
 
     if (Spec->Layout == PhNeonLayoutFastRange) {
-        for (Edge = 0; Edge < VectorEnd16; Edge += 16) {
+        for (Edge = 0; (SIZE_T)Edge + 16 <= VectorEnd16; Edge += 16) {
             uint32x4_t A0;
             uint32x4_t B0;
             uint32x4_t A1;
@@ -2842,7 +2849,12 @@ FORCEINLINE
 EDGE
 PhNeonRunCleanup4(
     _In_reads_(VectorEnd4) PKEY Keys,
-    _Out_ PVOID Output,
+    _Out_writes_bytes_to_(
+        VectorEnd4 * (Spec->Assigned16 ?
+            sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR)),
+        return * (Spec->Assigned16 ?
+            sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR)))
+        PVOID Output,
     _In_ PH_NEON_HASH_VARIANT Variant,
     _In_ EDGE StartEdge,
     _In_ ULONG VectorEnd4,
@@ -2866,7 +2878,7 @@ PhNeonRunCleanup4(
     const auto Out16 = (PVERTEX16_PAIR)Output;
     const auto Out32 = (PVERTEX_PAIR)Output;
 
-    for (Edge = StartEdge; Edge < VectorEnd4; Edge += 4) {
+    for (Edge = StartEdge; (SIZE_T)Edge + 4 <= VectorEnd4; Edge += 4) {
         uint32x4_t Vertex1;
         uint32x4_t Vertex2;
 
@@ -2942,6 +2954,7 @@ PhNeonRunCleanup4(
     return Edge;
 }
 
+_Requires_exclusive_lock_held_(Graph->Lock)
 FORCEINLINE
 HRESULT
 HashKeysNeonDispatch(

@@ -17,6 +17,7 @@ SPDX-License-Identifier: Apache-2.0
 #include <vector>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <random>
 
 extern "C" HRESULT TestCreateArgvW(
@@ -45,7 +46,9 @@ protected:
         &printError_,
         &printMessage_,
         &module_);
-    ASSERT_GE(result, 0);
+    if (FAILED(result) || !classFactory_) {
+      FAIL() << "Bootstrap failed to return a class factory, hr=" << result;
+    }
 
     auto createInstance = classFactory_->Vtbl->CreateInstance;
     result = createInstance(
@@ -57,7 +60,9 @@ protected:
         &IID_PERFECT_HASH_CONTEXT,
 #endif
         reinterpret_cast<void **>(&context_));
-    ASSERT_GE(result, 0);
+    if (FAILED(result) || !context_) {
+      FAIL() << "CreateInstance failed to return a context, hr=" << result;
+    }
   }
 
   void TearDown() override {
@@ -144,6 +149,9 @@ protected:
     ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
         classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_KEYS),
         reinterpret_cast<void **>(&retryKeys_)));
+    if (!retryKeys_) {
+      FAIL() << "CreateInstance returned no keys";
+    }
     ASSERT_EQ(S_OK, retryKeys_->Vtbl->Load(retryKeys_, LoadFlags,
                                             &keysString, keySize));
     ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
@@ -432,6 +440,9 @@ TEST_F(PerfectHashArgvTests, Native64IndexDispatch) {
     SCOPED_TRACE(::testing::Message() << "Force32=" << Case.Force32
                                       << " Shift=" << Case.Shift);
     ASSERT_NO_FATAL_FAILURE(OpenRetryTable(File, sizeof(ULONGLONG), &LoadFlags));
+    if (!retryKeys_ || !retryTable_) {
+      FAIL() << "Missing native keys or table";
+    }
     PERFECT_HASH_KEYS_FLAGS KeyFlags = {};
     ASSERT_EQ(S_OK, retryKeys_->Vtbl->GetFlags(retryKeys_, sizeof(KeyFlags),
                                                &KeyFlags));
@@ -540,6 +551,9 @@ TEST_F(PerfectHashArgvTests, Native64ContextFlags) {
       ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
           classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_CONTEXT),
           reinterpret_cast<void **>(&Context)));
+      if (!Context) {
+        FAIL() << "CreateInstance returned no context";
+      }
       auto Flags = Omitted ? nullptr : &Disabled;
       HRESULT Result = Context->Vtbl->SetMaximumConcurrency(Context, 1);
       if (Result == S_OK) {
@@ -598,6 +612,170 @@ TEST_F(PerfectHashArgvTests, BinaryPublicationCountsUtf8Bytes) {
 }
 #endif
 
+UNICODE_STRING AsString(std::wstring &Name) {
+  UNICODE_STRING String = {};
+  String.Buffer = Name.data();
+  String.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
+  String.MaximumLength = String.Length + sizeof(WCHAR);
+  return String;
+}
+
+auto NewTestPath(PICLASSFACTORY Factory) {
+  PPERFECT_HASH_PATH Path = nullptr;
+  EXPECT_EQ(S_OK, Factory->Vtbl->CreateInstance(
+      Factory, nullptr, PH_TEST_IID(IID_PERFECT_HASH_PATH),
+      reinterpret_cast<void **>(&Path)));
+  auto Release = [](PPERFECT_HASH_PATH Value) { Value->Vtbl->Release(Value); };
+  return std::unique_ptr<PERFECT_HASH_PATH, decltype(Release)>(Path, Release);
+}
+
+TEST_F(PerfectHashArgvTests, PathCreateSizesParsedBaseAndClearsStream) {
+  auto Source = NewTestPath(classFactory_);
+  auto Dest = NewTestPath(classFactory_);
+  if (!Source || !Dest) {
+    FAIL() << "CreateInstance returned no path";
+  }
+#ifdef PH_WINDOWS
+  std::wstring Name = L"C:\\tmp\\A.keys:old";
+#else
+  std::wstring Name = L"/tmp/A.keys:old";
+#endif
+  auto Input = AsString(Name);
+  ASSERT_EQ(S_OK, Source->Vtbl->Copy(Source.get(), &Input, nullptr, nullptr));
+  std::wstring Suffix = L"abcdefghijklmnop.bin";
+  auto Extension = AsString(Suffix);
+  UNICODE_STRING Empty = {};
+  PCPERFECT_HASH_PATH_PARTS Parts = nullptr;
+  ASSERT_EQ(S_OK, Dest->Vtbl->Create(Dest.get(), Source.get(), nullptr, nullptr,
+                                     nullptr, nullptr, &Extension, &Empty,
+                                     &Parts, nullptr));
+  if (!Parts || !Parts->BaseNameA.Buffer || !Parts->BaseNameUpperA.Buffer) {
+    FAIL() << "Missing parsed base name";
+  }
+  EXPECT_EQ(0, Parts->StreamName.Length);
+  EXPECT_EQ(3 * sizeof(WCHAR), Parts->Extension.Length);
+  EXPECT_STREQ("A_abcdefghijklmnop", Parts->BaseNameA.Buffer);
+  EXPECT_STREQ("A_ABCDEFGHIJKLMNOP", Parts->BaseNameUpperA.Buffer);
+
+  auto Wide = NewTestPath(classFactory_);
+  if (!Wide) {
+    FAIL() << "CreateInstance returned no path";
+  }
+  std::wstring Base = L"\u0141-name";
+  auto Replacement = AsString(Base);
+  ASSERT_EQ(S_OK, Wide->Vtbl->Create(Wide.get(), Source.get(), nullptr, nullptr,
+                                     &Replacement, nullptr, nullptr, &Empty,
+                                     &Parts, nullptr));
+  if (!Parts || !Parts->BaseName.Buffer) {
+    FAIL() << "Missing wide base name";
+  }
+  EXPECT_EQ(L"\u0141_name", std::wstring(Parts->BaseName.Buffer,
+                                      Parts->BaseName.Length / sizeof(WCHAR)));
+  EXPECT_EQ(nullptr, Parts->BaseNameA.Buffer);
+}
+
+#ifdef PH_WINDOWS
+TEST_F(PerfectHashArgvTests, PathCreateChecksLengthAfterAddingDevicePrefix) {
+  auto Source = NewTestPath(classFactory_);
+  auto Dest = NewTestPath(classFactory_);
+  if (!Source || !Dest) {
+    FAIL() << "CreateInstance returned no path";
+  }
+  std::wstring Name = L"C:\\tmp\\A.keys";
+  auto Input = AsString(Name);
+  ASSERT_EQ(S_OK, Source->Vtbl->Copy(Source.get(), &Input, nullptr, nullptr));
+  std::wstring Dir = L"C:\\";
+  Dir.resize(32764, L'x');
+  auto Directory = AsString(Dir);
+  EXPECT_EQ(PH_E_STRING_BUFFER_OVERFLOW, Dest->Vtbl->Create(
+      Dest.get(), Source.get(), &Directory, nullptr, nullptr, nullptr,
+      nullptr, nullptr, nullptr, nullptr));
+}
+
+TEST_F(PerfectHashArgvTests, PathRejectsCurrentDriveRootedTableNames) {
+  for (std::wstring Name : {L"\\Demo.pht1", L"\\tables\\Demo.pht1"}) {
+    auto Source = NewTestPath(classFactory_);
+    if (!Source) {
+      FAIL() << "CreateInstance returned no path";
+    }
+    auto Input = AsString(Name);
+    EXPECT_EQ(PH_E_PATH_PARTS_EXTRACTION_FAILED,
+              Source->Vtbl->Copy(Source.get(), &Input, nullptr, nullptr));
+  }
+}
+
+TEST_F(PerfectHashArgvTests, CreatesExtendedDrivePathParents) {
+  ASSERT_NO_FATAL_FAILURE(CreateRetryDirectory());
+  const auto Target = retryDirectory_ / "new" / "child" / "out";
+  auto Name = L"\\\\?\\" + Target.wstring();
+  auto Directory = AsString(Name);
+  ASSERT_EQ(S_OK, context_->Vtbl->SetBaseOutputDirectory(context_, &Directory));
+  EXPECT_TRUE(std::filesystem::is_directory(Target));
+}
+#else
+TEST_F(PerfectHashArgvTests, PathCopyAndCreateKeepRootAndRelativeNames) {
+  for (std::wstring Name : {L"/k.keys", L"/tmp", L"k.keys", L"k", L"ab",
+                            L".", L".."}) {
+    auto Source = NewTestPath(classFactory_);
+    auto Dest = NewTestPath(classFactory_);
+    if (!Source || !Dest) {
+      FAIL() << "CreateInstance returned no path";
+    }
+    auto Input = AsString(Name);
+    Input.MaximumLength = Input.Length;
+    PCPERFECT_HASH_PATH_PARTS Parts = nullptr;
+    ASSERT_EQ(S_OK, Source->Vtbl->Copy(Source.get(), &Input, &Parts, nullptr));
+    if (!Parts) {
+      FAIL() << "Missing path parts";
+    }
+    EXPECT_EQ(Name.front() == L'/' ? sizeof(WCHAR) : 0, Parts->Directory.Length);
+    ASSERT_EQ(S_OK, Dest->Vtbl->Create(Dest.get(), Source.get(), nullptr, nullptr,
+                                       nullptr, nullptr, nullptr, nullptr,
+                                       &Parts, nullptr));
+    if (!Parts || !Parts->FullPath.Buffer) {
+      FAIL() << "Missing full path";
+    }
+    EXPECT_EQ(Name, Parts->FullPath.Buffer);
+  }
+}
+
+TEST_F(PerfectHashArgvTests, PathRejectsEmptyResultAfterRemovingExtension) {
+  auto Source = NewTestPath(classFactory_);
+  auto Dest = NewTestPath(classFactory_);
+  if (!Source || !Dest) {
+    FAIL() << "CreateInstance returned no path";
+  }
+  std::wstring Name = L".keys";
+  auto Input = AsString(Name);
+  ASSERT_EQ(S_OK, Source->Vtbl->Copy(Source.get(), &Input, nullptr, nullptr));
+  UNICODE_STRING Empty = {};
+  EXPECT_EQ(E_INVALIDARG, Dest->Vtbl->Create(
+      Dest.get(), Source.get(), nullptr, nullptr, nullptr, nullptr,
+      &Empty, nullptr, nullptr, nullptr));
+}
+
+TEST_F(PerfectHashArgvTests, GeneratedFilesIgnoreColonInOutputDirectory) {
+  ASSERT_NO_FATAL_FAILURE(CreateRetryDirectory());
+  const auto File = retryDirectory_ / "Example.keys";
+  const auto Output = retryDirectory_ / "run:1.2";
+  {
+    const ULONG Keys[] = {1, 3, 5, 7};
+    std::ofstream Stream(File, std::ios::binary);
+    Stream.write(reinterpret_cast<const char *>(Keys), sizeof(Keys));
+    ASSERT_TRUE(Stream.good());
+  }
+  ASSERT_EQ(S_OK, RunTableCreate({
+      "PerfectHashCreate", File.string(), Output.string(), "Chm01",
+      "MultiplyShiftR", "And", "1", "--Quiet"}));
+  EXPECT_TRUE(HasCsvReport(Output));
+  const std::string Table = "Example_Chm01_MultiplyShiftR_And";
+  EXPECT_TRUE(std::filesystem::is_regular_file(
+      Output / Table / "CMakeLists.txt"));
+  EXPECT_TRUE(std::filesystem::is_regular_file(
+      Output / Table / (Table + ".pht1:Info")));
+}
+#endif
+
 TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
   std::random_device Entropy;
   const auto Root = std::filesystem::temp_directory_path() /
@@ -617,13 +795,6 @@ TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
                          PerfectHashHashMultiplyShiftRFunctionId,
                          PerfectHashAndMaskFunctionId, retryKeys_, &Flags, nullptr));
 
-  auto AsString = [](std::wstring &Name) {
-    UNICODE_STRING String = {};
-    String.Buffer = Name.data();
-    String.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
-    String.MaximumLength = String.Length + sizeof(WCHAR);
-    return String;
-  };
   const auto File = Root / "Existing.txt";
   std::ofstream(File) << "keep";
   ASSERT_TRUE(std::filesystem::is_regular_file(File));
@@ -641,7 +812,13 @@ TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
   PPERFECT_HASH_PATH Path = nullptr;
   PPERFECT_HASH_PATH Original = nullptr;
   ASSERT_EQ(S_OK, context_->Vtbl->GetBaseOutputDirectory(context_, &Directory));
+  if (!Directory) {
+    FAIL() << "Missing base output directory";
+  }
   ASSERT_EQ(S_OK, Directory->Vtbl->GetPath(Directory, &Original));
+  if (!Original) {
+    FAIL() << "Missing original directory path";
+  }
   EXPECT_EQ(PH_E_DIRECTORY_ALREADY_SET,
             Directory->Vtbl->Create(Directory, Original, nullptr));
   EXPECT_EQ(PH_E_DIRECTORY_ALREADY_SET,
@@ -659,10 +836,16 @@ TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
   ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
       classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_DIRECTORY),
       reinterpret_cast<void **>(&Reopened)));
+  if (!Reopened) {
+    FAIL() << "CreateInstance returned no directory";
+  }
   PPERFECT_HASH_PATH FilePath = nullptr;
   ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
       classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_PATH),
       reinterpret_cast<void **>(&FilePath)));
+  if (!FilePath) {
+    FAIL() << "CreateInstance returned no path";
+  }
   ASSERT_EQ(S_OK, FilePath->Vtbl->Copy(FilePath, &Invalid, nullptr, nullptr));
   EXPECT_EQ(PH_E_SYSTEM_CALL_FAILED,
             Reopened->Vtbl->Open(Reopened, FilePath, nullptr));
@@ -1058,6 +1241,9 @@ TEST_F(PerfectHashArgvTests, FailedFileCreateRegeneratesSharedFiles) {
   ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
       classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_TABLE),
       reinterpret_cast<void **>(&retryTable_)));
+  if (!retryTable_) {
+    FAIL() << "CreateInstance returned no retry table";
+  }
   tableVtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
   params[0] = {};
   params[0].Id = TableCreateParameterSeedsId;
@@ -1263,6 +1449,10 @@ TEST_F(PerfectHashArgvTests, RngParametersPreserveUnsignedValues) {
   ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
       classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_ALLOCATOR),
       reinterpret_cast<void **>(&params.Allocator)));
+  const auto Allocator = params.Allocator;
+  if (!Allocator) {
+    FAIL() << "CreateInstance returned no allocator";
+  }
   auto result = TestExtractTableCreateArgsFromArgvW(
       context_, static_cast<ULONG>(argv.size()), argv.data(), argv[0],
       &keys, &out, &algorithm, &hash, &mask, &concurrency, &contextFlags,
@@ -1284,9 +1474,9 @@ TEST_F(PerfectHashArgvTests, RngParametersPreserveUnsignedValues) {
                 params.Params[7].Id);
       EXPECT_EQ(0xFFFFFFFFu, params.Params[7].AsULong);
     }
-    params.Allocator->Vtbl->Free(params.Allocator, params.Params);
+    Allocator->Vtbl->Free(Allocator, params.Params);
   }
-  params.Allocator->Vtbl->Release(params.Allocator);
+  Allocator->Vtbl->Release(Allocator);
 }
 #undef PH_TEST_IID
 
@@ -1428,6 +1618,9 @@ TEST_F(PerfectHashArgvTests, ValidatesMinimumKeysPathLengthBeforeLoading) {
     keys.Buffer = path.data();
     keys.Length = static_cast<USHORT>(path.size() * sizeof(WCHAR));
     keys.MaximumLength = keys.Length + sizeof(WCHAR);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     return context_->Vtbl->TableCreate(
         context_, &keys, nullptr, PerfectHashChm01AlgorithmId,
         PerfectHashHashMultiplyShiftRFunctionId, PerfectHashAndMaskFunctionId,
@@ -2186,7 +2379,9 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
            "--BestCoverageType=HighestGpuSectorRank",
            "--BestCoverageAttempts=1"}));
   {
-    const auto [headers, row] = parseFirstCsv(tableOut);
+    const auto Csv = parseFirstCsv(tableOut);
+    const auto &headers = Csv.first;
+    const auto &row = Csv.second;
     ASSERT_EQ(headers.size(), row.size());
     auto colVal = [&](const std::string &name) -> std::string {
       for (size_t i = 0; i < headers.size(); ++i) {
@@ -2315,7 +2510,9 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
         Args.push_back("--BestCoverageAttempts=1");
       }
       ASSERT_EQ(S_OK, runFreshContext(false, Args));
-      const auto [Columns, Values] = parseFirstCsv(Output);
+      const auto Row = parseFirstCsv(Output);
+      const auto &Columns = Row.first;
+      const auto &Values = Row.second;
       ASSERT_EQ(Columns.size(), Values.size());
       auto Field = [&](const std::string &Name) -> std::string {
         for (size_t Index = 0; Index < Columns.size(); ++Index) {
@@ -2643,7 +2840,9 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
            "--BestCoverageType=HighestGpuSectorRank",
            "--BestCoverageAttempts=1"}));
   {
-    const auto [headers, row] = parseFirstCsv(bulkOut);
+    const auto Csv = parseFirstCsv(bulkOut);
+    const auto &headers = Csv.first;
+    const auto &row = Csv.second;
     ASSERT_EQ(headers.size(), row.size());
     auto colVal = [&](const std::string &name) -> std::string {
       for (size_t i = 0; i < headers.size(); ++i) {
@@ -2714,7 +2913,9 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
            "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
            "--SkipTestAfterCreate", "--FixedAttempts=5"}));
   {
-    const auto [headers, row] = parseFirstCsv(ordinaryOut);
+    const auto Csv = parseFirstCsv(ordinaryOut);
+    const auto &headers = Csv.first;
+    const auto &row = Csv.second;
     ASSERT_EQ(headers.size(), row.size());
     auto colVal = [&](const std::string &name) -> std::string {
       for (size_t i = 0; i < headers.size(); ++i) {

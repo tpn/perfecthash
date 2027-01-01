@@ -314,6 +314,7 @@ BuildClampedHostFeatures(
     BOOLEAN DisableSve;
     BOOLEAN DisableSve2;
     const char *FinalDisable = "";
+    size_t DisableLength;
     size_t Length;
     char *Buffer;
     char *Cursor;
@@ -344,7 +345,11 @@ BuildClampedHostFeatures(
         HostFeatures = "";
     }
     Length = strlen(HostFeatures);
-    Buffer = (char *)malloc(Length + strlen(FinalDisable) + 2);
+    DisableLength = strlen(FinalDisable);
+    if (DisableLength > SIZE_MAX - 2 || Length > SIZE_MAX - 2 - DisableLength) {
+        return E_OUTOFMEMORY;
+    }
+    Buffer = (char *)malloc(Length + DisableLength + 2);
     if (!Buffer) {
         return E_OUTOFMEMORY;
     }
@@ -403,7 +408,7 @@ BuildClampedHostFeatures(
         if (Length) {
             Buffer[Length++] = ',';
         }
-        strcpy(Buffer + Length, FinalDisable);
+        memcpy(Buffer + Length, FinalDisable, DisableLength + 1);
     }
     *ClampedFeatures = Buffer;
     return S_OK;
@@ -5141,9 +5146,11 @@ PerfectHashTableHashJitInterfaceQueryInterface(
     PVOID *Interface
     )
 {
-    if (!ARGUMENT_PRESENT(Jit) ||
-        !ARGUMENT_PRESENT(Jit->Table) ||
-        !ARGUMENT_PRESENT(Interface)) {
+    if (!ARGUMENT_PRESENT(Interface)) {
+        return E_POINTER;
+    }
+    if (!ARGUMENT_PRESENT(Jit) || !ARGUMENT_PRESENT(Jit->Table)) {
+        *Interface = NULL;
         return E_POINTER;
     }
 
@@ -5187,7 +5194,11 @@ PerfectHashTableHashJitInterfaceCreateInstance(
     PVOID *Interface
     )
 {
+    if (!ARGUMENT_PRESENT(Interface)) {
+        return E_POINTER;
+    }
     if (!ARGUMENT_PRESENT(Jit) || !ARGUMENT_PRESENT(Jit->Table)) {
+        *Interface = NULL;
         return E_POINTER;
     }
 

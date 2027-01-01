@@ -45,13 +45,16 @@ FailExtend(
 //
 
 static
+_Success_(return != FALSE)
 BOOLEAN
 EmitFile(
     _Inout_ PPERFECT_HASH_CONTEXT Context,
     _In_ PFILE_WORK_ITEM Item,
     _In_ PFILE_WORK_CALLBACK_IMPL Callback,
-    _In_ PCSZ Suffix,
-    _In_ BOOLEAN WriteFiles
+    _In_z_ PCSZ Suffix,
+    _In_ BOOLEAN WriteFiles,
+    _Out_writes_z_(Capacity) PCHAR Output,
+    _In_ SIZE_T Capacity
     )
 {
     CHAR Name[256];
@@ -62,15 +65,20 @@ EmitFile(
     int Length;
 
     File = *Item->FilePointer;
+    if ((ULONGLONG)File->FileInfo.EndOfFile.QuadPart > Capacity) {
+        return FALSE;
+    }
+    File->BaseAddress = Output;
     File->NumberOfBytesWritten.QuadPart = 0;
     if (FAILED(Callback(Context, Item))) {
         return FALSE;
     }
     Size = (SIZE_T)File->NumberOfBytesWritten.QuadPart;
-    if (!Size || Size >= (SIZE_T)File->FileInfo.EndOfFile.QuadPart) {
+    if (!Size || Size >= Capacity || File->BaseAddress != Output ||
+        Size >= (SIZE_T)File->FileInfo.EndOfFile.QuadPart) {
         return FALSE;
     }
-    ((PCHAR)File->BaseAddress)[Size] = '\0';
+    Output[Size] = '\0';
     if (!WriteFiles) {
         return TRUE;
     }
@@ -88,7 +96,7 @@ EmitFile(
 #endif
         return FALSE;
     }
-    Written = fwrite(File->BaseAddress, 1, Size, Stream);
+    Written = fwrite(Output, 1, Size, Stream);
     return (fclose(Stream) == 0 && Written == Size);
 }
 
@@ -192,7 +200,7 @@ CheckAsymmetric(
 
     Info->Bank2Elements += 16;
     Success = (EmitFile(Context, Item, SaveSystemVerilogFileChm01, ".sv",
-                        FALSE) &&
+                        FALSE, Output, sizeof(Output)) &&
                strstr(Output, " BANK1_ELEMENTS = 3072;") &&
                strstr(Output, " BANK2_ELEMENTS = 5120;") &&
                strstr(Output, " BANK2_DEPTH = 33'd1 << BANK2_ADDR_BITS;") &&
@@ -254,7 +262,6 @@ CheckDirect64(
     Path.TableNameA.MaximumLength = (USHORT)(Length + 1);
     File = *Item->FilePointer;
     File->Path = &Path;
-    File->BaseAddress = Output;
     File->FileInfo.EndOfFile.QuadPart = sizeof(Output);
 
     Table = Context->Table;
@@ -282,7 +289,7 @@ CheckDirect64(
     Graph.Seeds[2] = (60UL << 8) | 61UL;
 
     if (!EmitFile(Context, Item, SaveSystemVerilogFileChm01, ".sv",
-                  WriteFiles) ||
+                  WriteFiles, Output, sizeof(Output)) ||
         !strstr(Output, " KEY_BITS = 64;") ||
         !strstr(Output, "tag_rom[2] = 64'hA000000000000001;") ||
         (strstr(Output, "SEED3_BYTE2 & (KEY_BITS-1)") != NULL) != ShiftR) {
@@ -290,9 +297,10 @@ CheckDirect64(
     }
 
     return (EmitFile(Context, Item, SaveCppHeaderOnlyFileChm01,
-                     "_CppHeaderOnly.hpp", WriteFiles) &&
+                     "_CppHeaderOnly.hpp", WriteFiles, Output,
+                     sizeof(Output)) &&
             EmitFile(Context, Item, SaveSystemVerilogTestFileChm01,
-                     "_SvTest.cpp", WriteFiles));
+                     "_SvTest.cpp", WriteFiles, Output, sizeof(Output)));
 }
 
 int

@@ -765,7 +765,7 @@ Return Value:
     ULONGLONG TableElements = 0;
     BOOLEAN SawPreset = FALSE;
 #ifdef PH_WINDOWS
-    BOOLEAN OwnLowMemoryEvent = FALSE;
+    HANDLE OwnedLowMemoryEvent = NULL;
 #endif
     static const PERFECT_HASH_TABLE_CREATE_PARAMETERS EmptyParameters = {
         sizeof(PERFECT_HASH_TABLE_CREATE_PARAMETERS),
@@ -1197,7 +1197,7 @@ Return Value:
         if (FAILED(Result)) {
             goto Error;
         }
-        OwnLowMemoryEvent = TRUE;
+        OwnedLowMemoryEvent = Context->LowMemoryEvent;
     }
 #endif
 
@@ -1333,8 +1333,8 @@ Error:
 End:
 
 #ifdef PH_WINDOWS
-    if (OwnLowMemoryEvent) {
-        if (!CloseEvent(Context->LowMemoryEvent)) {
+    if (OwnedLowMemoryEvent) {
+        if (!CloseEvent(OwnedLowMemoryEvent)) {
             SYS_ERROR(CloseHandle);
         }
         Context->LowMemoryEvent = NULL;

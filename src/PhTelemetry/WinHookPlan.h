@@ -30,6 +30,7 @@ typedef struct _PH_WIN_RELOCATION {
 typedef const PH_WIN_RELOCATION *PCPH_WIN_RELOCATION;
 
 #if defined(PH_WIN_HOOK_AGENT)
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhWinPlanX64PrologueHook(
     _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
@@ -42,6 +43,7 @@ PhWinPlanX64PrologueHook(
     _Inout_ PPH_WIN_RELOCATION Info
     );
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhWinPlanArm64PrologueHook(
     _In_reads_bytes_(AvailableBytes) const uint8_t *Code,

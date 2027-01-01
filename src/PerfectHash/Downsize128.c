@@ -128,7 +128,10 @@ PhTryProjection128(
     uint64_t *Values;
     HRESULT Result = PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED;
 
-    Values = (uint64_t *)malloc(Count * sizeof(*Values));
+    if (Count > SIZE_MAX / sizeof(*Values)) {
+        return E_INVALIDARG;
+    }
+    Values = (uint64_t *)calloc(Count, sizeof(*Values));
     if (!Values) {
         return E_OUTOFMEMORY;
     }
@@ -278,7 +281,7 @@ PhProjectKeys128(
     _In_reads_(Count) const PH_KEY128 *Keys,
     _In_ SIZE_T Count,
     _In_ const PH_DOWNSIZE_PLAN128 *Plan,
-    _Out_ PVOID Projected
+    _Out_writes_bytes_(Count * (Plan->OutputBits / 8)) PVOID Projected
     )
 {
     SIZE_T Index;
@@ -295,6 +298,7 @@ PhProjectKeys128(
 }
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhDownsizeKeys128(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
@@ -302,7 +306,7 @@ PhDownsizeKeys128(
     _In_ uint64_t NumberOfKeys,
     _In_ uint32_t OutputBits,
     _Out_ PH_DOWNSIZE_PLAN128 *Plan,
-    _Out_opt_ void *Projected
+    _Out_writes_bytes_opt_(NumberOfKeys * (OutputBits / 8)) void *Projected
     )
 {
     HRESULT Result;
@@ -325,6 +329,7 @@ PhDownsizeKeys128(
 }
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitCreateTable128(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
@@ -343,6 +348,7 @@ PhOnlineJitCreateTable128(
 }
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitCreateTable128Ex(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
@@ -422,7 +428,7 @@ PhOnlineJitCreateTable128Ex(
             goto Scatter;
         }
         if (Result != PH_E_DUPLICATE_KEYS_DETECTED &&
-            Result != PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED) {
+            Result != (HRESULT)PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED) {
             return Result;
         }
     }
@@ -571,6 +577,7 @@ End:
 }
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitGetDownsizePlan128(
     _In_ PH_ONLINE_JIT_TABLE *Table,
@@ -632,6 +639,7 @@ PhIndexProjected128(
     return PhOnlineJitIndex64(Table, Projected, Index);
 }
 
+_Success_(return == 0)
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitIndex128(
@@ -659,12 +667,15 @@ PhOnlineJitIndex128(
 }
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitIndex128Batch(
     _In_ PH_ONLINE_JIT_TABLE *Table,
-    _In_reads_(NumberOfKeys) const PH_KEY128 *Keys,
+    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const PH_KEY128 *Keys,
     _In_ size_t NumberOfKeys,
-    _Out_writes_(NumberOfKeys) uint32_t *Indexes
+    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Indexes
     )
 {
     uint64_t Wide[64];
@@ -718,12 +729,15 @@ PhOnlineJitIndex128Batch(
 }
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitFind128Batch(
     _In_ PH_ONLINE_JIT_TABLE *Table,
-    _In_reads_(NumberOfKeys) const PH_KEY128 *Keys,
+    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const PH_KEY128 *Keys,
     _In_ size_t NumberOfKeys,
-    _Out_writes_(NumberOfKeys) uint32_t *Indexes
+    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Indexes
     )
 {
     SIZE_T Count;
@@ -751,6 +765,7 @@ PhOnlineJitFind128Batch(
 }
 
 PH_ONLINE_JIT_API
+_Success_(return == 0)
 int32_t
 PhOnlineJitFind128(
     _In_ PH_ONLINE_JIT_TABLE *Table,

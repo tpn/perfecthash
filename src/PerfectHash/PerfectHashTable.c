@@ -114,6 +114,7 @@ End:
 }
 
 // File save callbacks publish these ownership bits concurrently.
+_Use_decl_annotations_
 VOID
 PerfectHashTablePublishOwnedData(
     PPERFECT_HASH_TABLE Table,
@@ -141,6 +142,7 @@ PerfectHashTablePublishOwnedData(
 
 // Release allocations owned by creation even when it did not reach Created.
 // Clearing ownership permits a failed table object to be retried safely.
+_Use_decl_annotations_
 VOID
 PerfectHashTableReleaseOwnedData(
     PPERFECT_HASH_TABLE Table
@@ -204,6 +206,7 @@ PerfectHashTableReleaseOwnedData(
 }
 
 // File work is drained and directories are closed before this is called.
+_Use_decl_annotations_
 VOID
 PerfectHashTableReleaseFiles(
     PPERFECT_HASH_TABLE Table
@@ -474,7 +477,7 @@ Return Value:
             CountNumberOfLongLongDigitsInline(NumberOfTableElements->QuadPart)
         );
         TableSuffixLength.LongPart += (
-            sizeof(L'_') +
+            sizeof(WCHAR) +
             (NumberOfElementsDigits * sizeof(WCHAR))
         );
     }
@@ -482,7 +485,7 @@ Return Value:
     if (IsValidPerfectHashAlgorithmId(AlgorithmId)) {
         AlgorithmName = (PUNICODE_STRING)AlgorithmNames[AlgorithmId];
         TableSuffixLength.LongPart += (
-            sizeof(L'_') +
+            sizeof(WCHAR) +
             AlgorithmName->Length
         );
     }
@@ -490,7 +493,7 @@ Return Value:
     if (IsValidPerfectHashHashFunctionId(HashFunctionId)) {
         HashFunctionName = (PUNICODE_STRING)HashFunctionNames[HashFunctionId];
         TableSuffixLength.LongPart += (
-            sizeof(L'_') +
+            sizeof(WCHAR) +
             HashFunctionName->Length
         );
     }
@@ -498,7 +501,7 @@ Return Value:
     if (IsValidPerfectHashMaskFunctionId(MaskFunctionId)) {
         MaskFunctionName = (PUNICODE_STRING)MaskFunctionNames[MaskFunctionId];
         TableSuffixLength.LongPart += (
-            sizeof(L'_') +
+            sizeof(WCHAR) +
             MaskFunctionName->Length
         );
     }
@@ -510,7 +513,7 @@ Return Value:
             goto Error;
         }
         TableSuffixLength.LongPart += (
-            sizeof(L'_') +
+            sizeof(WCHAR) +
             AdditionalSuffix->Length
         );
     }
@@ -532,7 +535,7 @@ Return Value:
 
     if (NumberOfElementsDigits) {
         *Dest++ = L'_';
-        Suffix->Length += sizeof(L'_');
+        Suffix->Length += sizeof(WCHAR);
 
         Success = (
             AppendLongLongIntegerToUnicodeString(

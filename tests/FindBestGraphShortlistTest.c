@@ -356,6 +356,7 @@ CheckSelection(
 }
 
 static
+_Success_(return == S_OK)
 HRESULT
 Solve(
     _In_ PPERFECT_HASH_CONTEXT Context,
@@ -364,17 +365,18 @@ Solve(
     _In_ COVERAGE_TYPE Type,
     _In_ BOOLEAN Tune,
     _In_opt_ PTABLE_INFO_ON_DISK Replay,
-    _Out_ PPERFECT_HASH_TABLE *Table
+    _Outptr_ PPERFECT_HASH_TABLE *TablePointer
     )
 {
     HRESULT Result;
     ULONG Count = 0;
     PGRAPH_LOAD_NEW_SEEDS LoadSeeds;
+    PPERFECT_HASH_TABLE Table = NULL;
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[12] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
-    *Table = NULL;
+    *TablePointer = NULL;
     Result = Context->Vtbl->SetMaximumConcurrency(Context,
                                                    Tune ? Test->Workers : 1);
     if (FAILED(Result)) {
@@ -459,7 +461,7 @@ Solve(
     Result = Context->Vtbl->CreateInstance(Context,
                                             NULL,
                                             &IID_PERFECT_HASH_TABLE,
-                                            PPV(Table));
+                                            PPV(&Table));
     if (FAILED(Result)) {
         return Result;
     }
@@ -468,8 +470,8 @@ Solve(
         ReplayInfo = Replay;
         GraphInterface.LoadNewSeeds = ReplaySeeds;
     }
-    Result = (*Table)->Vtbl->Create(
-        *Table,
+    Result = Table->Vtbl->Create(
+        Table,
         Context,
         PerfectHashChm01AlgorithmId,
         PerfectHashHashXorShiftMultiplyRXFunctionId,
@@ -480,6 +482,11 @@ Solve(
     );
     GraphInterface.LoadNewSeeds = LoadSeeds;
     ReplayInfo = NULL;
+    if (Result == S_OK) {
+        *TablePointer = Table;
+    } else {
+        RELEASE(Table);
+    }
     return Result;
 }
 

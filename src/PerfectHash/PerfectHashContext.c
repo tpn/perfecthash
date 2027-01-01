@@ -24,6 +24,9 @@ Abstract:
 #include "stdafx.h"
 #include "bsthreadpool.h"
 #include <stdint.h>
+#ifdef PH_WINDOWS
+#include <intsafe.h>
+#endif
 
 //
 // Forward definition of various callbacks we implement in this module.
@@ -3008,7 +3011,7 @@ Return Value:
 {
     HRESULT Result;
     PWCHAR WideOutput;
-    CHAR TimestampBuffer[RTL_TIMESTAMP_FORMAT_FILE_SUFFIX_LENGTH];
+    CHAR TimestampBuffer[RTL_TIMESTAMP_FORMAT_FILE_SUFFIX_LENGTH] = { 0 };
     WCHAR SuffixBuffer[64] = { 0 };
     STRING TimestampA = { 0 };
     UNICODE_STRING SuffixW;
@@ -3113,7 +3116,7 @@ Return Value:
     // Convert the char timestamp to a wide timestamp.
     //
 
-    if (TableValuesSuffix.Length + sizeof(WCHAR) * sizeof(TimestampBuffer) >
+    if (TableValuesSuffix.Length + TimestampA.MaximumLength * sizeof(WCHAR) >
         sizeof(SuffixBuffer)) {
         Result = PH_E_STRING_BUFFER_TOO_SMALL;
         goto Error;
@@ -3320,6 +3323,7 @@ ResolveCallbackModes(
     PBYTE Buffer;
     ULONG Index;
     ULONG Stride;
+    SIZE_T Bytes;
     SIZE_T Width;
     SIZE_T Count;
     const PCSZ *Names = Atomic;
@@ -3392,15 +3396,19 @@ ResolveCallbackModes(
         return E_INVALIDARG;
     }
 
-    if (Count > (UINT32_MAX - FUNCTION_HOOK_COUNTER_HEADER_SIZE -
-                 (CACHE_LINE_SIZE - 1)) / Width) {
+    if (FAILED(SizeTMult(Count, Width, &Bytes)) ||
+        Bytes > UINT32_MAX - FUNCTION_HOOK_COUNTER_HEADER_SIZE -
+                (CACHE_LINE_SIZE - 1)) {
         return E_OUTOFMEMORY;
     }
-    Stride = (ULONG)ALIGN_UP(FUNCTION_HOOK_COUNTER_HEADER_SIZE + Count * Width,
+    Stride = (ULONG)ALIGN_UP(FUNCTION_HOOK_COUNTER_HEADER_SIZE + Bytes,
                              CACHE_LINE_SIZE);
+    if (FAILED(SizeTMult(Stride, CALLBACK_COUNTER_ROWS, &Bytes))) {
+        return E_OUTOFMEMORY;
+    }
 
     Buffer = VirtualAlloc(NULL,
-                          (SIZE_T)Stride * CALLBACK_COUNTER_ROWS,
+                          Bytes,
                           MEM_RESERVE | MEM_COMMIT,
                           PAGE_READWRITE);
     if (!Buffer) {

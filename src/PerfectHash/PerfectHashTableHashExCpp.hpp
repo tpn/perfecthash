@@ -76,9 +76,9 @@ GraphCuHashKey(
 {
     using VertexType = typename GraphType::VertexType;
     constexpr bool ShiftR = HashId == PerfectHashHashMultiplyShiftRFunctionId;
-    const ULONG Shift1 = GraphSeeds.Seed3Bytes.Byte1 & 31u;
-    const ULONG Shift2 = GraphSeeds.Seed3Bytes.Byte2 & 31u;
-    const ULONG Shift3 = GraphSeeds.Seed3Bytes.Byte3 & 31u;
+    [[maybe_unused]] const ULONG Shift1 = GraphSeeds.Seed3Bytes.Byte1 & 31u;
+    [[maybe_unused]] const ULONG Shift2 = GraphSeeds.Seed3Bytes.Byte2 & 31u;
+    [[maybe_unused]] const ULONG Shift3 = GraphSeeds.Seed3Bytes.Byte3 & 31u;
     typename GraphType::VertexPairType Pair;
     ULONG A = Key;
     ULONG B = Key;

@@ -278,6 +278,7 @@ GraphCaptureSolvedTime(
     return S_OK;
 }
 
+_Requires_exclusive_lock_held_(Graph->Lock)
 VOID
 GraphCalculateSolvedCoverage(
     _Inout_ PGRAPH Graph
@@ -1260,6 +1261,7 @@ GraphStampEndpointLines(
 
 template<typename PairType, ULONG ElementShift>
 static
+_Success_(return != FALSE)
 BOOLEAN
 GraphCalculateWindowedUnits(
     _In_ PGRAPH Graph,
@@ -1453,6 +1455,7 @@ GraphTouchEndpointPage(
 
 template<typename PairType, ULONG ElementShift>
 static
+_Success_(return != FALSE)
 BOOLEAN
 GraphSimulateEndpointDtlb(
     _In_ PGRAPH Graph,
@@ -3690,6 +3693,7 @@ GraphGetReplacementForNewBest(
 }
 
 static
+_Requires_exclusive_lock_held_(Graph->Lock)
 HRESULT
 GraphFinalizeCandidate(
     _Inout_ PGRAPH Graph,
@@ -3906,6 +3910,7 @@ GraphReachedHighestCoverageLimit(
 }
 
 template<typename Traits>
+_Requires_exclusive_lock_held_(Graph->Lock)
 HRESULT
 GraphRegisterSolvedImpl(
     _In_ PGRAPH Graph,
@@ -4604,6 +4609,7 @@ CheckLimit:
 
 EXTERN_C_BEGIN
 
+_Requires_exclusive_lock_held_(Graph->Lock)
 HRESULT
 GraphRegisterSolvedCore(
     _In_ PGRAPH Graph,
@@ -4639,6 +4645,7 @@ GraphRegisterSolvedNoBestCoverage(
     );
 }
 
+_Requires_exclusive_lock_held_(Graph->Lock)
 HRESULT
 GraphRegisterSolved16Core(
     _In_ PGRAPH Graph,

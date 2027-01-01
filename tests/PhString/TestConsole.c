@@ -194,12 +194,30 @@ main(
     )
 {
     HANDLE Input;
+    HANDLE Saved;
     int Result;
 
     if (Argc == 1) {
-        if (!SetStdHandle(STD_INPUT_HANDLE, NULL) ||
-            !SetStdHandle(STD_OUTPUT_HANDLE, NULL) ||
-            !SetStdHandle(STD_ERROR_HANDLE, NULL)) {
+        //
+        // Exercise clients launched with no standard handles.
+        //
+
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
+        if (!SetStdHandle(STD_INPUT_HANDLE, NULL)) {
+            return 7;
+        }
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
+        if (!SetStdHandle(STD_OUTPUT_HANDLE, NULL)) {
+            return 7;
+        }
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
+        if (!SetStdHandle(STD_ERROR_HANDLE, NULL)) {
             return 7;
         }
 #ifdef PH_STRING_TEST_ONLINE_ONLY
@@ -223,6 +241,7 @@ main(
         // Some headless runners have no console host.
         return 77;
     }
+    Saved = GetStdHandle(STD_INPUT_HANDLE);
     Input = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE,
                         FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                         OPEN_EXISTING, 0, NULL);
@@ -230,7 +249,10 @@ main(
         return 9;
     }
     Result = CheckQueuedInput(Input);
-    SetStdHandle(STD_INPUT_HANDLE, NULL);
+    if (Saved && Saved != INVALID_HANDLE_VALUE &&
+        !SetStdHandle(STD_INPUT_HANDLE, Saved)) {
+        Result = 15;
+    }
     CloseHandle(Input);
     FreeConsole();
     return Result;
