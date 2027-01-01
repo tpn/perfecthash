@@ -79,6 +79,32 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
             "CompactPilot D32 DRAM prefetch tuning."
         ),
     },
+    "amd-ryzen-9-7950x3d": {
+        "name": "AMD Ryzen 9 7950X3D",
+        "short_name": "Ryzen 9 7950X3D",
+        "vendor": "AMD",
+        "family": "AMD x86-64",
+        "segment": "Desktop (WSL2 SOTA)",
+        "release_year": 2023,
+        "msrp_usd": 699,
+        "msrp_label": "$699",
+        "msrp_scope": "Desktop CPU launch MSRP",
+        "architecture": "Zen 4 with 3D V-Cache",
+        "process_node": "TSMC 5nm (CCD) + 6nm (IOD)",
+        "cores_spec": "16C / 32T across two chiplets",
+        "clock_spec": "4.20 GHz base · up to 5.70 GHz boost",
+        "cache_spec": "32 KiB L1d · 1 MiB L2/core · 128 MiB L3 (96 MiB + 32 MiB)",
+        "isa_spec": "AVX-512, AVX2, BMI2, VAES",
+        "memory_tdp": "2-ch DDR5-5200 · 120W TDP",
+        "narrative": (
+            "The stacked 64 MiB of 3D V-Cache gives one eight-core chiplet "
+            "96 MiB of L3 while the other has 32 MiB. The SOTA competitor "
+            "sweep pinned one worker inside a WSL2 guest whose physical "
+            "chiplet placement was unverified; see the separate pinned "
+            "Windows Freq CCD and 3D V-Cache profiles for per-chiplet 31K "
+            "measurements."
+        ),
+    },
     "amd-ryzen-9-7950x3d-freq": {
         "name": "AMD Ryzen 9 7950X3D (Freq CCD)",
         "short_name": "7950X3D (Freq)",
@@ -125,10 +151,10 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "memory_tdp": "2-ch DDR5-6000 tested · 120W TDP",
         "narrative": (
             "Pinned to the 96 MiB 3D V-Cache chiplet (CPU 0:10, 32 MiB base + "
-            "64 MiB stacked SRAM). Trades ~450 MHz peak boost on 31K L1/L2 "
-            "tables (0.654 vs. 0.569 ns/key) to keep multi-MiB tables up to "
-            "80 MiB L3-resident. Also represents the 7950X3D SOTA run (pinned "
-            "inside a WSL2 guest; physical chiplet unknown)."
+            "64 MiB stacked SRAM) on native Windows with DDR5-6000 active. "
+            "Trades ~450 MHz peak boost on 31K L1/L2 tables (0.654 vs. 0.569 "
+            "ns/key on the Frequency CCD) to keep multi-MiB tables up to 80 "
+            "MiB L3-resident."
         ),
     },
     "apple-m1": {
@@ -930,9 +956,6 @@ _ALIASES: dict[str, tuple[str, ...]] = {
         "Ryzen 9 7950X3D (Freq CCD)",
     ),
     "amd-ryzen-9-7950x3d-vcache": (
-        "amd-ryzen-9-7950x3d",
-        "AMD Ryzen 9 7950X3D",
-        "Ryzen 9 7950X3D",
         "AMD Ryzen 9 7950X3D (3D V-Cache CCD)",
         "Ryzen 9 7950X3D (3D V-Cache)",
     ),

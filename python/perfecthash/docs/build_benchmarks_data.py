@@ -1381,7 +1381,8 @@ def _build_headline_kpis(
         if t.get("llvm_warm_us") and t.get("rawdog_warm_us")
     ]
     llvm_ratio_txt = (
-        f"({round(min(llvm_ratios))}x-{round(max(llvm_ratios))}x faster than LLVM)"
+        f"({round(min(llvm_ratios))}x-{round(max(llvm_ratios))}x vs. LLVM "
+        "across paired CPUs)"
         if llvm_ratios
         else "(zero external compiler)"
     )

@@ -8,7 +8,7 @@
     "platform_count": 26,
     "run_count": 53,
     "gpu_count": 15,
-    "hardware_count": 38,
+    "hardware_count": 39,
     "sota_rows": 1554,
     "boundary_count": 7,
     "usecase_count": 15
@@ -66326,6 +66326,44 @@
         "AMD Threadripper PRO 7975WX (Zen 4)"
       ]
     },
+    "amd-ryzen-9-7950x3d": {
+      "id": "amd-ryzen-9-7950x3d",
+      "kind": "cpu",
+      "name": "AMD Ryzen 9 7950X3D",
+      "short_name": "Ryzen 9 7950X3D",
+      "vendor": "AMD",
+      "family": "AMD x86-64",
+      "segment": "Desktop (WSL2 SOTA)",
+      "release_year": 2023,
+      "msrp_usd": 699,
+      "msrp_label": "$699",
+      "msrp_scope": "Desktop CPU launch MSRP",
+      "architecture": "Zen 4 with 3D V-Cache",
+      "process_node": "TSMC 5nm (CCD) + 6nm (IOD)",
+      "cores_spec": "16C / 32T across two chiplets",
+      "clock_spec": "4.20 GHz base · up to 5.70 GHz boost",
+      "cache_spec": "32 KiB L1d · 1 MiB L2/core · 128 MiB L3 (96 MiB + 32 MiB)",
+      "observed_cache": "",
+      "observed_clock": "",
+      "observed_memory": "",
+      "isa_spec": "AVX-512, AVX2, BMI2, VAES",
+      "memory_tdp": "2-ch DDR5-5200 · 120W TDP",
+      "tested_oses": [],
+      "narrative": "The stacked 64 MiB of 3D V-Cache gives one eight-core chiplet 96 MiB of L3 while the other has 32 MiB. The SOTA competitor sweep pinned one worker inside a WSL2 guest whose physical chiplet placement was unverified; see the separate pinned Windows Freq CCD and 3D V-Cache profiles for per-chiplet 31K measurements.",
+      "best_ns": null,
+      "best_gkeys_s": null,
+      "best_tier": null,
+      "best_hash": null,
+      "jit_warm_us": null,
+      "hk_best_gkeys_s": null,
+      "hk_best_isa": null,
+      "pilot_31k_ns": null,
+      "aliases": [
+        "amd-ryzen-9-7950x3d",
+        "AMD Ryzen 9 7950X3D",
+        "Ryzen 9 7950X3D"
+      ]
+    },
     "amd-ryzen-9-7950x3d-freq": {
       "id": "amd-ryzen-9-7950x3d-freq",
       "kind": "cpu",
@@ -66393,7 +66431,7 @@
       "tested_oses": [
         "Windows"
       ],
-      "narrative": "Pinned to the 96 MiB 3D V-Cache chiplet (CPU 0:10, 32 MiB base + 64 MiB stacked SRAM). Trades ~450 MHz peak boost on 31K L1/L2 tables (0.654 vs. 0.569 ns/key) to keep multi-MiB tables up to 80 MiB L3-resident. Also represents the 7950X3D SOTA run (pinned inside a WSL2 guest; physical chiplet unknown).",
+      "narrative": "Pinned to the 96 MiB 3D V-Cache chiplet (CPU 0:10, 32 MiB base + 64 MiB stacked SRAM) on native Windows with DDR5-6000 active. Trades ~450 MHz peak boost on 31K L1/L2 tables (0.654 vs. 0.569 ns/key on the Frequency CCD) to keep multi-MiB tables up to 80 MiB L3-resident.",
       "best_ns": 0.654,
       "best_gkeys_s": 1.53,
       "best_tier": "RawDog_SIMD",
@@ -66406,9 +66444,6 @@
         "amd-ryzen-9-7950x3d-vcache",
         "AMD Ryzen 9 7950X3D (3D V-Cache)",
         "7950X3D (V-Cache)",
-        "amd-ryzen-9-7950x3d",
-        "AMD Ryzen 9 7950X3D",
-        "Ryzen 9 7950X3D",
         "AMD Ryzen 9 7950X3D (3D V-Cache CCD)",
         "Ryzen 9 7950X3D (3D V-Cache)"
       ]
@@ -67613,7 +67648,7 @@
     {
       "label": "RawDog Zero-Dep Online JIT",
       "value": "13.0 us",
-      "sub": "Warm machine-code emit on Apple M5 (5x-312x faster than LLVM)",
+      "sub": "Warm machine-code emit on Apple M5 (5x-312x vs. LLVM across paired CPUs)",
       "tone": "accent",
       "tab": "scalar"
     },
