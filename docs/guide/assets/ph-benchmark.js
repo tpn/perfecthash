@@ -608,7 +608,9 @@
       deviceName: params.get("device") ?? envInfo.suggestedName,
       deviceEditedByUser: params.has("device"),
       customUpload: null, // parsed output of parseKeysOrBundle
+      uploadingFile: false,
       uploadRevision: 0,
+      reportUploadRevision: 0,
       reportControlSnapshot: "",
       running: false,
       progress: null,
@@ -986,6 +988,17 @@
           ev.target && ev.target.tagName ? String(ev.target.tagName).toUpperCase() : "";
         if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
         if (
+          ev.key === " " &&
+          (tag === "BUTTON" ||
+            tag === "A" ||
+            tag === "SUMMARY" ||
+            (ev.target &&
+              typeof ev.target.closest === "function" &&
+              ev.target.closest('button, a, summary, [role="button"]')))
+        ) {
+          return;
+        }
+        if (
           ["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End", " "].includes(
             ev.key
           )
@@ -1100,19 +1113,45 @@
       if (!isCompactLayout()) return null;
       const vp = viewportBounds();
       if (!vp.height) return null;
+      const topSafe = stickyViewportTopOffset();
+      const progEl = host.querySelector("#phb-progress");
+      if (
+        progEl &&
+        typeof progEl.getBoundingClientRect === "function" &&
+        progEl.getBoundingClientRect().bottom > topSafe
+      ) {
+        return null;
+      }
+      const matrixWrap = host.querySelector(".ph-bench-spec-matrix-wrap");
+      const codePre = host.querySelector(".ph-bench-code-pre");
+      const scrollLefts = {
+        matrix: matrixWrap ? matrixWrap.scrollLeft || 0 : 0,
+        code: codePre ? codePre.scrollLeft || 0 : 0,
+      };
       for (const sel of ["#phb-spec-pane", "#phb-code-explorer"]) {
         const el = host.querySelector(sel);
         if (!el || typeof el.getBoundingClientRect !== "function") continue;
         const rect = el.getBoundingClientRect();
         if (rect.bottom > vp.top && rect.top < vp.bottom) {
-          return { selector: sel, top: rect.top };
+          return { selector: sel, top: rect.top, scrollLefts };
         }
       }
       return null;
     }
 
     function restoreBelowOutputAnchor(anchor) {
-      if (!anchor || typeof window.scrollBy !== "function") return;
+      if (!anchor) return;
+      if (anchor.scrollLefts) {
+        const matrixWrap = host.querySelector(".ph-bench-spec-matrix-wrap");
+        if (matrixWrap && anchor.scrollLefts.matrix > 0) {
+          matrixWrap.scrollLeft = anchor.scrollLefts.matrix;
+        }
+        const codePre = host.querySelector(".ph-bench-code-pre");
+        if (codePre && anchor.scrollLefts.code > 0) {
+          codePre.scrollLeft = anchor.scrollLefts.code;
+        }
+      }
+      if (typeof window.scrollBy !== "function") return;
       const el = host.querySelector(anchor.selector);
       if (!el || typeof el.getBoundingClientRect !== "function") return;
       const shift = el.getBoundingClientRect().top - anchor.top;
@@ -1190,13 +1229,14 @@
     }
 
     async function handleRun() {
-      if (state.running || needsLocalFile()) return;
+      if (state.running || state.uploadingFile || needsLocalFile()) return;
       if (state.suiteMode === "hash_sweep" && sweepUnavailableReason()) {
         state.suiteMode = "tier_matrix";
       }
       state.running = true;
       userScrolledDuringRun = false;
       cancelRequested = false;
+      const activeRunUploadRevision = state.uploadRevision;
       state.progress = {
         phase: "start",
         percent: 2,
@@ -1400,6 +1440,7 @@
         state.progress = null;
         if (state.report) {
           state.reportControlSnapshot = activeRunSnapshot;
+          state.reportUploadRevision = activeRunUploadRevision;
         }
         syncUrlQuery();
         render();
@@ -1437,9 +1478,11 @@
     }
 
     async function handleFileUpload(file) {
-      if (!file) return;
+      if (!file || state.running || state.uploadingFile) return;
+      state.uploadingFile = true;
       try {
         const buf = await file.arrayBuffer();
+        if (state.running) return;
         const parsed = parseKeysOrBundle(buf, { fileName: file.name });
         state.customUpload = parsed;
         state.uploadRevision += 1;
@@ -1473,6 +1516,8 @@
         state.toast = `Loaded ${file.name} (${parsed.count.toLocaleString()} × ${parsed.keyBits}-bit keys)`;
       } catch (err) {
         state.error = `File load error: ${err.message}`;
+      } finally {
+        state.uploadingFile = false;
       }
       render();
     }
@@ -2276,16 +2321,36 @@
           </div>`;
       }
 
-      const provenanceScope =
-        rep.suiteMode === "hash_sweep"
-          ? `6-Hash Sweep (${rep.configuration.layoutName || rep.configuration.layoutId})`
-          : rep.chmTable
-            ? `${rep.configuration.layoutName || rep.configuration.layoutId} · ${rep.chmTable.hashName}`
-            : rep.compactPilotTable && !rep.configuration?.chmSkippedReason
-              ? "CompactPilot MPHF"
-              : rep.configuration?.layoutName ||
-                rep.configuration?.layoutId ||
-                "CompactPilot MPHF";
+      const measuredChmCount = Array.isArray(rep.results)
+        ? rep.results.filter((r) => r.family === "perfecthash_chm").length
+        : 0;
+      const hasPilotRow =
+        Boolean(rep.compactPilotTable) ||
+        (Array.isArray(rep.results) &&
+          rep.results.some((r) => r.family === "perfecthash_pilot"));
+      let provenanceScope;
+      if (rep.suiteMode === "hash_sweep") {
+        const sweepLayout =
+          rep.configuration.layoutName || rep.configuration.layoutId;
+        provenanceScope =
+          measuredChmCount === 0
+            ? hasPilotRow
+              ? "CompactPilot + Baselines (0/6 Chm01 solved)"
+              : "Baselines Only (0/6 Chm01 solved)"
+            : measuredChmCount < HASH_CATALOG.length
+              ? `6-Hash Sweep (${measuredChmCount}/${HASH_CATALOG.length} Chm01 · ${sweepLayout})`
+              : `6-Hash Sweep (${sweepLayout})`;
+      } else if (rep.chmTable && measuredChmCount > 0) {
+        provenanceScope = `${
+          rep.configuration.layoutName || rep.configuration.layoutId
+        } · ${rep.chmTable.hashName}`;
+      } else if (hasPilotRow) {
+        provenanceScope = rep.configuration?.chmSkippedReason
+          ? "CompactPilot + Baselines (Chm01 skipped)"
+          : "CompactPilot MPHF";
+      } else {
+        provenanceScope = "Baselines Only (Chm01 skipped)";
+      }
       const provenancePreset =
         BENCHMARK_PRESETS[rep.configuration.presetId]?.label ||
         rep.configuration.presetId ||
@@ -2577,7 +2642,10 @@
       const rep = state.report;
       if (!rep || !rep.dataset) return null;
       if (dsInfo.id === "custom") {
-        return rep.dataset.label === dsInfo.label ? rep : null;
+        return rep.dataset.label === dsInfo.label &&
+          state.reportUploadRevision === state.uploadRevision
+          ? rep
+          : null;
       }
       return rep.dataset.id === dsInfo.id ? rep : null;
     }
@@ -5452,7 +5520,7 @@
                     Load .keys / .phwasm
                   </label>
                   <button type="button" class="ph-bench-run-btn" data-phb-action="run" ${
-                    state.running || needsFile ? "disabled" : ""
+                    state.running || state.uploadingFile || needsFile ? "disabled" : ""
                   }>
                     ${
                       state.running

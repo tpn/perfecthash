@@ -1895,7 +1895,7 @@ html[data-bs-theme="dark"] .ph-bench-code-subpill[aria-pressed="true"] {
     flex: 1 1 100%;
   }
 
-  .ph-bench-run-btn {
+  .ph-bench-left-actions .ph-bench-run-btn {
     flex: 1 1 120px;
     min-width: 0;
     padding-inline: 0.6rem;

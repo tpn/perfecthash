@@ -1145,6 +1145,56 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   assert.equal(navigated.scrollCalls[1].top, 1420 - 220);
   assert.equal(navigated.scrollCalls[1].behavior, "instant");
 
+  // 4b. When the user nudges touchmove slightly while #phb-progress is still on screen
+  //     and a sliver of #phb-spec-pane peeks at the bottom, completion grows results
+  //     in place without jumping past #phb-results, and Chm01-skipped runs label
+  //     provenance from actually measured rows rather than the skipped Chm01 layout.
+  const peeking = await mountDemo({
+    compact: true,
+    calm: true,
+    rects: {
+      progress: { top: 530, bottom: 610, height: 80 },
+      spec: { top: 642, bottom: 1442, height: 800 },
+      specAfterResults: { top: 1842, bottom: 2642, height: 800 },
+    },
+  });
+  peeking.host.querySelector('[data-phb-action="run"]').emit("click");
+  assert.equal(peeking.scrollCalls.length, 0);
+  peeking.window.emit("touchmove");
+  peeking.suiteQueue[0].worker.emitMessage({
+    id: peeking.suiteQueue[0].id,
+    type: "result",
+    payload: {
+      ...sampleReport,
+      configuration: {
+        ...sampleReport.configuration,
+        layoutId: "classic",
+        layoutName: "ClassicPow2",
+        chmSkippedReason: "Classic non-bipartite Chm01 rejects literal key 0.",
+      },
+      chmTable: null,
+      compactPilotTable: {
+        numberOfKeys: 31016,
+        keyBits: 32,
+        numberOfParts: 1,
+        bucketsPerPart: 8616,
+        slotsPerPart: 31388,
+        remapCount: 372,
+        tableBytes: 10104,
+        bitsPerKey: 2.61,
+      },
+      results: sampleReport.results.filter((r) => r.family !== "perfecthash_chm"),
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(peeking.scrollCalls.length, 0);
+  const metaSpan = peeking.host.innerHTML.match(
+    /<span class="ph-bench-results-meta-title">[\s\S]*?<\/span>/
+  )?.[0];
+  assert.ok(metaSpan);
+  assert.match(metaSpan, /CompactPilot \+ Baselines \(Chm01 skipped\)/);
+  assert.doesNotMatch(metaSpan, /ClassicPow2/);
+
   // 5. Pinch-zoomed visualViewport bounds trigger progress reveal even when inside layout innerHeight,
   //    and non-cancel worker errors keep the controls visible instead of top-aligning #phb-error.
   const zoomed = await mountDemo({
