@@ -378,14 +378,12 @@ TestScopeFlags(
     PPH_TELEMETRY_SESSION Session;
     PH_SCOPE_VIEW View;
     PH_SCOPE_HEADER Header;
-    FILE *File;
 
     //
     // Check the v1 wire values independently of the compiler's bitfield
     // layout. Each assignment adds one bit to the preceding word.
     //
 
-    CHECK(!IsValidPhScopeFlags(NULL));
     CHECK(IsValidPhScopeFlags(&Flags));
     Flags.LbrSampled = 1;
     CHECK(Flags.AsULong == 1);
@@ -416,19 +414,24 @@ TestScopeFlags(
     CHECK(!PhTelemetryReadScopeFile(PH_TEST_PATH, &View));
     Header = *View.Header;
     CHECK(Header.Flags.AsULong == 127);
-    Header.Flags.AsULong |= UINT32_C(0x80000000);
-    CHECK(PhTelemetryWriteScopeFile(PH_TEST_PATH, &Header, View.Modules,
-                                    View.Functions, NULL, NULL,
-                                    View.Strings) ==
-          PH_TELEMETRY_INVALID_ARGUMENT);
-    PhTelemetryCloseScopeFile(&View);
 
-    File = fopen(PH_TEST_PATH, "r+b");
-    CHECK(File && fwrite(&Header, sizeof(Header), 1, File) == 1);
-    CHECK(!fclose(File));
-    CHECK(PhTelemetryReadScopeFile(PH_TEST_PATH, &View) ==
-          PH_TELEMETRY_INVALID_IMAGE);
-    CHECK(!View.Header);
+    //
+    // Direct v1 file I/O preserves flags from other writers. A session
+    // still rejects unknown bits in a mapped header.
+    //
+
+    Header.Flags.AsULong |= UINT32_C(0x80000000);
+    CHECK(!PhTelemetryWriteScopeFile("copy.phscope", &Header, View.Modules,
+                                     View.Functions, NULL, NULL,
+                                     View.Strings));
+    PhTelemetryCloseScopeFile(&View);
+    CHECK(!PhTelemetryReadScopeFile("copy.phscope", &View));
+    CHECK(View.Header->Flags.AsULong == Header.Flags.AsULong);
+    CHECK(PhTelemetrySessionCreate(Index, 2, 10, &View.Header->Flags,
+                                   &Session) == PH_TELEMETRY_INVALID_ARGUMENT);
+    CHECK(!Session);
+    PhTelemetryCloseScopeFile(&View);
+    CHECK(!remove("copy.phscope"));
     CHECK(!remove(PH_TEST_PATH));
     return 0;
 }

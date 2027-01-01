@@ -47,8 +47,7 @@ PhCheckRecords(
     uint32_t Size = Header->StringsSize;
     PCPH_SCOPE_MODULE_RECORD Module;
 
-    if (!IsValidPhScopeFlags(&Header->Flags) || Header->EpochEncoding > 1 ||
-        !Size || *Strings || Strings[Size - 1]) {
+    if (Header->EpochEncoding > 1 || !Size || *Strings || Strings[Size - 1]) {
         return 0;
     }
     for (Index = 0; Index < Header->NumberOfModules; Index++) {

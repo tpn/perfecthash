@@ -261,6 +261,8 @@ typedef const PH_SCOPE_VIEW *PCPH_SCOPE_VIEW;
 // Counts contains one dense array per epoch. Writer calculates offsets,
 // record counts, magic and version. A view borrows the entire mapping.
 // Keep the file unchanged until PhTelemetryCloseScopeFile.
+// File I/O preserves the entire v1 flags word. Use IsValidPhScopeFlags
+// to check for unknown bits before using a trace as session input.
 //
 
 PH_TELEMETRY_API

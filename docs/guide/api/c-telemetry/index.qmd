@@ -268,7 +268,7 @@ PhTelemetryCloseScopeFile(
 
 : Direct `.phscope` file I/O parameters. {#tbl-telemetry-scope-io}
 
-If `Header->Flags.Unused` is nonzero, `PhTelemetryWriteScopeFile` returns `PH_TELEMETRY_INVALID_ARGUMENT`. When those bits are set in a file, `PhTelemetryReadScopeFile` returns `PH_TELEMETRY_INVALID_IMAGE`.
+Direct file I/O preserves the entire v1 flags word, including bits this version does not recognize. This lets a reader copy traces from other writers without discarding metadata. When creating a trace, leave `Unused` zero. To check a mapped word before passing it to a session, call `IsValidPhScopeFlags(&View.Header->Flags)`.
 
 ### Decoding dense vs. sparse epoch payloads from `PH_SCOPE_VIEW` {#sec-phscope-payload-walk}
 
@@ -669,7 +669,6 @@ Both tabs index the same four function entry addresses with Build-ID caching, re
 Link `PerfectHash::PhTelemetry`:
 
 ```c
-#include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <PerfectHash/PhTelemetry.h>
@@ -702,6 +701,7 @@ main(
     uint32_t Written = 0;
     uint32_t CacheHit = 0;
     uint32_t Interior = 0;
+    int Result = 1;
 
     Symbols.NumberOfFunctions = 4;
     Symbols.NumberOfModules = 1;
@@ -749,24 +749,28 @@ main(
         // Prints: Epoch 1: events=5 pages=3/1 spike_ord=2 delta=3.00
     }
 
-    (void)PhTelemetrySessionWriteScopeFile(
-        Session, "vm.phscope", PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32
-    );
-    if (PhTelemetryReadScopeFile("vm.phscope", &View) ==
+    if (PhTelemetrySessionWriteScopeFile(
+            Session, "vm.phscope", PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32
+        ) == PH_TELEMETRY_SUCCESS &&
+        PhTelemetryReadScopeFile("vm.phscope", &View) ==
         PH_TELEMETRY_SUCCESS) {
-        assert(View.Header->Flags.Synthetic);
-        printf("Mapped epochs=%u top=%s\n",
-               View.Header->NumberOfEpochs,
-               View.Strings +
-                   View.Functions[View.Epochs[1].TopSpikeOrdinal]
-                       .SymbolStringOffset);
-        // Prints: Mapped epochs=2 top=gc_sweep
+        if (View.Header->Flags.Synthetic &&
+            View.Header->NumberOfEpochs == 2 &&
+            View.Epochs[1].TopSpikeOrdinal < View.Header->NumberOfFunctions) {
+            printf("Mapped epochs=%u top=%s\n",
+                   View.Header->NumberOfEpochs,
+                   View.Strings +
+                       View.Functions[View.Epochs[1].TopSpikeOrdinal]
+                           .SymbolStringOffset);
+            // Prints: Mapped epochs=2 top=gc_sweep
+            Result = 0;
+        }
         PhTelemetryCloseScopeFile(&View);
     }
 
     PhTelemetrySessionClose(Session);
     PhTelemetryCloseIndex(Index);
-    return 0;
+    return Result;
 }
 ```
 
