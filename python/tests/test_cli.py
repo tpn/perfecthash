@@ -102,7 +102,7 @@ def test_json_output_rejects_invalid_paths(command: str, dest: str) -> None:
         app, [command, "keys", "out", "--emit-c-argv", "--json-output", dest]
     )
     assert result.exit_code == 2
-    assert "--json-output" in result.output
+    assert "--json-output" in re.sub(r"\x1b\[[0-9;]*m", "", result.output)
 
 
 @pytest.mark.parametrize("command", ["create", "bulk-create"])
