@@ -40,8 +40,9 @@ main() {
 
     # Use the same paths for ownership checks and writes, even when the
     # parent directories do not exist yet. macOS lacks realpath -m.
+    # Preserve trailing newlines that command substitution would strip.
     normalize_dir() {
-        local rest=$1 dir='' part
+        local rest=$1 dir='' part resolved
         while [[ -n $rest ]]; do
             rest=${rest#/}
             part=${rest%%/*}
@@ -50,29 +51,40 @@ main() {
                 ''|.) continue ;;
                 ..) dir=${dir%/*} ;;
                 *)
-                    dir="$dir/$part"
+                    dir="${dir%/}/$part"
                     if [[ -L $dir ]]; then
-                        dir=$(cd -P -- "$dir" && pwd -P) || fail "Cannot resolve $dir."
+                        resolved=$(cd -P -- "$dir" && printf '%s/' "$PWD") ||
+                            fail "Cannot resolve $dir."
+                        dir=${resolved%/}
+                    elif [[ -e $dir && ! -d $dir ]]; then
+                        fail "Not a directory: $dir."
                     fi
                     ;;
             esac
         done
-        printf '%s\n' "${dir:-/}"
+        printf -v "$2" '%s' "${dir:-/}"
     }
 
     [[ $prefix == /* ]] || prefix="$PWD/$prefix"
     [[ $bin == /* ]] || bin="$PWD/$bin"
-    prefix=$(normalize_dir "$prefix")
-    bin=$(normalize_dir "$bin")
+    normalize_dir "$prefix" prefix
+    normalize_dir "$bin" bin
+
+    valid_version() {
+        [[ $1 =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$ ]]
+    }
 
     # Older launchers may spell the same prefix with a symlink or /./.
     # Only infer a version from an absolute link under this prefix.
     linked_version() {
         local tool=$1 path sdk
-        path=$(readlink "$bin/$tool") || return 1
+        # Keep a trailing newline in the filename from disappearing.
+        path=$(readlink -n "$bin/$tool" && printf .) || return 1
+        path=${path%.}
         [[ $path == /*"/bin/$tool" ]] || return 1
         sdk=${path%/bin/*}
-        [[ ${sdk%/*}/ -ef $prefix && -f $sdk/.perfecthash-install ]] || return 1
+        valid_version "${sdk##*/}" || return 1
+        [[ ${sdk%/*}/ -ef $prefix && ! -L $sdk && -f $sdk/.perfecthash-install ]] || return 1
         printf '%s\n' "${sdk##*/}"
     }
 
@@ -99,9 +111,9 @@ main() {
     else
         version=${version#v}
     fi
-    [[ $version =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$ ]] ||
-        fail "Invalid version '$version'."
+    valid_version "$version" || fail "Invalid version '$version'."
     target="${prefix%/}/$version"
+    [[ ! -L $target ]] || fail "Refusing to use a symlink at $target. Use a real SDK version directory."
     marker="$target/.perfecthash-install"
     url="${base%/}/download/v$version/perfecthash-$version-full-$os-$arch.tar.gz"
 
@@ -112,7 +124,23 @@ main() {
         fail "No managed install at $target."
     fi
 
+    # Removing a managed SDK also removes any commands or SDKs beneath it.
+    require_outside_sdk() {
+        local parent=$1
+        while [[ -n $parent ]]; do
+            [[ ! -f $parent/.perfecthash-install ]] ||
+                fail "Choose a separate directory outside $parent. Move personal files out before uninstalling."
+            parent=${parent%/*}
+        done
+    }
+    require_outside_sdk "$bin"
+
     if $uninstall; then
+        # Older installations may already contain another managed version.
+        local nested
+        nested=$(find "$target" -mindepth 2 -name .perfecthash-install -print) ||
+            fail "Cannot inspect $target."
+        [[ -z $nested ]] || fail "Remove the nested SDK first: $nested."
         echo "Uninstall $target and its links in $bin"
         $dry_run && return 0
         for tool in "${tools[@]}"; do
@@ -125,11 +153,16 @@ main() {
         return
     fi
 
+    require_outside_sdk "$prefix"
     # On macOS, also reject paths differing only by case before the
     # SDK exists, including on the default case-insensitive volume.
     if [[ $os == macos ]]; then shopt -s nocasematch; fi
     [[ $bin/ != "$target/"* ]] ||
         fail "Choose a separate directory for links outside $target."
+    for tool in "${tools[@]}"; do
+        [[ $prefix/ != "${bin%/}/$tool/"* ]] ||
+            fail "Choose a separate directory for the SDK outside $bin/$tool."
+    done
     shopt -u nocasematch
     printf 'Install %s\nSDK: %s\nCommands: %s\n' "$url" "$target" "$bin"
     $dry_run && return 0

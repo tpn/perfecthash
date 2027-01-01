@@ -97,7 +97,30 @@
         throw "No managed install at $target."
     }
 
+    # Removing a managed SDK also removes any commands or SDKs beneath it.
+    function Assert-OutsideSdk($Path) {
+        $dir = [IO.DirectoryInfo]::new($Path)
+        while ($null -ne $dir) {
+            # A junction can hide an SDK above the physical command directory.
+            if ($dir.Exists -and $dir.LinkType -in 'Junction', 'SymbolicLink') {
+                throw "Choose a separate directory without links. Check $($dir.FullName) and move personal files out of the SDK before uninstalling."
+            }
+            if ([IO.File]::Exists($dir.FullName)) {
+                throw "Not a directory: $($dir.FullName)."
+            }
+            if ([IO.File]::Exists([IO.Path]::Combine($dir.FullName, '.perfecthash-install'))) {
+                throw "Choose a separate directory outside $($dir.FullName). Move personal files out before uninstalling."
+            }
+            $dir = $dir.Parent
+        }
+    }
+    Assert-OutsideSdk $bin
+
     if ($Uninstall) {
+        # Older installations may already contain another managed version.
+        $nested = Get-ChildItem -LiteralPath $target -Force -Recurse -Filter '.perfecthash-install' |
+            Where-Object { $_.FullName -ne $marker } | Select-Object -First 1
+        if ($nested) { throw "Remove the nested SDK first: $($nested.FullName)." }
         Write-Host "Uninstall $target and its launchers in $bin"
         if ($DryRun) { return }
         foreach ($tool in $tools) {
@@ -109,18 +132,22 @@
         return
     }
 
+    Assert-OutsideSdk $Prefix
     $separator = [IO.Path]::DirectorySeparatorChar
     if ("$bin$separator".StartsWith("$target$separator", [StringComparison]::OrdinalIgnoreCase)) {
         throw "Choose a separate directory for launchers outside $target."
     }
-    Write-Host "Install $url`nSDK: $target`nCommands: $bin"
-    if ($DryRun) { return }
     foreach ($tool in $tools) {
         $file = Join-Path $bin "$tool.cmd"
-        if ((Test-Path -LiteralPath $file) -and !(Get-LauncherVersion $tool)) {
+        if ("$Prefix$separator".StartsWith("$file$separator", [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Choose a separate directory for the SDK outside $file."
+        }
+        if (!$DryRun -and (Test-Path -LiteralPath $file) -and !(Get-LauncherVersion $tool)) {
             throw "Refusing to replace $file."
         }
     }
+    Write-Host "Install $url`nSDK: $target`nCommands: $bin"
+    if ($DryRun) { return }
 
     if ($managed) {
         if (!(Test-Path -LiteralPath (Join-Path $target 'bin\PerfectHashCreate.exe') -PathType Leaf)) {
