@@ -3,13 +3,13 @@
 globalThis.PERFECTHASH_RESEARCH_DATA = {
   "schema_version": "2.0.0",
   "pdfs_repository": "tpn/pdfs",
-  "pdfs_commit": "5b5b20a8d94c82d71b59759c8a7de0c40e87d207",
+  "pdfs_commit": "bc831e8e9611abef2f1f9718eaf461c4c1b394d2",
   "citation_snapshot_label": "OpenAlex · 30 Dec 2026 UTC",
   "section_headers": {
     "chronology": {
       "eyebrow": "1960-2026 Literature, Forensic Code Audits & Citation Lineage",
       "title": "Chronological Progression of Perfect Hashing",
-      "subtitle_html": "Tracing 66 years of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mphf\" aria-expanded=\"false\">minimal perfect hashing</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"static-function\" aria-expanded=\"false\">static retrieval</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"amq-filter\" aria-expanded=\"false\">approximate filters</span>, GPU hash tables, micro-JIT codegen, and fast integer mixers across <strong>107 primary PDFs</strong> from <a href=\"https://github.com/tpn/pdfs\" target=\"_blank\" rel=\"noopener\"><code>tpn/pdfs</code></a>, <strong>52 milestones</strong>, and tracked <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"openalex-citations\" aria-expanded=\"false\">OpenAlex citation counts</span>. Switch between the milestone timeline and the interactive influence graph below, or hover any <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">dotted-underlined term</span> for a plain-English definition."
+      "subtitle_html": "Tracing 66 years of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mphf\" aria-expanded=\"false\">minimal perfect hashing</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"static-function\" aria-expanded=\"false\">static retrieval</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"amq-filter\" aria-expanded=\"false\">approximate filters</span>, GPU hash tables, micro-JIT codegen, and fast integer mixers across <strong>109 primary PDFs</strong> from <a href=\"https://github.com/tpn/pdfs\" target=\"_blank\" rel=\"noopener\"><code>tpn/pdfs</code></a>, <strong>53 milestones</strong>, and tracked <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"openalex-citations\" aria-expanded=\"false\">OpenAlex citation counts</span>. Switch between the milestone timeline and the interactive influence graph below, or hover any <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">dotted-underlined term</span> for a plain-English definition."
     },
     "foundations": {
       "eyebrow": "Prior-Art Foundations & Cross-Hardware Empirical Synthesis",
@@ -27,7 +27,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "subtitle_html": "No static perfect hash dominates every workload. Backed by the same primary papers and December 2026 cross-hardware re-benchmarks, these seven boundary studies show every regime where existing SOTA structures (<code>SwissTable</code>, <code>cuco::static_map</code>, <code>PtrHash</code>, <code>PHastR</code>, <code>Consensus</code>, <code>Binary Fuse8</code>, or domain-specific tries and k-mer indexes) outperform PerfectHash."
     }
   },
-  "hero_subtitle_html": "Tracing 66 years of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mphf\" aria-expanded=\"false\">minimal perfect hashing</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"static-function\" aria-expanded=\"false\">static retrieval</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"amq-filter\" aria-expanded=\"false\">approximate filters</span>, GPU hash tables, micro-JIT codegen, and fast integer mixers across <strong>107 primary PDFs</strong> from <a href=\"https://github.com/tpn/pdfs\" target=\"_blank\" rel=\"noopener\"><code>tpn/pdfs</code></a>, <strong>52 milestones</strong>, and tracked <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"openalex-citations\" aria-expanded=\"false\">OpenAlex citation counts</span>. Switch between the milestone timeline and the interactive influence graph below, or hover any <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">dotted-underlined term</span> for a plain-English definition.",
+  "hero_subtitle_html": "Tracing 66 years of <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mphf\" aria-expanded=\"false\">minimal perfect hashing</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"static-function\" aria-expanded=\"false\">static retrieval</span>, <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"amq-filter\" aria-expanded=\"false\">approximate filters</span>, GPU hash tables, micro-JIT codegen, and fast integer mixers across <strong>109 primary PDFs</strong> from <a href=\"https://github.com/tpn/pdfs\" target=\"_blank\" rel=\"noopener\"><code>tpn/pdfs</code></a>, <strong>53 milestones</strong>, and tracked <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"openalex-citations\" aria-expanded=\"false\">OpenAlex citation counts</span>. Switch between the milestone timeline and the interactive influence graph below, or hover any <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bpk\" aria-expanded=\"false\">dotted-underlined term</span> for a plain-English definition.",
   "quick_exhibits": [
     {
       "paper_id": "chm92",
@@ -404,6 +404,13 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "bytes": 169593,
       "pages": 13
     },
+    "rank9_08": {
+      "id": "rank9_08",
+      "year": 2008,
+      "sha256": "26d47f05c742edf3a460c09cdc7a29bc1b9e0f9ff686ded7ed4336428b51642e",
+      "bytes": 165293,
+      "pages": 15
+    },
     "chd09": {
       "id": "chd09",
       "year": 2009,
@@ -438,6 +445,13 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "sha256": "b246371bda0145f425520adb592ade880f39c7d630cc0094e05aa491a39481ac",
       "bytes": 497679,
       "pages": 91
+    },
+    "poppy13": {
+      "id": "poppy13",
+      "year": 2013,
+      "sha256": "a35a2c48b93a3f02e3b03356f469b88d082c2b71c869bcb39ff6e3762a59aaf7",
+      "bytes": 1707895,
+      "pages": 12
     },
     "peeling14": {
       "id": "peeling14",
@@ -1232,6 +1246,11 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "eyebrow": "SicHash Mixed-Choice Cuckoo",
       "title": "Irregular / Multi-Choice Cuckoo Tables",
       "html": "<p>Assigns some fraction of keys 4 hash choices, others 6, and others 8 choices (storing a tiny 1-to-3-bit choice index per key via <code>BuRR</code> retrieval) so the cuckoo table packs to ~97% load factor without huge displacement pilots.</p>"
+    },
+    "rank-select": {
+      "eyebrow": "Succinct Bitvector Primitive · Bitset -> Dense [0, N) Index",
+      "title": "Interleaved Rank & Select Bitvectors (rank9 / POPPY)",
+      "html": "<p>On an uncompressed bit array <code>B[0..U)</code> containing <code>N</code> ones, <code>rank1(x)</code> counts how many ones appear strictly before position <code>x</code> (mapping every set bit to a unique dense index in <code>[0, N)</code>), while <code>select1(r)</code> locates the <code>r</code>-th set bit.</p><p>Interleaving cumulative prefix popcounts in two-word or cache-line-aligned headers (<code>rank9</code> at +25% space, <code>POPPY</code> at +3.2% space) evaluates <code>rank1(x)</code> in constant time via hardware <code>POPCNT</code>. Over an <code>O(N)</code> non-minimal perfect-hash occupancy bitmap (<code>BDZ</code>, <code>BBHash</code>) this costs <code>O(N)</code> bits; over a raw <code>2^p</code> key-span bitmap it costs <code>O(2^p)</code> bits regardless of <code>N</code>.</p>"
     },
     "elias-fano": {
       "eyebrow": "Succinct Data Structure · Monotone Integer Array",
@@ -87521,6 +87540,109 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       }
     },
     {
+      "id": "rank9_poppy",
+      "era": "era2",
+      "year": 2008,
+      "year_display": "2008 / 2013",
+      "short_label": "rank9 & POPPY Bitvectors",
+      "title": "Interleaved Rank/Select Bitvectors: Broadword rank9 & Cache-Centric POPPY",
+      "authors": "Sebastiano Vigna (2008); Dong Zhou, David G. Andersen, Michael Kaminsky (2013)",
+      "venue": "WEA 2008 (LNCS 5038) & SEA 2013 (LNCS 7933)",
+      "topic": "retrieval",
+      "topic_label": "Static Retrieval & AMQ Filters",
+      "contract": "c1_slot",
+      "contract_label": "Bitvector Rank -> Dense [0, N)",
+      "paper_id": "rank9_08",
+      "citations": [
+        {
+          "paper_id": "rank9_08",
+          "page": 3,
+          "label": "Vigna 2008 (p. 3 · §3 Two-Word Interleaved rank9)"
+        },
+        {
+          "paper_id": "rank9_08",
+          "page": 9,
+          "label": "Vigna 2008 (p. 9 · §6 64-Bit Elias-Fano Sequences)"
+        },
+        {
+          "paper_id": "poppy13",
+          "page": 3,
+          "label": "Zhou et al. 2013 (p. 3 · Table 1 Basic Block Survey)"
+        },
+        {
+          "paper_id": "poppy13",
+          "page": 8,
+          "label": "Zhou et al. 2013 (p. 8 · §3.1 L0 + Interleaved L1/L2 Rank)"
+        },
+        {
+          "paper_id": "poppy13",
+          "page": 10,
+          "label": "Zhou et al. 2013 (p. 10 · §3.2 cs-poppy +0.39% Select)"
+        }
+      ],
+      "repos": [
+        {
+          "label": "vigna/Sux4J (Rank9 & Select9)",
+          "url": "https://github.com/vigna/Sux4J"
+        },
+        {
+          "label": "vigna/sux-rs (Rank9)",
+          "url": "https://github.com/vigna/sux-rs"
+        },
+        {
+          "label": "efficient/rankselect (POPPY)",
+          "url": "https://github.com/efficient/rankselect"
+        }
+      ],
+      "builds_upon": [],
+      "summary_html": "<p><span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"rank-select\" aria-expanded=\"false\">Rank and select bitvectors</span> turn a sparse 1-bit presence bitmap into a dense <code>[0, N)</code> array index for every set bit in <code>O(1)</code> time without allocating 32-bit offsets for empty slots. In <a href=\"papers/rank9_08.pdf#page=3\" data-source=\"1\" data-source-id=\"rank9_08\" data-page=\"3\" data-source-label=\"rank9_08 (p. 3) · WEA 2008\">WEA 2008</a>, Vigna replaced 32-bit lookup tables with 64-bit <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"broadword-swar\" aria-expanded=\"false\">broadword</span> sideways addition and paired every eight 64-bit bitmap words with two interleaved count words (a 64-bit base count followed by seven packed 9-bit sub-block offsets, <code>+25%</code> space = <code>1.25 bits/slot</code>), alongside <code>select9</code> and 64-bit <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"elias-fano\" aria-expanded=\"false\">Elias-Fano</span> monotone arrays reused by <code>BBPV</code> monotone MPHFs and <code>RecSplit</code>. In <a href=\"papers/poppy13.pdf#page=8\" data-source=\"1\" data-source-id=\"poppy13\" data-page=\"8\" data-source-label=\"poppy13 (p. 8) · SEA 2013\">SEA 2013</a>, Zhou, Andersen and Kaminsky aligned 512-bit basic blocks to 64-byte cache lines and combined a cache-resident 64-bit <code>L0</code> count (per <code>2^32</code> bits) with an interleaved 32-bit <code>L1</code> relative cumulative count (per 2,048 bits) and three 10-bit noncumulative <code>L2</code> block counts plus hardware <code>POPCNT</code>, cutting rank overhead to <code>3.2%</code> (<code>1.032 bits/slot</code>) with only <a href=\"papers/poppy13.pdf#page=10\" data-source=\"1\" data-source-id=\"poppy13\" data-page=\"10\" data-source-label=\"poppy13 (p. 10) · 0.39% additional select space\">0.39% additional select space</a> in <code>cs-poppy</code>.</p><p><strong>Where rank bitmaps shine and where they hit a wall:</strong> Key density sets the crossover. Over an <code>O(N)</code> non-minimal perfect-hash occupancy bitmap (as in <code>BDZ</code> or <code>BBHash</code>), ranking occupied slots down to <code>[0, N)</code> costs <code>O(N)</code> bits. Over a large raw integer key domain with <code>p</code> varying bit positions, <code>POPPY</code> and <code>rank9</code> use <code>1.032 to 1.25 bits</code> per <code>2^p</code> universe slot (<code>~25x to 31x</code> smaller than a 32-bit direct lookup array when <code>2^p</code> is small or dense). Sparse keys break that universe scaling: covering all <code>2^32</code> 32-bit integers takes ~528 to 640 MiB even for <code>N = 10,000</code> keys, whereas single-shard <code>CompactPilot</code> uses <code>3.11 KiB</code>.</p>",
+      "code_sample": {
+        "title": "Vigna rank9 Branchless Two-Level Rank Evaluation (WEA 2008, p. 4)",
+        "lang_badge": "C11 · 512-bit basic block + 2 interleaved count words (+25% space)",
+        "code": "static inline uint64_t rank9_query( /* 0 <= pos < num_bits */\n    const uint64_t *bits,\n    const uint64_t *counts,\n    uint64_t pos)\n{\n    const uint64_t word = pos >> 6;\n    const uint64_t block = (word >> 3) << 1;\n    const uint64_t t = (word & 7ULL) - 1ULL;\n    const uint64_t shift = (t + ((t >> 60) & 8ULL)) * 9ULL;\n    const uint64_t mask = (1ULL << (pos & 63ULL)) - 1ULL;\n    return counts[block]\n         + ((counts[block + 1] >> shift) & 0x1FFULL)\n         + (uint64_t)__builtin_popcountll(bits[word] & mask);\n}"
+      },
+      "built_upon_by": [
+        "mmph14",
+        "recsplit20"
+      ],
+      "citation_info": {
+        "kind": "group",
+        "work_keys": [
+          "vigna2008rank9",
+          "zhou2013poppy"
+        ],
+        "openalex_id": null,
+        "cited_by_count": null,
+        "doi": null,
+        "works": [
+          {
+            "kind": "openalex",
+            "bibtex_key": "vigna2008rank9",
+            "title": "Broadword Implementation of Rank/Select Queries",
+            "doi": "https://doi.org/10.1007/978-3-540-68552-4_12",
+            "openalex_id": "W17958277",
+            "cited_by_count": 173,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1007/978-3-540-68552-4_12",
+            "openalex_year": 2008
+          },
+          {
+            "kind": "openalex",
+            "bibtex_key": "zhou2013poppy",
+            "title": "Space-Efficient, High-Performance Rank and Select Structures on Uncompressed Bit Sequences",
+            "doi": "https://doi.org/10.1007/978-3-642-38527-8_15",
+            "openalex_id": "W1551498417",
+            "cited_by_count": 66,
+            "count_scope": "one_work",
+            "openalex_doi": "https://doi.org/10.1007/978-3-642-38527-8_15",
+            "openalex_year": 2013
+          }
+        ],
+        "display_label": "2 sources",
+        "snapshot_label": "OpenAlex · 30 Dec 2026 UTC"
+      }
+    },
+    {
       "id": "chd09",
       "era": "era2",
       "year": 2009,
@@ -87691,7 +87813,8 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         }
       ],
       "builds_upon": [
-        "mwhc96"
+        "mwhc96",
+        "rank9_poppy"
       ],
       "summary_html": "<p>A <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"mmphf\" aria-expanded=\"false\">monotone minimal perfect hash</span> returns each key's position in sorted order. Belazzougui and colleagues group consecutive keys into buckets and use each bucket's longest common prefix to identify it. Combining the bucket number with the key's offset gives its global rank. A nonmember can still produce an arbitrary answer.</p>",
       "built_upon_by": [
@@ -88864,6 +88987,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         }
       ],
       "builds_upon": [
+        "rank9_poppy",
         "splitmix14",
         "fastrange19"
       ],

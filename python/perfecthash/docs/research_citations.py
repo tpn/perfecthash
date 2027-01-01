@@ -471,6 +471,41 @@ CHRONOLOGY_CITATIONS: dict[str, dict[str, Any]] = {
         "openalex_doi": "https://doi.org/10.1145/1141911.1141926",
         "openalex_year": 2006,
     },
+    "rank9_poppy": {
+        "kind": "group",
+        "work_keys": ["vigna2008rank9", "zhou2013poppy"],
+        "openalex_id": None,
+        "cited_by_count": None,
+        "doi": None,
+        "works": [
+            {
+                "kind": "openalex",
+                "bibtex_key": "vigna2008rank9",
+                "title": "Broadword Implementation of Rank/Select Queries",
+                "doi": "https://doi.org/10.1007/978-3-540-68552-4_12",
+                "openalex_id": "W17958277",
+                "cited_by_count": 173,
+                "count_scope": "one_work",
+                "openalex_doi": "https://doi.org/10.1007/978-3-540-68552-4_12",
+                "openalex_year": 2008,
+            },
+            {
+                "kind": "openalex",
+                "bibtex_key": "zhou2013poppy",
+                "title": (
+                    "Space-Efficient, High-Performance Rank and Select Structures on"
+                    " Uncompressed Bit Sequences"
+                ),
+                "doi": "https://doi.org/10.1007/978-3-642-38527-8_15",
+                "openalex_id": "W1551498417",
+                "cited_by_count": 66,
+                "count_scope": "one_work",
+                "openalex_doi": "https://doi.org/10.1007/978-3-642-38527-8_15",
+                "openalex_year": 2013,
+            },
+        ],
+        "display_label": "2 sources",
+    },
     "chd09": {
         "kind": "openalex",
         "bibtex_key": "chd09",
