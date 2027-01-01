@@ -12,7 +12,7 @@ The Python package and the Rust crates call this header. Anything they can do, a
 |---|---|
 | [Context lifecycle and solver tuning](#sec-jit-context) | `PhOnlineJitOpen`, `PhOnlineJitClose`, `PhOnlineJitSetMaxConcurrency`, `PhOnlineJitSetMaxSolveAttempts`, `PhOnlineJitSetFastRangeOptions`, `PhOnlineJitSetBestGraphOptions32`, `PhOnlineJitSetBestGraphOptions64`, `PhOnlineJitClearBestGraphOptions`, `PhOnlineJitSetDeterministicRngSeed`, `PhOnlineJitSetCreateSeeds`, `PhOnlineJitSetCudaSolveOptions` |
 | [Table creation](#sec-jit-create) | `PhOnlineJitCreateTable32`, `PhOnlineJitCreateTable32Ex`, `PhOnlineJitCreateTable64`, `PhOnlineJitCreateTable64Ex`, `PhOnlineJitCreateTable128`, `PhOnlineJitCreateTable128Ex`, `PhDownsizeKeys128`, `PhFoldKey128`, `PhOnlineJitGetDownsizePlan128`, `PhOnlineJitReleaseTable` |
-| [32-bit outputs for known keys](#sec-jit-outputs32) | `PhOnlineJitCreateTable32WithOutputs32`, `PhOnlineJitCreateTable64WithOutputs32`, `PhOnlineJitGetOutput32`, `PhOnlineJitGetOutputLabels32` |
+| [32-bit outputs for known keys](#sec-jit-outputs32) | `PhOnlineJitCreateTable32WithOutputs32`, `PhOnlineJitCreateTable64WithOutputs32`, `PhOnlineJitGetOutput32`, `PhOnlineJitGetOutput32BatchForKeys32`, `PhOnlineJitGetOutput32BatchForKeys64`, `PhOnlineJitGetOutputLabels32` |
 | [JIT compilation](#sec-jit-compile) | `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx` |
 | [Unchecked lookups](#sec-jit-lookup) | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex128`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex128Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitIndex32BatchStreaming`, `PhOnlineJitGetScalarIndex32Function` |
 | [Exact membership](#sec-jit-exact) | `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PhOnlineJitPrepareExactEntries`, `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64` |
@@ -515,10 +515,55 @@ The JIT-compiled index functions and CUDA exports continue to use the
 rank array. See [FastRangeOutputsAndRanks](https://github.com/tpn/perfecthash/blob/main/tests/PerfectHashOnlineJitTests.cpp)
 for a check of the label sum with both key widths.
 
+### Read a batch of values {#sec-jit-output32-batch}
+
+Choose the call that matches the **original** key width, even when a
+64-bit table uses 32-bit keys internally. Both calls return one
+`uint32_t` per known member in input order. Keys can repeat.
+
+```c
+int32_t PhOnlineJitGetOutput32BatchForKeys32(
+    PH_ONLINE_JIT_TABLE *Table, const uint32_t *Keys,
+    size_t NumberOfKeys, uint32_t *Values);
+
+int32_t PhOnlineJitGetOutput32BatchForKeys64(
+    PH_ONLINE_JIT_TABLE *Table, const uint64_t *Keys,
+    size_t NumberOfKeys, uint32_t *Values);
+```
+
+| Parameter | SAL | Effect |
+|---|---|---|
+| `Table` | `_In_` | A live CHM table created with outputs. |
+| `Keys` | `_In_reads_opt_(NumberOfKeys)` | Known members. Check membership separately for untrusted keys. |
+| `NumberOfKeys` | `_In_` | Batch length in elements. |
+| `Values` | `_Out_writes_opt_(NumberOfKeys)` | Disjoint output buffer. Receives the application values, including any repeats. |
+
+: Batch output lookup parameters. {#tbl-jit-output32-batch}
+
+Both buffers may be `NULL` for an empty batch. A missing table, a
+table without outputs, a missing nonempty buffer or a key byte count
+that overflows `size_t` returns `E_INVALIDARG`. A key width mismatch
+returns `PH_E_NOT_IMPLEMENTED`. Success is zero, including for an empty
+batch on a matching table.
+
+On x86-64, [compile](#sec-jit-compile) with
+`PhOnlineJitBackendRawDogJit` and request width 8 with
+`PhOnlineJitMaxIsaAvx2` or width 16 with `PhOnlineJitMaxIsaAvx512`.
+When RawDog selects AVX2 or AVX-512, it emits a separate loop that adds
+two 32-bit labels per key. This avoids staging ranks and reading an
+application array. The 64-bit call projects up to 64 keys at a time.
+Partial vectors use the scalar tail. A logical width of 16 can also use
+two AVX2 vectors. The ISA setting is a ceiling.
+
+Without a matching native loop, the calls compute the same values in
+scalar code. The rank prefetch setting does not affect output lookup.
+Finish all readers before recompiling or releasing the table. Use a
+separate array indexed by rank if the values change frequently.
+
 ### Map two event IDs to one counter {#sec-jit-example-outputs32}
 
 Link this program with `PerfectHash::PerfectHashOnlineCore`. The program
-returns zero when key `41` has rank `2` and value `7`.
+checks that key `41` has rank `2` and both keys in the batch map to counter `7`.
 
 ```c
 #include <PerfectHash/PerfectHashOnlineJit.h>
@@ -528,6 +573,8 @@ main(void)
 {
     const uint32_t Keys[] = {11, 23, 41, 53};
     const uint32_t Values[] = {0, 7, 7, UINT32_MAX};
+    const uint32_t Queries[] = {41, 23};
+    uint32_t Batch[2];
     PH_ONLINE_JIT_CREATE_FLAGS Flags = {0};
     PH_ONLINE_JIT_CONTEXT *Context = NULL;
     PH_ONLINE_JIT_TABLE *Table = NULL;
@@ -545,8 +592,9 @@ main(void)
             Context, PhOnlineJitHashXorShiftMultiplyRX, Keys, 4, &Flags,
             Values, &Table) == 0 &&
         PhOnlineJitIndex32(Table, 41, &Rank) == 0 &&
-        PhOnlineJitGetOutput32(Table, 41, &Value) == 0) {
-        Failed = (Rank != 2 || Value != 7);
+        PhOnlineJitGetOutput32(Table, 41, &Value) == 0 &&
+        PhOnlineJitGetOutput32BatchForKeys32(Table, Queries, 2, Batch) == 0) {
+        Failed = (Rank != 2 || Value != 7 || Batch[0] != 7 || Batch[1] != 7);
     }
     PhOnlineJitReleaseTable(Table);
     PhOnlineJitClose(Context);

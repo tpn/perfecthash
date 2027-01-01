@@ -3325,6 +3325,37 @@ CompileChm01PointerBatchJitRawDog(
     Jit->Index32BatchFunction = Code;
     Jit->Flags.Index32BatchCompiled = TRUE;
 
+#if defined(PH_RAWDOG_X64)
+    //
+    // Output labels use the same FastRange vertices as ranks. Both
+    // banks hold full words even when the rank table uses Assigned16.
+    // FastRange already omits the index mask. Clearing UseAssigned16
+    // also suppresses the final 16-bit truncation, including in tails.
+    //
+
+    if (Table->State.UsingOutputLabels32 &&
+        (BatchIsa == PerfectHashJitMaxIsaAvx2 ||
+         BatchIsa == PerfectHashJitMaxIsaAvx512)) {
+        Spec.UseAssigned16 = FALSE;
+        Spec.AssignedBase = (ULONG_PTR)Table->ValuesBaseAddress;
+        Spec.Assigned2Base = Spec.AssignedBase +
+                             Spec.Bank1Vertices * sizeof(uint32_t);
+        Code = NULL;
+        Result = RawDogEmitIndex32BatchEx(&Spec,
+                                          BatchWidth,
+                                          BatchIsa,
+                                          RAWDOG_X64_UNWIND_SLOT(Jit, 4),
+                                          &Code);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        if (!ARGUMENT_PRESENT(Code)) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
+        Jit->Output32BatchFunction = Code;
+    }
+#endif
+
     return S_OK;
 }
 
@@ -3585,6 +3616,7 @@ PerfectHashTableJitRundownRawDog(
     FreeRawDogCode(&Jit->Index32x8Function);
     FreeRawDogCode(&Jit->Index32x16Function);
     FreeRawDogCode(&Jit->Index32BatchFunction);
+    FreeRawDogCode(&Jit->Output32BatchFunction);
     FreeRawDogCode(&Jit->Index32x4PtrFunction);
     FreeRawDogCode(&Jit->Index32x8PtrFunction);
     FreeRawDogCode(&Jit->Index32x16PtrFunction);

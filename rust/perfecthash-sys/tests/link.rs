@@ -37,6 +37,8 @@ fn link_all_host_symbols() {
         PhOnlineJitCreateTable32WithOutputs32 as *const (),
         PhOnlineJitCreateTable64WithOutputs32 as *const (),
         PhOnlineJitGetOutput32 as *const (),
+        PhOnlineJitGetOutput32BatchForKeys32 as *const (),
+        PhOnlineJitGetOutput32BatchForKeys64 as *const (),
         PhOnlineJitGetOutputLabels32 as *const (),
         PhDownsizeKeys128 as *const (),
         PhOnlineJitCreateTable128 as *const (),

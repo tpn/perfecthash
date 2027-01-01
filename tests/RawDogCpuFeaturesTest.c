@@ -88,9 +88,10 @@ CompileRawDogWithMinimumFeatures(
 #endif
 
 int
-InspectRawDogCompiledKernels(
+InspectRawDogBatch(
     PH_ONLINE_JIT_TABLE *Table,
     uint32_t ExpectedWidth,
+    int InspectOutputs,
     RAWDOG_TEST_KERNEL_INFO *Out
     )
 {
@@ -141,7 +142,9 @@ InspectRawDogCompiledKernels(
     UNREFERENCED_PARAMETER(FirstKeyLoadOffset);
 #endif
 
-    Code = (const BYTE *)Jit->Index32BatchFunction;
+    Code = InspectOutputs ? (const BYTE *)Jit->Output32BatchFunction :
+                            (const BYTE *)Jit->Index32BatchFunction;
+    Out->BatchCode = Code;
     if (!Code || !Jit->Flags.Index32BatchCompiled) {
         return 1;
     }
@@ -302,6 +305,16 @@ InspectRawDogCompiledKernels(
 #endif
 
     return 1;
+}
+
+int
+InspectRawDogCompiledKernels(
+    PH_ONLINE_JIT_TABLE *Table,
+    uint32_t ExpectedWidth,
+    RAWDOG_TEST_KERNEL_INFO *Out
+    )
+{
+    return InspectRawDogBatch(Table, ExpectedWidth, 0, Out);
 }
 
 #define TEST_MIB (1024u * 1024u)

@@ -452,8 +452,10 @@ typedef struct _PERFECT_HASH_TABLE_JIT {
     PVOID Index32x8PtrFunction;
     PVOID Index32x16PtrFunction;
 #if defined(PH_WINDOWS) && defined(_M_X64)
-    RUNTIME_FUNCTION RawDogX64Unwind[4];
+    RUNTIME_FUNCTION RawDogX64Unwind[5];
+    ULONG UnwindPadding;
 #endif
+    PVOID Output32BatchFunction;
 } PERFECT_HASH_TABLE_JIT;
 typedef PERFECT_HASH_TABLE_JIT *PPERFECT_HASH_TABLE_JIT;
 

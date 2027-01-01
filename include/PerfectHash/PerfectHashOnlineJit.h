@@ -980,6 +980,31 @@ PhOnlineJitGetOutput32(
     );
 
 //
+// Look up known members in input order. Match the original key width.
+// Keys and Values must be disjoint and may be NULL for an empty batch.
+// RawDog AVX2 and AVX-512 batches read the output labels directly.
+// Other configurations use scalar lookup. Index APIs still return ranks.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetOutput32BatchForKeys32(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint32_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Values
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetOutput32BatchForKeys64(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint64_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Values
+    );
+
+//
 // Borrow Count read-only labels, one per vertex, until table release.
 // Add the labels at the two absolute FastRange vertices modulo 2^32.
 // Do not apply the rank mask or free the returned pointer.
