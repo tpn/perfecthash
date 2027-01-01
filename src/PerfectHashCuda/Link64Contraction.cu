@@ -247,8 +247,11 @@ Link64PreparePairs(
     HRESULT Result;
 
     //
+    // The one-shot path releases sort scratch. Reprepare retains it
+    // for the next first bank.
+    //
     // Reuse the sort input buffer for the compacted pairs once the
-    // sort has finished. Only the pairs are needed for retries.
+    // sort has finished. Keep only this buffer across retries.
     //
 
     static_assert(sizeof(LINK64_PAIR) == sizeof(uint2) + sizeof(uint32_t));
@@ -356,24 +359,36 @@ PhCuLink64ContractDestroy(
 
 HOST
 static
-bool
-Link64SameWorkspace(
+HRESULT
+Link64ValidateWorkspace(
     _In_ PLINK64_CONTRACTION Contract,
     _In_ PPH_CU_LINK64_REQUEST Request
     )
 {
     const PH_CU_LINK64_REQUEST *Base = &Contract->Base;
+    PVOID Context;
+    HRESULT Result;
 
-    return Request->Stream == Base->Stream &&
-           Request->Partitions == Base->Partitions &&
-           Request->HashFunctionId == Base->HashFunctionId &&
-           Request->Layout == Base->Layout &&
-           Request->NumberOfKeys == Base->NumberOfKeys &&
-           Request->NumberOfVertices == Base->NumberOfVertices &&
-           Request->Bank1Vertices == Base->Bank1Vertices &&
-           Request->VertexMask == Base->VertexMask &&
-           (!Contract->Context ||
-            Contract->Context == PhCuLocalityCurrentContext());
+    if (Request->Stream != Base->Stream ||
+        Request->Partitions != Base->Partitions ||
+        Request->HashFunctionId != Base->HashFunctionId ||
+        Request->Layout != Base->Layout ||
+        Request->NumberOfKeys != Base->NumberOfKeys ||
+        Request->NumberOfVertices != Base->NumberOfVertices ||
+        Request->Bank1Vertices != Base->Bank1Vertices ||
+        Request->VertexMask != Base->VertexMask) {
+        return E_INVALIDARG;
+    }
+    if (Contract->Context) {
+        Result = PhCuLocalityGetCurrentContext(&Context);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        if (Context != Contract->Context) {
+            return E_INVALIDARG;
+        }
+    }
+    return S_OK;
 }
 
 HOST
@@ -402,8 +417,12 @@ Link64PrepareBank(
     }
 
     if (Contract) {
-        if (!Contract->Context || !Link64SameWorkspace(Contract, Request)) {
+        if (!Contract->Context) {
             return E_INVALIDARG;
+        }
+        Result = Link64ValidateWorkspace(Contract, Request);
+        if (FAILED(Result)) {
+            return Result;
         }
     } else {
         Contract = (PLINK64_CONTRACTION)calloc(1, sizeof(*Contract));
@@ -411,10 +430,10 @@ Link64PrepareBank(
             return E_OUTOFMEMORY;
         }
         if (Reusable) {
-            Contract->Context = PhCuLocalityCurrentContext();
-            if (!Contract->Context) {
+            Result = PhCuLocalityGetCurrentContext(&Contract->Context);
+            if (FAILED(Result)) {
                 free(Contract);
-                return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+                return Result;
             }
         }
     }
@@ -500,12 +519,15 @@ PhCuLink64ContractBuild(
     if (FAILED(Result)) {
         return Result;
     }
+    Result = Link64ValidateWorkspace(Contract, Request);
+    if (FAILED(Result)) {
+        return Result;
+    }
     Base = &Contract->Base;
     FixedBits =
         Base->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId ?
         0xffu : 0xffffu;
-    if (!Link64SameWorkspace(Contract, Request) ||
-        Request->Keys != Base->Keys ||
+    if (Request->Keys != Base->Keys ||
         Request->Seeds[0] != Base->Seeds[0] ||
         ((Request->Seeds[2] ^ Base->Seeds[2]) & FixedBits) ||
         Request->Seeds[3] != Base->Seeds[3] ||

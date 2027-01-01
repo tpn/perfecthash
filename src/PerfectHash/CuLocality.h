@@ -21,9 +21,9 @@ Abstract:
 extern "C" {
 #endif
 
-PVOID
-PhCuLocalityCurrentContext(
-    VOID
+HRESULT
+PhCuLocalityGetCurrentContext(
+    _Out_ PVOID *Context
     );
 
 //

@@ -396,8 +396,9 @@ typedef struct _PH_CU_CALLER_FRAME {
 } PH_CU_CALLER_FRAME, *PPH_CU_CALLER_FRAME;
 
 //
-// Keep the first-bank seeds and the plugin's contracted pairs until
-// this worker changes shape, refreshes the bank or releases the graph.
+// The worker retains pair and sort storage until it changes shape or
+// releases the graph. Draws records attempts on the current first bank.
+// When it is zero, State can still own scratch for the next bank.
 //
 
 typedef struct _PH_CU_LINK64_RETRY {

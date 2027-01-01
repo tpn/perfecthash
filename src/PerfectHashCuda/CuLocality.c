@@ -390,19 +390,20 @@ PhCuGetDriver(
     return PhCuDriver.Loaded ? &PhCuDriver : NULL;
 }
 
-PVOID
-PhCuLocalityCurrentContext(
-    VOID
+_Use_decl_annotations_
+HRESULT
+PhCuLocalityGetCurrentContext(
+    PVOID *Context
     )
 {
     PPH_CU_DRIVER Driver = PhCuGetDriver();
-    PVOID Context = NULL;
 
+    *Context = NULL;
     if (!Driver || !Driver->CtxGetCurrent ||
-        Driver->CtxGetCurrent(&Context) != 0) {
-        return NULL;
+        Driver->CtxGetCurrent(Context) != 0) {
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
-    return Context;
+    return *Context ? S_OK : E_INVALIDARG;
 }
 
 static
