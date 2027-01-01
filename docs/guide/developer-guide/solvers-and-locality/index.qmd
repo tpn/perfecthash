@@ -256,7 +256,7 @@ Source order in generated C, C++ and Rust is a hint. The compiler and the out-of
 Batch software prefetch is a separate choice:
 
 - `PhOnlineJitSetFastRangeOptions` sets ratios or a preset on an online context before table creation. Three zeros after the context reset the options.
-- `PhOnlineJitIndex32BatchPrefetch` prefetches both vertices 32 keys ahead on supported CHM tables. Batches shorter than 64 keys use direct loads. `PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH` requests this portable pipeline for ordinary batch calls. To measure native RawDog batches, omit the flag and call `PhOnlineJitIndex32Batch`.
+- `PhOnlineJitIndex32BatchPrefetch` prefetches both vertices 32 keys ahead on supported CHM tables. Batches shorter than 64 keys use direct loads. `Flags.PrefetchBatch` requests this portable pipeline for ordinary batch calls. To measure native RawDog batches, omit the flag and call `PhOnlineJitIndex32Batch`.
 - For a stream of mostly distinct 32-bit keys on asymmetric FastRange CHM, try [`PhOnlineJitIndex32BatchStreaming`](../../api/c-online-jit/index.qmd#sec-jit-lookup-streaming). It prefetches only Bank 2, 64 keys ahead, even when Bank 1 is larger. Shorter batches use direct loads. Compare it with the default on your CPU. Repeated probes can favor the default.
 - The CHM exact-lookup block pipeline prefetches only Bank 2 when Bank 1 is smaller and at most 32 MiB and Bank 2 is at least 2 MiB. Otherwise it prefetches both.
 - The generated C++ `index_batch` uses a 32-key lookahead for Bank 2 when Bank 2 is larger than Bank 1 and at least 2 MiB.
@@ -418,7 +418,7 @@ Eviction picks victims with quadratic weighting by bucket size and keeps an 8-en
 
 `PhPilotMphfCreate32`, `PhPilotMphfCreate64` and `PhPilotMphfCreateEx` build a `PH_PILOT_MPHF_TABLE`. `PhPilotMphfIndex32` and `PhPilotMphfIndex64` look up one key, and the `Batch` variants look up many with or without prefetch.
 
-The online API reaches CompactPilot through the create flag `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, or by importing a saved table with `PhOnlineJitImportCompactPilot`. RawDog compiles dedicated pilot kernels. See [codegen and RawDog](../codegen-and-rawdog/index.qmd#sec-rawdog-kernels). The GPU build is covered in [CUDA internals](../cuda-internals/index.qmd#sec-cuda-pilot).
+The online API reaches CompactPilot through the create flag `Flags.CompactPilot`, or by importing a saved table with `PhOnlineJitImportCompactPilot`. RawDog compiles dedicated pilot kernels. See [codegen and RawDog](../codegen-and-rawdog/index.qmd#sec-rawdog-kernels). The GPU build is covered in [CUDA internals](../cuda-internals/index.qmd#sec-cuda-pilot).
 
 CompactPilot is not a `PerfectHashCreate` algorithm. `PERFECT_HASH_ALGORITHM_TABLE` lists only Chm01 and Chm02. It has no find-best mode, no coverage scoring and no generated-file output.
 

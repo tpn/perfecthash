@@ -126,7 +126,7 @@ PhCreateOnlineJitTable(
     _In_reads_bytes_(NumberOfKeys * KeySizeInBytes) const VOID *Keys,
     _In_ ULONG KeySizeInBytes,
     _In_ uint64_t NumberOfKeys,
-    _In_ uint32_t Flags,
+    _In_opt_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     _Outptr_ PH_ONLINE_JIT_TABLE **TablePointer
     );
 
@@ -160,7 +160,7 @@ HRESULT
 PhOnlineJitCheckProjectedSize(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ ULONG NumberOfKeys,
-    _In_ uint32_t Flags
+    _In_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags
     );
 
 //
@@ -174,6 +174,6 @@ HRESULT
 PhValidateOnlineJitCreate(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
-    _In_ uint32_t Flags,
+    _In_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     _Out_ PPERFECT_HASH_HASH_FUNCTION_ID HashFunctionId
     );

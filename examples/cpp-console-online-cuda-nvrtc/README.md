@@ -4,8 +4,8 @@ This standalone C++17 driver times table construction and repeated GPU
 lookups independently. Choose the solver and lookup implementation separately.
 
 - The default CPU solver builds a `Chm01` table. `--cuda-solve` builds the same
-  representation with GPU `Chm02` on the selected device. The CUDA solver
-  and its tests require an SDK with hash ABI 3. Both solvers support
+  representation with GPU `Chm02` on the selected device. Use an SDK with
+  hash ABI 4 for this example. Both solvers support
   `--bipartite` and `--fastrange`. Use one of these modes for literal key zero.
   `--compact-pilot` selects the separate `PilotMphf` bucket and pilot solver,
   which runs on the CPU by default.
@@ -65,12 +65,12 @@ The default `-DPH_ONLINE_CUDA_ENABLE_AOT=AUTO` checks for a working nvcc and a
 PerfectHash SDK with the lookup header and descriptor API on each configure.
 To restore automatic detection in a build directory with a cached `ON` or
 `OFF`, configure it once with `-DPH_ONLINE_CUDA_ENABLE_AOT=AUTO`.
-With an older SDK that provides the NVRTC APIs but lacks the AOT runtime,
+With an SDK that provides the NVRTC APIs but lacks the AOT runtime,
 automatic selection builds the NVRTC driver. Explicitly enabling AOT then
 reports a configuration error. Use headers and libraries from the same SDK.
 The driver lists and accepts `xorshiftmultiplyrx` and
 `multiplyxorshiftmultiplyrx` only with SDKs that define their hash IDs.
-The benchmark checks the library's hash ABI when the SDK exposes it.
+The benchmark checks the library's hash ABI before creating a table.
 The precompiled runtime also checks the descriptor's hash ABI before
 selecting a kernel.
 Set `-DPH_ONLINE_CUDA_ENABLE_AOT=OFF` to skip precompiled lookup kernels.
@@ -281,7 +281,7 @@ This custom tiling example requires an NVRTC-enabled build.
 ### Offline compilation
 
 Use an SDK that exports `PhOnlineJitGetCudaPtxSupportedFlags` and supports
-`PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED`. CMake checks imported libraries
+`PH_ONLINE_JIT_CUDA_PTX_FLAGS.Parameterized`. CMake checks imported libraries
 before enabling the two reusable modes. The first command builds a table
 on the CPU and emits PTX for SM 12.0. Replace
 `120` with the target GPU's compute capability. The second command uses
@@ -337,8 +337,8 @@ number of threads per block can vary at launch.
 - `--probe-keys-file <path>` / `--probe-count <N>`
 - `--max-keys <N>` / `--max-probe-keys <N>`
 - `--hash <name>` (`multiplyshiftr`, `multiplyshiftrx`, `mulshrolate2rx`, `mulshrolate4rx`, `xorshiftmultiplyrx`, `multiplyxorshiftmultiplyrx`)
-- `--compact-pilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, 8-bit `PilotMphf` supporting full-width 64-bit keys). Sharded tables use about 2.65–2.68 bits/key, including rounding each shard up to a whole number of 64-slot occupancy words.
-- `--cuda-solve` (`PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`, GPU `Chm02` with Philox43210 and
+- `--compact-pilot` (`PH_ONLINE_JIT_CREATE_FLAGS.CompactPilot`, 8-bit `PilotMphf` supporting full-width 64-bit keys). Sharded tables use about 2.65–2.68 bits/key, including rounding each shard up to a whole number of 64-slot occupancy words.
+- `--cuda-solve` (`PH_ONLINE_JIT_CREATE_FLAGS.CudaSolve`, GPU `Chm02` with Philox43210 and
   128 attempts, incompatible with `--compact-pilot`). This budget
   lets the solver try raw seeds every fourth attempt after 64 attempts.
   `--cuda-max-solve-attempts <N>` sets a positive attempt budget via
@@ -355,8 +355,8 @@ number of threads per block can vary at launch.
   `--hash`, `--build-threads`, `--rng-seed` and `--embed-table-data`.
   GPU construction and lookup use the same nonblocking stream on the
   requested device. Creation synchronizes for solver decisions.
-- `--fastrange` (`PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)
-- `--bipartite` (`PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)
+- `--fastrange` sets `FastRange` and `Bipartite` in `PH_ONLINE_JIT_CREATE_FLAGS`.
+- `--bipartite` sets just `Bipartite`.
 - `--build-threads <N>` (solver concurrency, defaults to one GPU solver with `--cuda-solve` or `min(16, hardware_concurrency)` on CPU)
 - `--rng-seed <N>` accepts an unsigned decimal 64-bit value. With
   `--compact-pilot`, zero selects the default base seed.

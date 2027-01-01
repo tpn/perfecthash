@@ -179,12 +179,14 @@ if(NETWORKING_TEST_PHPREFIX)
         #endif
         {
             PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
+            D.Flags.Bipartite = 1;
             auto volatile Create = &PhOnlineJitCreateTable32Ex;
             auto volatile Get = &PhOnlineJitGetCudaTableDescriptor;
             auto volatile Data = &PhOnlineJitGetCudaTableData;
             auto volatile Free = &PhOnlineJitFreeCudaTableData;
             auto volatile Limit = &PhOnlineJitSetMaxSolveAttempts;
-            return !(Create && Get && Data && Free && Limit && !D.Flags);
+            return !(Create && Get && Data && Free && Limit &&
+                     D.Flags.Bipartite);
         }
     ]=])
     networking_check_build(prefix_compatible prefix_log "${probe}"

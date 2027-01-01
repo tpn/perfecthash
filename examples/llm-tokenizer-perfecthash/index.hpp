@@ -24,7 +24,13 @@ inline void check(int32_t result)
 struct Context {
     PH_ONLINE_JIT_CONTEXT *value = nullptr;
 
-    Context() { check(PhOnlineJitOpen(&value)); }
+    Context()
+    {
+        if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+            throw std::runtime_error("PerfectHash OnlineJit ABI mismatch");
+        }
+        check(PhOnlineJitOpen(&value));
+    }
     Context(const Context &) = delete;
     Context &operator=(const Context &) = delete;
     ~Context() { PhOnlineJitClose(value); }
@@ -41,16 +47,18 @@ struct Index {
             return;
         }
         PH_ONLINE_JIT_TABLE *raw = nullptr;
+        PH_ONLINE_JIT_CREATE_FLAGS flags{};
+        flags.CompactPilot = 1;
         check(PhOnlineJitCreateTable64Ex(
             ctx.value, PhOnlineJitHashMultiplyShiftR, keys.data(), keys.size(),
-            PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &raw));
+            &flags, &raw));
         table.reset(raw);
         if (jit) {
             PH_ONLINE_JIT_BACKEND backend{};
             Id width = 0;
             check(PhOnlineJitCompileTableEx(
                 ctx.value, raw, PhOnlineJitBackendRawDogJit, 0,
-                PhOnlineJitMaxIsaAuto, 0, &backend, &width));
+                PhOnlineJitMaxIsaAuto, nullptr, &backend, &width));
         }
         descriptor.SizeOfStruct = sizeof(descriptor);
         check(PhOnlineJitGetCudaTableDescriptor(raw, &descriptor));

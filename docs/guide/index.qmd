@@ -93,9 +93,13 @@ ph advise --list-presets
 ```c
 // Given an open Context and a sorted array of Keys.
 PH_ONLINE_JIT_TABLE *Table = NULL;
-int32_t Result = PhOnlineJitCreateTable32Ex(
+PH_ONLINE_JIT_CREATE_FLAGS Flags = {0};
+int32_t Result;
+
+Flags.FastRange = 1;
+Result = PhOnlineJitCreateTable32Ex(
     Context, PhOnlineJitHashXorShiftMultiplyRX, Keys, Count,
-    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table
+    &Flags, &Table
     );
 if (Result >= 0) {
     Result = PhOnlineJitCompileTable(
@@ -113,12 +117,13 @@ if (Result >= 0) {
 
 ```cpp
 // Given Count distinct 64-bit keys in DeviceKeys.
-PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Options = {sizeof(Options)};
+PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Options{};
+Options.SizeOfStruct = sizeof(Options);
 PH_ONLINE_JIT_CUDA_TABLE *Table = nullptr;
 int32_t Result;
 
-Options.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
-                PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+Options.Flags.OrderedKeys = 1;
+Options.Flags.SlotToRowId = 1;
 Result = PhOnlineJitCreateTableFromDeviceKeys64Ex(
     DeviceKeys, Count, &Options, &Table
     );

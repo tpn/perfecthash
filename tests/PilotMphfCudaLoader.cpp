@@ -30,17 +30,19 @@ main()
     PH_ONLINE_JIT_CONTEXT *Context = nullptr;
     PH_ONLINE_JIT_TABLE *Table = nullptr;
     const uint32_t Keys[] = { 0, 1, 17, 52 };
+    PH_ONLINE_JIT_CREATE_FLAGS Flags{};
     int32_t Result;
     bool Passed;
 
     if (PhOnlineJitOpen(&Context) < 0 || !Context) {
         return 1;
     }
+    Flags.CompactPilot = 1;
     Result = PhOnlineJitCreateTable32Ex(Context,
                                         PhOnlineJitHashMulshrolate2RX,
                                         Keys,
                                         4,
-                                        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                        &Flags,
                                         &Table);
     Passed = Result == PH_E_CUDA_DRIVER_API_CALL_FAILED && !Table;
     if (Table) {

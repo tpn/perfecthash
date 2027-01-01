@@ -191,7 +191,8 @@ Build(
 {
     PH_ONLINE_JIT_TABLE *Table = nullptr;
     constexpr auto Hash = PhOnlineJitHashMulshrolate4RX;
-    constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags{};
+    Flags.CompactPilot = 1;
     const size_t Length = Keys.size();
     size_t Elements;
     uint32_t ElementSize;
@@ -204,12 +205,12 @@ Build(
     Keys.back() = ~Key{0};
     if constexpr (sizeof(Key) == 4) {
         REQUIRE(PhOnlineJitCreateTable32Ex(Context, Hash, Keys.data(), Length,
-                                           Flags, &Table) == 0);
+                                           &Flags, &Table) == 0);
         REQUIRE(PhOnlineJitIndex32Batch(Table, Keys.data(), Length,
                                         Expected.data()) == 0);
     } else {
         REQUIRE(PhOnlineJitCreateTable64Ex(Context, Hash, Keys.data(), Length,
-                                           Flags, &Table) == 0);
+                                           &Flags, &Table) == 0);
         REQUIRE(PhOnlineJitIndex64Batch(Table, Keys.data(), Length,
                                         Expected.data()) == 0);
     }

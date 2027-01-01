@@ -129,13 +129,15 @@ BuildTable(
     PH_ONLINE_JIT_TABLE **Table
     )
 {
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = {0};
     int32_t Result;
 
+    Flags.FastRange = 1;
     Result = PhOnlineJitCreateTable32Ex(Context,
                                         PhOnlineJitHashMultiplyShiftRX,
                                         Keys,
                                         NumberOfKeys,
-                                        PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+                                        &Flags,
                                         Table);
     if (Result == 0) {
         return 0;
@@ -299,7 +301,7 @@ These codes account for most reports. Each symbol links to its catalog row.
 |---|---|---|---|
 | [`PH_E_TABLE_LOCKED`](#PH_E_TABLE_LOCKED) | `0xE0040223` | Another thread holds the table's exclusive lock. Create and compile take it without waiting | Serialize create, load and compile calls on one table object |
 | [`PH_E_CONTEXT_LOCKED`](#PH_E_CONTEXT_LOCKED) | `0xE0040239` | Another creation is running on the same context | Use one context per concurrent creator |
-| [`PH_E_NOT_IMPLEMENTED`](#PH_E_NOT_IMPLEMENTED) | `0xE0040230` | The requested combination has no implementation. Examples: bipartite or [FastRange]{.ph-term-tip data-ph-tip="fastrange"} with `--GraphImpl=1` or `2`, native 64-bit keys with a hash other than `MultiplyShiftR` or `MultiplyShiftRX`, `--TuneBestGraph` with `Chm02`, or online tuning with `CUDA_SOLVE` | Keep `--GraphImpl=3`. See the valid and invalid combinations in the [flags guide](../cli-flags/index.qmd#sec-flags-solver-combinations) |
+| [`PH_E_NOT_IMPLEMENTED`](#PH_E_NOT_IMPLEMENTED) | `0xE0040230` | The requested combination has no implementation. Examples: bipartite or [FastRange]{.ph-term-tip data-ph-tip="fastrange"} with `--GraphImpl=1` or `2`, native 64-bit keys with a hash other than `MultiplyShiftR` or `MultiplyShiftRX`, `--TuneBestGraph` with `Chm02`, or online tuning with `CudaSolve` | Keep `--GraphImpl=3`. See the valid and invalid combinations in the [flags guide](../cli-flags/index.qmd#sec-flags-solver-combinations) |
 | [`PH_E_LLVM_BACKEND_NOT_FOUND`](#PH_E_LLVM_BACKEND_NOT_FOUND) | `0xE004041C` | The LLVM JIT library is not present in this build or install | Request the RawDog backend or `Auto`, or install a build with LLVM support |
 | [`PH_E_INVARIANT_CHECK_FAILED`](#PH_E_INVARIANT_CHECK_FAILED) | `0xE0040236` | An internal consistency check failed. `--CompareGpuAndCpuGraphs` returns it when the GPU and CPU disagree | Report it with the command line and keys |
 

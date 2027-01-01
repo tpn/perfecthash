@@ -276,7 +276,7 @@ PtxChm(
 
     Info = &Emit->Table->Info;
     Hash = Info->HashFunctionId;
-    FastRange = !!(Emit->Table->Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE);
+    FastRange = Emit->Table->Flags.FastRange;
     Narrow = (Info->AssignedElementSizeInBytes == sizeof(USHORT));
     Offset = Emit->Table->SecondOffset;
 
@@ -485,7 +485,7 @@ PtxProbe(
     )
 {
     PtxWrite(Emit, "{\n");
-    if (Emit->Table->Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) {
+    if (Emit->Table->Flags.CompactPilot) {
         PtxPilot(Emit, Shared);
     } else {
         PtxChm(Emit, Shared);
@@ -653,7 +653,7 @@ PtxLoadDescriptor(
     BOOLEAN Pilot;
 
     Hash = Emit->Table->Info.HashFunctionId;
-    Pilot = !!(Emit->Table->Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT);
+    Pilot = Emit->Table->Flags.CompactPilot;
 
     PtxWrite(Emit, ".reg .u32 %seed1, %seed2, %range;\n");
     PtxLoadField(Emit, "ld.param.u32 %seed1", PTX_OFFSET(Info.Seed1));
@@ -704,7 +704,7 @@ PtxLoadDescriptor(
         PtxLoadField(Emit, "ld.param.u32 %seed4", PTX_OFFSET(Info.Seed4));
         PtxLoadField(Emit, "ld.param.u32 %seed5", PTX_OFFSET(Info.Seed5));
     }
-    if (!(Emit->Table->Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE)) {
+    if (!Emit->Table->Flags.FastRange) {
         PtxWrite(Emit, ".reg .u32 %indexMask;\n");
         PtxLoadField(Emit, "ld.param.u32 %indexMask",
                      PTX_OFFSET(Info.IndexMask));
@@ -890,7 +890,7 @@ PhEmitCudaPtx(
     const PH_ONLINE_JIT_CUDA_PTX_OPTIONS Defaults = {0};
     const CHAR *Target;
     PTX_EMITTER Emit = {0};
-    ULONG Flags;
+    PCPH_ONLINE_JIT_CUDA_PTX_FLAGS Flags;
     ULONG Items;
     BOOLEAN DirectOnly;
 
@@ -900,8 +900,8 @@ PhEmitCudaPtx(
         return E_INVALIDARG;
     }
 
-    Flags = Options->Flags;
-    if (Flags & ~PH_CUDA_PTX_SUPPORTED_FLAGS) {
+    Flags = &Options->Flags;
+    if (!IsValidPhOnlineJitCudaPtxFlags(Flags)) {
         return E_INVALIDARG;
     }
 
@@ -912,15 +912,15 @@ PhEmitCudaPtx(
     Items = Options->ItemsPerThread ? Options->ItemsPerThread : 1;
     Emit.Wide = (Descriptor->Info.OriginalKeySizeInBytes == sizeof(ULONGLONG));
     Emit.Async = (!Options->TargetSmMajor || Options->TargetSmMajor >= 8);
-    Emit.Baked = !!(Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS);
-    Emit.Check = !!(Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP);
-    Emit.Streaming = !!(Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO);
+    Emit.Baked = Flags->BakeDevicePointers;
+    Emit.Check = Flags->CheckMembership;
+    Emit.Streaming = Flags->StreamIo;
 
-    DirectOnly = !!(Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_DIRECT_ONLY);
-    Emit.Parameterized = !!(Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED);
+    DirectOnly = Flags->DirectOnly;
+    Emit.Parameterized = Flags->Parameterized;
     if ((Emit.Parameterized && Emit.Baked) ||
         ((DirectOnly || Emit.Parameterized) &&
-         (Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS)) ||
+         Flags->OmitKernels) ||
         !Target || !PtxValidPrefix(Emit.Prefix) ||
         Items > 8 || (Items & (Items - 1))) {
         return E_INVALIDARG;
@@ -942,14 +942,14 @@ PhEmitCudaPtx(
     // All writes are checked, including copies of the repeated probe.
     //
 
-    Emit.Capacity = (Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS) ?
+    Emit.Capacity = Flags->OmitKernels ?
                     4096 : 8192 + 2 * Items * 4096;
     Emit.Text = (PCHAR)malloc(Emit.Capacity + 1);
     if (!Emit.Text) {
         return E_OUTOFMEMORY;
     }
 
-    if (Flags & PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS) {
+    if (Flags->OmitKernels) {
         PtxFunction(&Emit);
     } else {
         PtxWrite(&Emit, Target);

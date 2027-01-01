@@ -7,20 +7,21 @@ use std::mem::size_of;
 
 type Context = *mut sys::PH_ONLINE_JIT_CONTEXT;
 type Handle = *mut sys::PH_ONLINE_JIT_TABLE;
+type Create<K> = unsafe extern "C" fn(
+    Context,
+    u32,
+    *const K,
+    u64,
+    sys::PCPH_ONLINE_JIT_CREATE_FLAGS,
+    *mut Handle,
+) -> i32;
 
 // Private supertrait ties key slices to the corresponding C layout and
 // entry points. Downstream crates cannot supply arbitrary implementations.
 pub trait Native: Copy + Send + Sync {
     type Raw;
     type Verification: Verification<Self>;
-    const CREATE: unsafe extern "C" fn(
-        Context,
-        u32,
-        *const Self::Raw,
-        u64,
-        u32,
-        *mut Handle,
-    ) -> i32;
+    const CREATE: Create<Self::Raw>;
     const BATCH: unsafe extern "C" fn(Handle, *const Self::Raw, usize, *mut u32) -> i32;
 }
 
@@ -84,8 +85,7 @@ impl<K: Packed> Verification<K> for Vec<K::Entry> {
 impl Native for u32 {
     type Raw = u32;
     type Verification = Vec<sys::PH_ONLINE_JIT_ENTRY32>;
-    const CREATE: unsafe extern "C" fn(Context, u32, *const Self, u64, u32, *mut Handle) -> i32 =
-        sys::PhOnlineJitCreateTable32Ex;
+    const CREATE: Create<Self::Raw> = sys::PhOnlineJitCreateTable32Ex;
     const BATCH: unsafe extern "C" fn(Handle, *const Self, usize, *mut u32) -> i32 =
         sys::PhOnlineJitIndex32Batch;
 }
@@ -113,8 +113,7 @@ impl Packed for u32 {
 impl Native for u64 {
     type Raw = u64;
     type Verification = Vec<sys::PH_ONLINE_JIT_ENTRY64>;
-    const CREATE: unsafe extern "C" fn(Context, u32, *const Self, u64, u32, *mut Handle) -> i32 =
-        sys::PhOnlineJitCreateTable64Ex;
+    const CREATE: Create<Self::Raw> = sys::PhOnlineJitCreateTable64Ex;
     const BATCH: unsafe extern "C" fn(Handle, *const Self, usize, *mut u32) -> i32 =
         sys::PhOnlineJitIndex64Batch;
 }
@@ -150,14 +149,7 @@ impl Native for u128 {
     // repr(C) PH_KEY128. Check the stride and alignment before borrowing.
     type Raw = sys::PH_KEY128;
     type Verification = ();
-    const CREATE: unsafe extern "C" fn(
-        Context,
-        u32,
-        *const Self::Raw,
-        u64,
-        u32,
-        *mut Handle,
-    ) -> i32 = {
+    const CREATE: Create<Self::Raw> = {
         assert!(size_of::<u128>() == size_of::<Self::Raw>());
         assert!(std::mem::align_of::<u128>() >= std::mem::align_of::<Self::Raw>());
         sys::PhOnlineJitCreateTable128Ex

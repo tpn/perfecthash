@@ -22,14 +22,21 @@ Abstract:
 #pragma once
 
 #include "PerfectHashOnlineJit.h"
+#ifdef __CUDACC_RTC__
+#include <cuda/std/cstdint>
+#include <cuda/std/type_traits>
+#else
 #include <type_traits>
+#endif
 
 #if defined(__CUDACC__) || defined(__CUDA__)
+#ifndef __CUDACC_RTC__
 #include <cuda_runtime.h>
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800 && defined(__has_include)
 #if __has_include(<cuda_pipeline_primitives.h>)
 #include <cuda_pipeline_primitives.h>
 #define PH_VIEW_HAS_PIPELINE 1
+#endif
 #endif
 #endif
 #define PH_VIEW_HD __host__ __device__
@@ -40,6 +47,41 @@ Abstract:
 
 namespace perfecthash::cuda {
 
+#ifdef __CUDACC_RTC__
+namespace traits = ::cuda::std;
+#else
+namespace traits = ::std;
+#endif
+
+namespace detail {
+
+//
+// Descriptors carry only the effective layout. Compare all four bytes
+// to reject unrelated options and reserved bits in imported snapshots.
+//
+
+enum class Layout { Classic, Bipartite, FastRange, CompactPilot };
+
+PH_VIEW_HD inline bool
+MatchesLayout(
+    PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
+    Layout Kind
+    ) noexcept
+{
+    PH_ONLINE_JIT_CREATE_FLAGS Expected{};
+    uint32_t ActualWord;
+    uint32_t ExpectedWord;
+
+    Expected.CompactPilot = Kind == Layout::CompactPilot;
+    Expected.Bipartite = Kind == Layout::Bipartite || Kind == Layout::FastRange;
+    Expected.FastRange = Kind == Layout::FastRange;
+    memcpy(&ActualWord, Flags, sizeof(ActualWord));
+    memcpy(&ExpectedWord, &Expected, sizeof(ExpectedWord));
+    return ActualWord == ExpectedWord;
+}
+
+} // namespace detail
+
 enum class staging { none, pilots, table };
 
 //
@@ -49,7 +91,7 @@ enum class staging { none, pilots, table };
 
 template<class Key, staging Stage = staging::none, bool SinglePart = false>
 struct static_mphf_ref {
-    static_assert(std::is_unsigned<Key>::value &&
+    static_assert(traits::is_unsigned<Key>::value &&
                   (sizeof(Key) == 4 || sizeof(Key) == 8),
                   "Expected unsigned 32-bit or 64-bit keys");
 
@@ -84,7 +126,7 @@ struct static_mphf_ref {
                 Info.HashMask, D.SlotsPerPart};
     }
 
-    static bool
+    PH_VIEW_HD static bool
     valid(const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D) noexcept
     {
         const auto &Info = D.Info;
@@ -93,7 +135,7 @@ struct static_mphf_ref {
         const uint64_t Bytes = uint64_t(D.RemapCount) * sizeof(uint32_t);
         return D.SizeOfStruct == sizeof(D) &&
             D.HashAbiVersion == PH_ONLINE_JIT_HASH_ABI_VERSION &&
-            D.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+            detail::MatchesLayout(&D.Flags, detail::Layout::CompactPilot) &&
             D.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE &&
             Info.AssignedElementSizeInBytes == 1 &&
             Info.OriginalKeySizeInBytes == sizeof(Key) &&
@@ -107,7 +149,7 @@ struct static_mphf_ref {
             D.TableDataSizeInBytes - Bytes == Buckets;
     }
 
-    static bool
+    PH_VIEW_HD static bool
     make(
         static_mphf_ref &View,
         const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D,
@@ -122,7 +164,7 @@ struct static_mphf_ref {
         return true;
     }
 
-    static bool
+    PH_VIEW_HD static bool
     make(
         static_mphf_ref &View,
         const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table
@@ -592,7 +634,7 @@ struct device_view {
     static_mphf_ref<Key, Mode, SinglePart> Index;
     const Key *OrderedKeys;
 
-    static bool
+    PH_VIEW_HD static bool
     make(
         device_view &View,
         const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table
@@ -657,7 +699,7 @@ struct device_view {
 
 enum class bulk_order { slot, pilot };
 
-constexpr unsigned
+PH_VIEW_HD constexpr unsigned
 bulk_partitions(
     uint64_t DimensionBytes,
     uint32_t Keys,
@@ -701,7 +743,7 @@ struct alignas(16) BulkHeader {
 // storage is shared. Even a single hot key needs no overflow pass.
 //
 
-constexpr uint64_t
+PH_VIEW_HD constexpr uint64_t
 BulkMetadata(uint32_t Tiles, unsigned Parts)
 {
     const uint64_t Words = uint64_t(Tiles) * (1 + Parts * 2) +
@@ -713,7 +755,7 @@ BulkMetadata(uint32_t Tiles, unsigned Parts)
 } // namespace detail
 
 template<class Key>
-constexpr size_t
+PH_VIEW_HD constexpr size_t
 bulk_workspace_bytes(uint32_t Count, unsigned Parts) noexcept
 {
     const auto Tiles = Count ? 1 + (Count - 1) / detail::BulkTile : 0;
@@ -1259,7 +1301,7 @@ launch_bulk_lookup(
     auto *Header = static_cast<detail::BulkHeader *>(Workspace);
     detail::BulkRecord<Key> *Records = nullptr;
     const auto Gather = detail::GatherBulk<false, Key, SinglePart, Emit>;
-    static_assert(std::is_trivially_copyable_v<Emit>);
+    static_assert(traits::is_trivially_copyable_v<Emit>);
     // Pass the functor's actual address even if it overloads operator&.
     auto &Argument = reinterpret_cast<unsigned char &>(Consume);
     void *Arguments[] = {&View, &Keys, &Count, &Parts, &Header, &Records,
@@ -1363,7 +1405,7 @@ struct projection128 {
         uint64_t Move[6];
         unsigned Shift;
 
-        unsigned prepare(uint64_t Bits) noexcept
+        PH_VIEW_HD unsigned prepare(uint64_t Bits) noexcept
         {
             unsigned Count = 0;
             Mask = Bits;
@@ -1416,7 +1458,7 @@ struct projection128 {
     limb High;
     PH_DOWNSIZE_PLAN128 Plan;
 
-    bool prepare(const PH_DOWNSIZE_PLAN128 &Input) noexcept
+    PH_VIEW_HD bool prepare(const PH_DOWNSIZE_PLAN128 &Input) noexcept
     {
         Low = {};
         High = {};
@@ -1447,7 +1489,7 @@ struct projection128 {
 
 namespace detail {
 
-inline bool
+PH_VIEW_HD inline bool
 ValidFastRangeBanks(const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D) noexcept
 {
     const uint64_t Bank1 = D.SecondOffset;
@@ -1531,30 +1573,29 @@ ChmVertices(
 
 template<class Key, class Element, unsigned Hash>
 struct fast_range_device_view {
-    static_assert(std::is_unsigned_v<Key> &&
+    static_assert(traits::is_unsigned_v<Key> &&
                   (sizeof(Key) == 4 || sizeof(Key) == 8));
-    static_assert(std::is_same_v<Element, uint16_t> ||
-                  std::is_same_v<Element, uint32_t>);
+    static_assert(traits::is_same_v<Element, uint16_t> ||
+                  traits::is_same_v<Element, uint32_t>);
     static_assert(Hash <= PhOnlineJitHashMultiplyXorShiftMultiplyRX);
 
     PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Descriptor;
     const Element *Assigned;
     projection128::limb Downsize;
 
-    static bool
+    PH_VIEW_HD static bool
     make(
         fast_range_device_view &View,
         const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D,
         const void *Table
         ) noexcept
     {
-        constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
-                               PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
         const auto &Info = D.Info;
         if (!Table || uintptr_t(Table) % alignof(Element) ||
             D.SizeOfStruct != sizeof(D) ||
             D.HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
-            D.Flags != Flags || !detail::ValidFastRangeBanks(D) ||
+            !detail::MatchesLayout(&D.Flags, detail::Layout::FastRange) ||
+            !detail::ValidFastRangeBanks(D) ||
             Info.HashFunctionId != Hash || !Info.NumberOfKeys ||
             Info.NumberOfKeys > UINT32_MAX ||
             Info.KeySizeInBytes != 4 ||
@@ -1603,7 +1644,7 @@ struct device_view128 {
     const PH_KEY128 *OrderedKeys;
     projection128 Projection;
 
-    static bool
+    PH_VIEW_HD static bool
     make(
         device_view128 &View,
         const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table
@@ -1670,14 +1711,14 @@ PH_VIEW_DEVICE void
 copy_payload(Payload &Result, const Payload &Value) noexcept
 {
     if constexpr (Copy == payload_copy::bytes) {
-        static_assert(std::is_trivially_copyable_v<Payload> &&
-                      !std::is_volatile_v<Payload>);
+        static_assert(traits::is_trivially_copyable_v<Payload> &&
+                      !traits::is_volatile_v<Payload>);
         // Take byte addresses to bypass any overloaded operator&.
         auto &Output = reinterpret_cast<unsigned char &>(Result);
         const auto &Input = reinterpret_cast<const unsigned char &>(Value);
         memcpy(&Output, &Input, sizeof(Result));
-    } else if constexpr (std::is_array_v<Payload>) {
-        for (size_t Index = 0; Index < std::extent_v<Payload>; ++Index) {
+    } else if constexpr (traits::is_array_v<Payload>) {
+        for (size_t Index = 0; Index < traits::extent_v<Payload>; ++Index) {
             detail::copy_payload<Copy>(Result[Index], Value[Index]);
         }
     } else {
@@ -1690,7 +1731,7 @@ copy_payload(Payload &Result, const Payload &Value) noexcept
 
 template<class Key, class Payload>
 struct alignas(sizeof(Key) + sizeof(Payload) <= 8 ? 8 : 16) packed_entry {
-    static_assert(std::is_trivially_copyable_v<std::remove_cv_t<Payload>> &&
+    static_assert(traits::is_trivially_copyable_v<traits::remove_cv_t<Payload>> &&
                   sizeof(Payload) <= 8);
     Key First;
     Payload Second;
@@ -1702,7 +1743,7 @@ struct static_perfect_map_ref {
     device_view<Key, Mode> View;
     const Payload *Payloads;
 
-    static bool
+    PH_VIEW_HD static bool
     make(
         static_perfect_map_ref &Ref,
         const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table,
@@ -1738,7 +1779,7 @@ struct static_perfect_map_ref<Key, Payload, Mode, true> {
     static_mphf_ref<Key, Mode> Index;
     const Entry *Entries;
 
-    static bool
+    PH_VIEW_HD static bool
     make(
         static_perfect_map_ref &Ref,
         const PH_ONLINE_JIT_CUDA_DEVICE_TABLE &Table,
@@ -1770,8 +1811,8 @@ struct static_perfect_map_ref<Key, Payload, Mode, true> {
         //
 
         if constexpr (sizeof(Key) == sizeof(Payload) &&
-                      std::is_scalar_v<Payload> &&
-                      !std::is_volatile_v<Payload>) {
+                      traits::is_scalar_v<Payload> &&
+                      !traits::is_volatile_v<Payload>) {
             Key First;
             Key Bits;
             if constexpr (sizeof(Key) == 4) {

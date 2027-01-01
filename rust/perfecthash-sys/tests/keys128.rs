@@ -24,14 +24,14 @@ impl Drop for Handles {
 fn index_and_find128_by_value_and_in_batch() {
     // Older external SDKs may leave stale TLS on early CHM creation failure.
     if BUNDLED {
-        check_table(0);
+        check_table(PH_ONLINE_JIT_CREATE_FLAGS::default());
     }
-    check_table(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT);
+    check_table(PH_ONLINE_JIT_CREATE_FLAGS::COMPACT_PILOT);
     #[cfg(perfecthash_pilot_aes)]
-    check_table(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT | PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES);
+    check_table(PH_ONLINE_JIT_CREATE_FLAGS::COMPACT_PILOT | PH_ONLINE_JIT_CREATE_FLAGS::PILOT_AES);
 }
 
-fn check_table(flags: u32) {
+fn check_table(flags: PH_ONLINE_JIT_CREATE_FLAGS) {
     let key = |low: u64, high: u64| PH_KEY128 {
         Low: 0x1234_0000_0000_0000 | low,
         High: 0xfedc_0000_0000_0000 | high,
@@ -48,6 +48,10 @@ fn check_table(flags: u32) {
     // SAFETY: Handles remain live and exclusive through the final query.
     // All arrays span the supplied counts and the output is disjoint.
     unsafe {
+        assert_eq!(
+            PhOnlineJitGetHashAbiVersion(),
+            PH_ONLINE_JIT_HASH_ABI_VERSION
+        );
         assert_eq!(PhOnlineJitOpen(&mut handles.context), 0);
         assert!(!handles.context.is_null());
         assert_eq!(PhOnlineJitSetMaxConcurrency(handles.context, 1), 0);
@@ -57,7 +61,7 @@ fn check_table(flags: u32) {
                 PhOnlineJitHashMultiplyShiftRX,
                 keys.as_ptr(),
                 keys.len() as u64,
-                flags,
+                &flags,
                 &mut handles.table,
             ),
             0
@@ -65,7 +69,7 @@ fn check_table(flags: u32) {
         assert!(!handles.table.is_null());
         let table = handles.table;
         #[cfg(perfecthash_pilot_aes)]
-        if flags & PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES != 0 {
+        if flags.AsULong & PH_ONLINE_JIT_CREATE_FLAGS::PILOT_AES.AsULong != 0 {
             // Direct AES has no projection plan (PH_E_NOT_IMPLEMENTED).
             let mut plan = PH_DOWNSIZE_PLAN128::default();
             assert_eq!(
@@ -79,7 +83,7 @@ fn check_table(flags: u32) {
         );
         assert_eq!([batch[1], batch[4]], [u32::MAX; 2]);
         let mut hits = [batch[0], batch[2], batch[3], batch[5]];
-        if flags == 0 {
+        if flags.AsULong == 0 {
             // CHM sorts by (High, Low).
             assert_eq!(hits, [3, 1, 2, 0]);
         }

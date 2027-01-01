@@ -15,6 +15,8 @@ Abstract:
 
 --*/
 
+#include "OnlineJitFlagWord.hpp"
+
 #include <PerfectHash/PerfectHashCudaDeviceView.cuh>
 
 #include <array>
@@ -42,16 +44,6 @@ namespace {
 
 using Options = PH_ONLINE_JIT_CUDA_PTX_OPTIONS;
 using Descriptor = PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR;
-constexpr auto Bake = PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS;
-constexpr auto Check = PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP;
-constexpr auto Stream = PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO;
-constexpr auto Omit = PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS;
-constexpr auto Parameterized = PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED;
-constexpr auto Direct = PH_ONLINE_JIT_CUDA_PTX_FLAG_DIRECT_ONLY;
-constexpr auto Pilot = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
-constexpr auto Fast = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
-constexpr auto Wide = PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16;
-constexpr auto GpuSolve = PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
 std::string Label = "PTX options";
 
 #define REQUIRE(Expression)                                           \
@@ -80,11 +72,20 @@ TestOptions(PH_ONLINE_JIT_CONTEXT *Context)
 {
     const uint32_t Keys[] = {1, 2, 3, 4, 5};
     PH_ONLINE_JIT_TABLE *Table = nullptr;
+    PH_ONLINE_JIT_CREATE_FLAGS Pilot{};
+    Pilot.CompactPilot = 1;
     REQUIRE(PhOnlineJitCreateTable32Ex(Context, PhOnlineJitHashMultiplyShiftRX,
-                                      Keys, 5, Pilot, &Table) == 0);
+                                      Keys, 5, &Pilot, &Table) == 0);
     char *Text = nullptr;
-    REQUIRE(PhOnlineJitGetCudaPtxSupportedFlags() ==
-            (Bake | Check | Stream | Omit | Parameterized | Direct));
+    PH_ONLINE_JIT_CUDA_PTX_FLAGS Supported{UINT32_MAX};
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
+    REQUIRE(PhOnlineJitGetCudaPtxSupportedFlags(nullptr) ==
+            static_cast<int32_t>(0x80004003u));
+    REQUIRE(PhOnlineJitGetCudaPtxSupportedFlags(&Supported) == 0);
+    REQUIRE(FlagWord(Supported) == 0x3fu);
+    REQUIRE(IsValidPhOnlineJitCudaPtxFlags(&Supported));
 #ifdef _MSC_VER
 #pragma warning(suppress: 6387)
 #endif
@@ -125,9 +126,11 @@ TestOptions(PH_ONLINE_JIT_CONTEXT *Context)
     Settings.ItemsPerThread = 0x10001u;
     Reject();
     Settings.ItemsPerThread = 8;
-    Settings.Flags = 0x80000000u;
+    Settings.Flags.AsULong = 0x80000000u;
     Reject();
-    Settings.Flags = Bake | Check;
+    Settings.Flags = {};
+    Settings.Flags.BakeDevicePointers = 1;
+    Settings.Flags.CheckMembership = 1;
     Reject();
     Settings.TableDataDeviceVa = 0x1234567800000000ULL;
     Reject();
@@ -148,14 +151,17 @@ TestOptions(PH_ONLINE_JIT_CONTEXT *Context)
     Settings.TargetSmMinor = 10;
     Reject();
     Settings.TargetSmMinor = 5;
-    Settings.Flags |= Stream;
+    Settings.Flags.StreamIo = 1;
     auto Sync = Emit(Table, &Settings);
     REQUIRE(Sync.find(".target sm_75") != std::string::npos);
     REQUIRE(Sync.find("cp.async") == std::string::npos);
     REQUIRE(Sync.find("ld.global.cs") != std::string::npos);
     REQUIRE(Sync.find("st.global.cs") != std::string::npos);
 
-    Settings.Flags = Bake | Check | Omit;
+    Settings.Flags = {};
+    Settings.Flags.BakeDevicePointers = 1;
+    Settings.Flags.CheckMembership = 1;
+    Settings.Flags.OmitKernels = 1;
     auto Fragment = Emit(Table, &Settings);
     REQUIRE(Fragment.find(".version") == std::string::npos);
     REQUIRE(Fragment.find(".entry") == std::string::npos);
@@ -165,13 +171,21 @@ TestOptions(PH_ONLINE_JIT_CONTEXT *Context)
     REQUIRE(Fragment.find("OrderedKeys") == std::string::npos);
     REQUIRE(Fragment.find("0x1234567800000000") != std::string::npos);
     REQUIRE(Fragment.find("0x8765432100000000") != std::string::npos);
-    Settings.Flags = Bake | Parameterized;
+    Settings.Flags = {};
+    Settings.Flags.BakeDevicePointers = 1;
+    Settings.Flags.Parameterized = 1;
     Reject();
-    Settings.Flags = Omit | Parameterized;
+    Settings.Flags = {};
+    Settings.Flags.OmitKernels = 1;
+    Settings.Flags.Parameterized = 1;
     Reject();
-    Settings.Flags = Omit | Direct;
+    Settings.Flags = {};
+    Settings.Flags.OmitKernels = 1;
+    Settings.Flags.DirectOnly = 1;
     Reject();
-    Settings.Flags = Bake | Direct;
+    Settings.Flags = {};
+    Settings.Flags.BakeDevicePointers = 1;
+    Settings.Flags.DirectOnly = 1;
     auto DirectPtx = Emit(Table, &Settings);
     REQUIRE(DirectPtx.find("ph_dim0_index_kernel") != std::string::npos);
     REQUIRE(DirectPtx.find("_index_smem_kernel") == std::string::npos);
@@ -210,31 +224,32 @@ TestOptions(PH_ONLINE_JIT_CONTEXT *Context)
         {0x10ULL, 0x100ULL}, {0x20ULL, 0x200ULL}, {0x30ULL, 0x300ULL},
         {0x40ULL, 0x400ULL}, {0x50ULL, 0x500ULL}
     };
-    for (uint32_t WideFlags : {uint32_t(PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE),
-                               uint32_t(Pilot)}) {
+    PH_ONLINE_JIT_CREATE_FLAGS Bipartite{};
+    Bipartite.Bipartite = 1;
+    for (const auto &WideFlags : {Bipartite, Pilot}) {
         PH_ONLINE_JIT_TABLE *WideTable = nullptr;
         REQUIRE(PhOnlineJitCreateTable128Ex(
                     Context, PhOnlineJitHashMultiplyShiftRX, WideKeys, 5,
-                    WideFlags, &WideTable) == 0);
+                    &WideFlags, &WideTable) == 0);
         Descriptor WideDesc{};
         WideDesc.SizeOfStruct = sizeof(WideDesc);
         REQUIRE(PhOnlineJitGetCudaTableDescriptor(WideTable, &WideDesc) == 0);
         REQUIRE(WideDesc.Info.OriginalKeySizeInBytes ==
-                (WideFlags == Pilot ? 8u : 4u));
+                (WideFlags.CompactPilot ? 8u : 4u));
         auto WidePtx = Emit(WideTable, nullptr);
         REQUIRE(WidePtx.find("ph_index_kernel") != std::string::npos);
-        REQUIRE(WidePtx.find(WideFlags == Pilot ? "ld.global.nc.u8"
+        REQUIRE(WidePtx.find(WideFlags.CompactPilot ? "ld.global.nc.u8"
                                                 : "ld.global.nc.u16") !=
                 std::string::npos);
         PhOnlineJitReleaseTable(WideTable);
     }
 }
 
-using ImageShape = std::array<uint32_t, 7>;
+using ImageShape = std::array<uint32_t, 8>;
 
 struct Image {
     ImageShape Shape{};
-    uint32_t Flags = 0;
+    PH_ONLINE_JIT_CUDA_PTX_FLAGS Flags{};
 #ifdef PH_TEST_CUDA_PTX
     CUmodule Module = nullptr;
 #endif
@@ -338,8 +353,10 @@ TestFusion(PH_ONLINE_JIT_CONTEXT *Context)
     PH_ONLINE_JIT_TABLE *A = nullptr, *B = nullptr;
     REQUIRE(PhOnlineJitCreateTable32(Context, PhOnlineJitHashMultiplyShiftRX,
                                      Keys, 5, &A) == 0);
+    PH_ONLINE_JIT_CREATE_FLAGS Pilot{};
+    Pilot.CompactPilot = 1;
     REQUIRE(PhOnlineJitCreateTable64Ex(Context, PhOnlineJitHashMultiplyShiftRX,
-                                      Full, 5, Pilot, &B) == 0);
+                                      Full, 5, &Pilot, &B) == 0);
     uint32_t First, Second, Actual[2];
     REQUIRE(PhOnlineJitIndex32(A, Keys[3], &First) == 0);
     REQUIRE(PhOnlineJitIndex64(B, Full[4], &Second) == 0);
@@ -350,13 +367,13 @@ TestFusion(PH_ONLINE_JIT_CONTEXT *Context)
     Options Settings{};
     Settings.SizeOfStruct = sizeof(Settings);
     Settings.TargetSmMajor = Major >= 8 ? 8 : 7;
-    Settings.Flags = Omit;
+    Settings.Flags.OmitKernels = 1;
     Settings.SymbolPrefix = "dim0";
     std::string Ptx = ".version 7.0\n.target sm_" +
         std::to_string(Settings.TargetSmMajor * 10) + "\n.address_size 64\n";
     Ptx += Emit(A, &Settings);
     Settings.SymbolPrefix = "dim1";
-    Settings.Flags |= Bake;
+    Settings.Flags.BakeDevicePointers = 1;
     Settings.TableDataDeviceVa = reinterpret_cast<uintptr_t>(DataB);
     Ptx += Emit(B, &Settings);
     Ptx += R"(
@@ -418,13 +435,14 @@ TestFusion(PH_ONLINE_JIT_CONTEXT *Context)
         {0x11ULL, 0x100ULL}, {0x22ULL, 0x200ULL}, {0x33ULL, 0x300ULL},
         {0x44ULL, 0x400ULL}, {0x55ULL, 0x500ULL}
     };
-    for (uint32_t WideFlags : {uint32_t(PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE),
-                               uint32_t(Pilot)}) {
-        Label = WideFlags == Pilot ? "projected128 pilot" : "projected128 chm";
+    PH_ONLINE_JIT_CREATE_FLAGS Bipartite{};
+    Bipartite.Bipartite = 1;
+    for (const auto &WideFlags : {Bipartite, Pilot}) {
+        Label = WideFlags.CompactPilot ? "projected128 pilot" : "projected128 chm";
         PH_ONLINE_JIT_TABLE *WideTable = nullptr;
         REQUIRE(PhOnlineJitCreateTable128Ex(
                     Context, PhOnlineJitHashMultiplyShiftRX, WideKeys, 5,
-                    WideFlags, &WideTable) == 0);
+                    &WideFlags, &WideTable) == 0);
         PH_DOWNSIZE_PLAN128 Plan{};
         REQUIRE(PhOnlineJitGetDownsizePlan128(WideTable, &Plan) == 0);
         uint32_t Expected128[5]{}, Actual128[5]{};
@@ -433,7 +451,7 @@ TestFusion(PH_ONLINE_JIT_CONTEXT *Context)
         void *WideData = UploadTable(WideTable);
         void *WideOut = Upload(nullptr, sizeof(Actual128));
         void *WideInput = nullptr;
-        if (WideFlags == Pilot) {
+        if (WideFlags.CompactPilot) {
             uint64_t Projected64[5]{};
             for (size_t I = 0; I < 5; ++I) {
                 Projected64[I] =
@@ -458,7 +476,7 @@ TestFusion(PH_ONLINE_JIT_CONTEXT *Context)
         Options WideOpts{};
         WideOpts.SizeOfStruct = sizeof(WideOpts);
         WideOpts.TargetSmMajor = Major >= 8 ? 8 : 7;
-        WideOpts.Flags = Direct;
+        WideOpts.Flags.DirectOnly = 1;
         auto WideMod = Load(Emit(WideTable, &WideOpts));
         uint64_t WideCount = 5;
         void *WideArgs[] = {&WideInput, &WideOut, &WideCount, &WideData};
@@ -513,7 +531,7 @@ VerifyGpu(PH_ONLINE_JIT_TABLE *Table, Descriptor &D,
     bool Fits = Shared <= unsigned(MaxShared);
     const auto Case = Label;
     size_t Variant = 0;
-    for (auto Membership : {0u, Check}) {
+    for (auto Membership : {false, true}) {
         if (Membership) {
             Expected.resize(Probes.size(), UINT32_MAX);
         }
@@ -522,7 +540,7 @@ VerifyGpu(PH_ONLINE_JIT_TABLE *Table, Descriptor &D,
 
         for (bool Alternate : {false, true}) {
             const Image *Cached = Images[Variant++];
-            auto Baked = !Cached && Alternate ? Bake : 0u;
+            const bool Baked = !Cached && Alternate;
             Options Settings{};
             Settings.SizeOfStruct = sizeof(Settings);
             Settings.TargetSmMajor = Major >= 8 ? 8 : 7;
@@ -532,10 +550,9 @@ VerifyGpu(PH_ONLINE_JIT_TABLE *Table, Descriptor &D,
                 Settings.TargetSmMinor = 5;
             }
             Settings.ItemsPerThread = (Membership ? 2u : 1u) * (Baked ? 4u : 1u);
-            Settings.Flags = Membership | Baked;
-            if (bool(Baked) != bool(Membership)) {
-                Settings.Flags |= Stream;
-            }
+            Settings.Flags.CheckMembership = Membership;
+            Settings.Flags.BakeDevicePointers = Baked;
+            Settings.Flags.StreamIo = Baked != Membership;
             if (Baked) {
                 Settings.TableDataDeviceVa = reinterpret_cast<uintptr_t>(Data);
                 if (Membership) {
@@ -572,7 +589,7 @@ VerifyGpu(PH_ONLINE_JIT_TABLE *Table, Descriptor &D,
                 }
             };
             Run("ph_index_kernel", 0, false);
-            if (!Cached || !(Cached->Flags & Direct)) {
+            if (!Cached || !Cached->Flags.DirectOnly) {
                 if (Fits) {
                     Run("ph_index_smem_kernel", Shared, false);
                 }
@@ -606,10 +623,10 @@ struct ReuseCache {
         const ImageShape &Shape, bool Gpu)
     {
         auto Text = Emit(Table, &Settings);
-        bool Shared = !(Settings.Flags & Direct);
+        bool Shared = !Settings.Flags.DirectOnly;
         REQUIRE((Text.find("_index_smem_kernel") != std::string::npos) == Shared);
         REQUIRE((Text.find("%dynamic_smem_size") != std::string::npos) == Shared);
-        if (Shape[3] & Fast) {
+        if (Shape[3]) {
             auto Cold = Text.find("mul.hi.u32 %v, %v, %range;");
             auto Base = Text.find("add.u32 %v, %v, %second;");
             auto Hot = Text.find("mul.hi.u32 %v, %v, %second;");
@@ -655,24 +672,25 @@ struct ReuseCache {
         // bitmaps with more than four runs use the same prefix plan.
         Variants Result{};
         unsigned Index = 0;
-        for (auto Membership : {0u, Check}) {
-            for (auto DirectOnly : {0u, Direct}) {
+        for (auto Membership : {false, true}) {
+            for (auto DirectOnly : {false, true}) {
                 Options Settings{};
                 Settings.SizeOfStruct = sizeof(Settings);
                 Settings.TargetSmMajor = Major >= 8 ? 8 : 7;
                 Settings.ItemsPerThread = 1u << Index;
-                Settings.Flags = Parameterized | Membership | DirectOnly;
-                if (Membership) {
-                    Settings.Flags |= Stream;
-                }
+                Settings.Flags.Parameterized = 1;
+                Settings.Flags.CheckMembership = Membership;
+                Settings.Flags.DirectOnly = DirectOnly;
+                Settings.Flags.StreamIo = Membership;
                 ImageShape Shape = {
                     D.Info.OriginalKeySizeInBytes,
                     D.Info.AssignedElementSizeInBytes,
                     D.Info.HashFunctionId,
-                    D.Flags & (Pilot | Fast),
+                    D.Flags.FastRange,
+                    D.Flags.CompactPilot,
                     D.RunCount > 4 ? 5u : D.RunCount,
                     D.NumParts > 1,
-                    Settings.Flags
+                    FlagWord(Settings.Flags)
                 };
                 Result[Index] = Get(Table, Settings, Shape, Gpu);
                 ++Index;
@@ -698,11 +716,12 @@ struct ReuseCache {
 template<typename Key>
 void
 TestTable(PH_ONLINE_JIT_CONTEXT *Context, PH_ONLINE_JIT_HASH_FUNCTION Hash,
-          uint32_t Flags, const std::vector<Key> &Keys, unsigned Runs, bool Gpu,
+          PCPH_ONLINE_JIT_CREATE_FLAGS Flags, const std::vector<Key> &Keys,
+          unsigned Runs, bool Gpu,
           ReuseCache *Cache = nullptr, bool Asymmetric = false,
           const std::vector<PH_KEY128> *Pairs = nullptr)
 {
-    Label = "hash=" + std::to_string(Hash) + " flags=" + std::to_string(Flags) +
+    Label = "hash=" + std::to_string(Hash) + " flags=" + std::to_string(FlagWord(*Flags)) +
             " width=" + std::to_string(sizeof(Key)) + " runs=" +
             std::to_string(Runs) + " count=" + std::to_string(Keys.size());
     if (Asymmetric) {
@@ -744,7 +763,7 @@ TestTable(PH_ONLINE_JIT_CONTEXT *Context, PH_ONLINE_JIT_HASH_FUNCTION Hash,
     REQUIRE(D.Info.OriginalKeySizeInBytes == sizeof(Key));
     REQUIRE(D.RunCount == Runs);
     auto Ptx = Emit(Table, nullptr);
-    if (Flags & Pilot) {
+    if (Flags->CompactPilot) {
         REQUIRE((D.NumParts > 1) == (Keys.size() >= 262144));
         REQUIRE(Ptx.find("ld.global.nc.u8") != std::string::npos);
         REQUIRE(Ptx.find("ld.shared.u8") != std::string::npos);
@@ -752,11 +771,11 @@ TestTable(PH_ONLINE_JIT_CONTEXT *Context, PH_ONLINE_JIT_HASH_FUNCTION Hash,
         REQUIRE((Ptx.find("%part") != std::string::npos) == (D.NumParts > 1));
     } else {
         REQUIRE(D.Info.HashFunctionId == uint32_t(Hash));
-        REQUIRE(bool(D.Flags & Fast) == bool(Flags & Fast));
+        REQUIRE(D.Flags.FastRange == Flags->FastRange);
         REQUIRE(bool(D.SecondOffset) ==
-                bool(Flags & (Fast | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE)));
-        REQUIRE(D.Info.AssignedElementSizeInBytes == (Flags & Wide ? 4u : 2u));
-        REQUIRE(Ptx.find(Flags & Wide ? "ld.global.nc.u32" : "ld.global.nc.u16") !=
+                (Flags->FastRange || Flags->Bipartite));
+        REQUIRE(D.Info.AssignedElementSizeInBytes == (Flags->NoAssigned16 ? 4u : 2u));
+        REQUIRE(Ptx.find(Flags->NoAssigned16 ? "ld.global.nc.u32" : "ld.global.nc.u16") !=
                 std::string::npos);
         if (sizeof(Key) == 8 && Runs == 0) {
             REQUIRE(Ptx.find("mov.u32 %d, 0;") != std::string::npos);
@@ -766,18 +785,18 @@ TestTable(PH_ONLINE_JIT_CONTEXT *Context, PH_ONLINE_JIT_HASH_FUNCTION Hash,
         } else if (Runs > 8) {
             REQUIRE(Ptx.find("bfe.u64") == std::string::npos);
         }
-        if (Flags & Fast) {
+        if (Flags->FastRange) {
             REQUIRE(uint64_t(D.SecondOffset) + D.Info.HashMask ==
                     D.Info.NumberOfTableElements);
             REQUIRE((D.SecondOffset != D.Info.HashMask) == Asymmetric);
             auto Bytes = uint64_t(D.SecondOffset) *
                          D.Info.AssignedElementSizeInBytes;
-            if (Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW) {
+            if (Flags->DisableCacheSkew) {
                 REQUIRE(Bytes % 4096 != 33 * 64);
             } else if (Bytes > 32768) {
                 REQUIRE(Bytes % 4096 == 33 * 64);
             }
-            if (Flags & PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW) {
+            if (Flags->CacheSkew) {
                 REQUIRE(Bytes > 32768 && Bytes % 4096 == 33 * 64);
                 REQUIRE(D.Info.NumberOfTableElements > 65536);
             }
@@ -803,7 +822,7 @@ TestTable(PH_ONLINE_JIT_CONTEXT *Context, PH_ONLINE_JIT_HASH_FUNCTION Hash,
         // For downsized keys, change a discarded bit. Membership must
         // reject the alias even though it hashes to the same slot.
         auto Unused = ~D.Info.DownsizeBitmap;
-        Key Miss = (sizeof(Key) == 8 && !(Flags & Pilot))
+        Key Miss = (sizeof(Key) == 8 && !Flags->CompactPilot)
                        ? Key(Keys[0] ^ (Unused & (~Unused + 1)))
                        : Keys[0] * Key(Keys.size() + 1);
         VerifyGpu(Table, D, Keys, Miss, Images);
@@ -854,15 +873,22 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu, ReuseCache *Cache,
         Scattered.push_back(Bits);
     }
 
+    PH_ONLINE_JIT_CREATE_FLAGS Plain{};
+    PH_ONLINE_JIT_CREATE_FLAGS Fast{};
+    Fast.FastRange = 1;
+    PH_ONLINE_JIT_CREATE_FLAGS Bipartite{};
+    Bipartite.Bipartite = 1;
+    PH_ONLINE_JIT_CREATE_FLAGS Pilot{};
+    Pilot.CompactPilot = 1;
     TestTable(Context, PhOnlineJitHashMulshrolate4RX,
-              PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, std::vector<uint64_t>{0ULL},
+              &Bipartite, std::vector<uint64_t>{0ULL},
               0, Gpu, Cache);
-    TestTable(Context, PhOnlineJitHashMulshrolate4RX, 0u, OneRun, 1, Gpu,
+    TestTable(Context, PhOnlineJitHashMulshrolate4RX, &Plain, OneRun, 1, Gpu,
               Cache);
-    TestTable(Context, PhOnlineJitHashMulshrolate4RX, Fast, ThreeRuns, 3, Gpu,
+    TestTable(Context, PhOnlineJitHashMulshrolate4RX, &Fast, ThreeRuns, 3, Gpu,
               Cache);
 
-    for (auto Solve : {0u, GpuSolve}) {
+    for (auto Solve : {false, true}) {
         if ((Solve && !Gpu) || (Gpu && Cache && bool(Solve) != Second)) {
             continue;
         }
@@ -872,19 +898,21 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu, ReuseCache *Cache,
                           PhOnlineJitHashMulshrolate4RX,
                           PhOnlineJitHashXorShiftMultiplyRX,
                           PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
-            for (auto Mode : {0u, PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, Fast}) {
-                for (auto Width : {0u, Wide}) {
-                    auto Flags = Solve | Mode | Width;
-                    TestTable(Context, Hash, Flags, Keys, 0, Gpu, Cache);
+            for (auto Mode : {Plain, Bipartite, Fast}) {
+                for (auto Width : {false, true}) {
+                    auto Flags = Mode;
+                    Flags.CudaSolve = Solve;
+                    Flags.NoAssigned16 = Width;
+                    TestTable(Context, Hash, &Flags, Keys, 0, Gpu, Cache);
                     if (Cache) {
-                        TestTable(Context, Hash, Flags, TwoRuns, 2, Gpu, Cache);
-                        TestTable(Context, Hash, Flags, FourRuns, 4, Gpu, Cache);
+                        TestTable(Context, Hash, &Flags, TwoRuns, 2, Gpu, Cache);
+                        TestTable(Context, Hash, &Flags, FourRuns, 4, Gpu, Cache);
                     }
                     if (!Cache || !Second) {
-                        TestTable(Context, Hash, Flags, Runs, 8, Gpu, Cache);
+                        TestTable(Context, Hash, &Flags, Runs, 8, Gpu, Cache);
                     }
                     if (!Cache || Second) {
-                        TestTable(Context, Hash, Flags, Scattered, 32, Gpu, Cache);
+                        TestTable(Context, Hash, &Flags, Scattered, 32, Gpu, Cache);
                     }
                 }
             }
@@ -893,11 +921,13 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu, ReuseCache *Cache,
             // symmetric shapes above. Vary both bank sizes across passes.
             REQUIRE(PhOnlineJitSetFastRangeOptions(
                 Context, Second ? 0.75 : 0.5, Second ? 1.75 : 2.5, 0) == 0);
-            for (auto Width : {0u, Wide}) {
-                auto Flags = Solve | Fast | Width;
-                TestTable(Context, Hash, Flags, Keys, 0, Gpu, Cache, true);
-                TestTable(Context, Hash, Flags, Runs, 8, Gpu, Cache, true);
-                TestTable(Context, Hash, Flags, Keys, 0, Gpu, Cache, true,
+            for (auto Width : {false, true}) {
+                auto Flags = Fast;
+                Flags.CudaSolve = Solve;
+                Flags.NoAssigned16 = Width;
+                TestTable(Context, Hash, &Flags, Keys, 0, Gpu, Cache, true);
+                TestTable(Context, Hash, &Flags, Runs, 8, Gpu, Cache, true);
+                TestTable(Context, Hash, &Flags, Keys, 0, Gpu, Cache, true,
                           &Pairs);
             }
             REQUIRE(PhOnlineJitSetFastRangeOptions(Context, 0, 0, 0) == 0);
@@ -909,18 +939,24 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu, ReuseCache *Cache,
     for (uint32_t Index = 1; Index <= 25001; ++Index) {
         Keys.push_back(Index * 2654435761u);
     }
-    for (auto Width : {0u, Wide}) {
+    for (auto Width : {false, true}) {
+        auto Flags = Fast;
+        Flags.NoAssigned16 = Width;
         TestTable(Context, PhOnlineJitHashMulshrolate4RX,
-                  Fast | Width,
+                  &Flags,
                   Keys, 0, Gpu, Cache, false);
+        Flags.DisableCacheSkew = 1;
         TestTable(Context, PhOnlineJitHashMulshrolate4RX,
-                  Fast | Width | PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW,
+                  &Flags,
                   Keys, 0, Gpu, Cache, false);
     }
     REQUIRE(PhOnlineJitSetFastRangeOptions(Context, 0.75, 2.0, 0) == 0);
-    for (auto Width : {0u, Wide}) {
+    for (auto Width : {false, true}) {
+        auto Flags = Fast;
+        Flags.NoAssigned16 = Width;
+        Flags.CacheSkew = 1;
         TestTable(Context, PhOnlineJitHashMulshrolate4RX,
-                  Fast | Width | PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW,
+                  &Flags,
                   Keys, 0, Gpu, Cache, true);
     }
     REQUIRE(PhOnlineJitSetFastRangeOptions(Context, 0, 0, 0) == 0);
@@ -933,8 +969,8 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu, ReuseCache *Cache,
             Keys.push_back(Index * 2654435761u);
             Full.push_back(Index * 0x9e3779b97f4a7c15ULL);
         }
-        TestTable(Context, PhOnlineJitHashMultiplyShiftRX, Pilot, Keys, 0, Gpu, Cache);
-        TestTable(Context, PhOnlineJitHashMultiplyShiftRX, Pilot, Full, 0, Gpu, Cache);
+        TestTable(Context, PhOnlineJitHashMultiplyShiftRX, &Pilot, Keys, 0, Gpu, Cache);
+        TestTable(Context, PhOnlineJitHashMultiplyShiftRX, &Pilot, Full, 0, Gpu, Cache);
     }
 }
 

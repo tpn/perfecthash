@@ -94,7 +94,7 @@ Set these environment variables to link an installed PerfectHash SDK. Paths must
 
 : Environment variables read by `perfecthash-sys/build.rs`. {#tbl-rust-env}
 
-The build script links a probe against every host symbol in the bindings and never runs it. Older headers without `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64` or `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` are rejected.
+The build script links a probe against every host symbol in the bindings and never runs it. It requires an ABI 4 header with `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64` and the `DeepPrefetchBatch` field of `PH_ONLINE_JIT_COMPILE_FLAGS`.
 
 ::: {.callout-warning title="External Unix SDKs and Chm01"}
 An SDK built with the original C++ thread pool can abort the process when thread creation fails, even with a solver limit of one. The hash ABI version does not record this property. Use the bundled build unless you have checked the SDK's pool.
@@ -150,7 +150,7 @@ impl Context {
 }
 ```
 
-`Context::new` compares the native library's hash ABI with version 3 and opens a factory. A mismatch returns `Error::IncompatibleAbi(found)` before any factory is opened. This check matters mostly for external SDKs.
+`Context::new` compares the native library's hash ABI with version 4 and opens a factory. A mismatch returns `Error::IncompatibleAbi(found)` before any factory is opened. This check matters mostly for external SDKs.
 
 `Context::builder` defaults to `TableMode::Chm01` with `HashFunction::XorShiftMultiplyRX`, FastRange banks and exact lookup. It requests `Backend::RawDog` and `VectorWidth::X16`. The builder holds `&mut Context`, so one context cannot run two builds at once. After `compile` returns, reuse the context for the next table.
 
@@ -197,7 +197,7 @@ pub fn compile<K: PerfectHashKey>(self, keys: &[K]) -> Result<Table<K>, Error>;
 
 | Item | Contract |
 |---|---|
-| `keys` | One or more distinct keys, sorted if `KEYS_ARE_SORTED` is set. Borrowed only for the call. |
+| `keys` | One or more distinct keys. See [ordering flags](#sec-rust-create-flags) for sorted input. Borrowed only for the call. |
 | Success | A compiled table with one slot per key in `0..keys.len()`. |
 | Failure | An [`Error`](#sec-rust-errors). The context remains usable. |
 
@@ -258,7 +258,7 @@ conflicting flags or a flag that the solver cannot use.
 |---|---|---|
 | `CreateFlags::FAST_RANGE` | Chm01 | Request FastRange explicitly. |
 | `CreateFlags::PRESERVE_KEY_ORDER` | Chm01 | Assign input positions as slots. Incompatible with `KEYS_ARE_SORTED`. |
-| `CreateFlags::KEYS_ARE_SORTED` | Both | Supply keys in ascending order. |
+| `CreateFlags::KEYS_ARE_SORTED` | Chm01 and `u128` CompactPilot | Require ascending input. CompactPilot ignores this flag for `u32` and `u64` keys. |
 | `CreateFlags::NO_ASSIGNED16` | Chm01 | Force 32-bit table elements. |
 | `CreateFlags::DISABLE_ODD_SEEDS` | Chm01 | Allow even multipliers. |
 | `CreateFlags::PILOT_AES` | CompactPilot | Use two AES rounds for the CPU mapping. This can change slots. Choose `Backend::Auto` to allow portable lookup on CPUs without AES instructions. |
@@ -598,7 +598,7 @@ fn main() -> Result<(), Error> {
 | `Error::AllocationFailed` | Rust could not reserve the verification entries. | Free memory or split the set. |
 | `Error::ExactLookupDisabled` | A checked lookup on an index-only table. | Build with `.exact(true)` or index known members only. |
 | `Error::LengthMismatch` | A batch query's key and output lengths differ. | Pass equal lengths. |
-| `Error::IncompatibleAbi(u32)` | The native library reports a hash ABI other than 3. | Rebuild with matching headers and library. |
+| `Error::IncompatibleAbi(u32)` | The native library reports a hash ABI other than 4. | Rebuild with matching headers and library. |
 | `Error::WorkerUnavailable` | The thread that isolates `Chm01` creation for an external SDK could not start. | Raise the thread limit or use the bundled build. |
 | `Error::InvalidTable` | A native result was null, out of range or assigned two keys to one slot. | Report it with the key set and configuration. |
 | `Error::HResult(i32)` | A native call failed. The value is the original HRESULT. | See @tbl-rust-hresults. |
@@ -625,14 +625,16 @@ The [Philox]{.ph-term-tip data-ph-tip="philox"} seed and explicit solver seeds a
 
 ## Low-level bindings: `perfecthash-sys` {#sec-rust-sys}
 
-Names, argument order and constants match `PerfectHashOnlineJit.h`. See the [C OnlineJit reference](../c-online-jit/index.qmd) for each function's contract. The `i32` functions return an HRESULT, where a negative value means failure.
+The functions use the names and argument order from `PerfectHashOnlineJit.h`. See the [C OnlineJit reference](../c-online-jit/index.qmd) for each function's contract. The `i32` functions return an HRESULT, where a negative value means failure.
 
 `BUNDLED` is a `bool` constant. It is `true` for the bundled native build and `false` for an external SDK.
 
 | Group | Functions |
 |---|---|
 | Context | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitOpen`, `PhOnlineJitClose`, `PhOnlineJitSetMaxConcurrency`, `PhOnlineJitSetMaxSolveAttempts`, `PhOnlineJitSetFastRangeOptions`, `PhOnlineJitSetDeterministicRngSeed`, `PhOnlineJitSetCreateSeeds`, `PhOnlineJitSetCudaSolveOptions` |
+| Best graph | `PhOnlineJitSetBestGraphOptions32`, `PhOnlineJitSetBestGraphOptions64`, `PhOnlineJitClearBestGraphOptions` |
 | Create and release | `PhOnlineJitCreateTable32`, `PhOnlineJitCreateTable32Ex`, `PhOnlineJitCreateTable64`, `PhOnlineJitCreateTable64Ex`, `PhOnlineJitCreateTable128`, `PhOnlineJitCreateTable128Ex`, `PhOnlineJitImportCompactPilot`, `PhOnlineJitReleaseTable` |
+| Output labels | `PhOnlineJitCreateTable32WithOutputs32`, `PhOnlineJitCreateTable64WithOutputs32`, `PhOnlineJitGetOutput32`, `PhOnlineJitGetOutputLabels32` |
 | Compile | `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx` |
 | Index known members | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex128`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex128Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitIndex32BatchStreaming` |
 | Exact lookup | `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64`, `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PH_ONLINE_JIT_TAG8` |
@@ -649,30 +651,54 @@ For one known 128-bit member, pass a `PH_KEY128` by value to [`PhOnlineJitIndex1
 
 The bundled build includes all the entries here. For an external SDK,
 the build script probes the two 128-bit index declarations independently,
-so an older SDK can provide just the batch call. Other optional functions include
+so an ABI 4 SDK can provide just the batch call. Other optional functions include
 `PhOnlineJitImportCompactPilot`, `PhOnlineJitQueryRecommendedCpuAffinityForSize`,
 `PhOnlineJitGetTableRecommendedCpuAffinity`, `PhOnlineJitSetFastRangeOptions`
 and `PhOnlineJitIndex32BatchStreaming`. The link probe checks each enabled
-function. Older headers can also omit AES, skew and page flags. The safe
+function. SDK headers can also omit AES, skew and page flags. The safe
 crate exposes the corresponding methods and constants only when supported.
 
 | Group | Types and constants |
 |---|---|
 | Opaque handles | `PH_ONLINE_JIT_CONTEXT`, `PH_ONLINE_JIT_TABLE` |
 | Verification | `PH_ONLINE_JIT_VERIFY`, `PH_ONLINE_JIT_ENTRY32` (8 bytes), `PH_ONLINE_JIT_ENTRY64` (16 bytes) |
-| Metadata | `PH_ONLINE_JIT_TABLE_INFO`, `PH_ONLINE_JIT_TABLE_METRICS`, `PH_ONLINE_JIT_CPU_AFFINITY_INFO`, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION`, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3`, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3`, `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`, `PH_ONLINE_JIT_CUDA_PTX_OPTIONS` |
+| Metadata | `PH_ONLINE_JIT_TABLE_INFO`, `PH_ONLINE_JIT_TABLE_METRICS`, `PH_ONLINE_JIT_CPU_AFFINITY_INFO`, `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`, `PH_ONLINE_JIT_CUDA_PTX_OPTIONS`, `PH_ONLINE_JIT_CUDA_BUILD_OPTIONS` |
 | 128-bit keys | `PH_KEY128`, `PH_DOWNSIZE_PLAN128` |
 | Enumerations (as `u32`) | `PH_ONLINE_JIT_HASH_FUNCTION` with `PhOnlineJitHash*`, `PH_ONLINE_JIT_BACKEND` with `PhOnlineJitBackend*`, `PH_ONLINE_JIT_MAX_ISA` with `PhOnlineJitMaxIsa*` |
-| Create flags | `PH_ONLINE_JIT_CREATE_FLAG_*`: `SORT_KEYS`, `PRESERVE_KEY_ORDER`, `KEYS_ARE_SORTED`, `NO_ASSIGNED16`, `BIPARTITE`, `FASTRANGE`, `COMPACT_PILOT`, `DISABLE_ODD_SEEDS`, `CUDA_SOLVE`, `PILOT_TRY_LOW64`, `PILOT_TRY_FOLD` |
-| Optional CPU creation flags | `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`, `PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW`, `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW`, `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES`, `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` |
-| Compile flags | `PH_ONLINE_JIT_COMPILE_FLAG_*`: `STRICT_VECTOR_WIDTH`, `PREFETCH_BATCH`, `DEEP_PREFETCH_BATCH` |
-| CUDA export flags | `PH_ONLINE_JIT_CUDA_SOURCE_FLAG_*`, `PH_ONLINE_JIT_CUDA_PTX_FLAG_*`, `PH_ONLINE_JIT_CUDA_DOWNSIZE_*` |
-| Limits and versions | `PH_ONLINE_JIT_HASH_ABI_VERSION` (3), `PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS` (4096), `PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS` (128), `PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF` (100), `PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER` |
+| Creation | `PH_ONLINE_JIT_CREATE_FLAGS` includes `SORT_KEYS`, `PRESERVE_KEY_ORDER`, `KEYS_ARE_SORTED`, `NO_ASSIGNED16`, `BIPARTITE`, `FAST_RANGE`, `COMPACT_PILOT`, `DISABLE_ODD_SEEDS`, `CUDA_SOLVE`. Optional fields include `CACHE_SKEW`, `DISABLE_CACHE_SKEW`, `LARGE_PAGES`, `DISABLE_LARGE_PAGES`, `PILOT_TRY_LOW64`, `PILOT_TRY_FOLD`, `PILOT_AES`. |
+| Compilation | `PH_ONLINE_JIT_COMPILE_FLAGS` includes `STRICT_VECTOR_WIDTH`, `PREFETCH_BATCH`, `DEEP_PREFETCH_BATCH`. |
+| Graph selection | `PH_ONLINE_JIT_BEST_GRAPH_FLAGS` includes `FIXED_ATTEMPTS`, `TUNE_BEST_GRAPH`, `TUNE_WITH_SCORE`, `SHORTLIST_5`. |
+| CUDA | `PH_ONLINE_JIT_CUDA_SOURCE_FLAGS`, `PH_ONLINE_JIT_CUDA_PTX_FLAGS`, `PH_ONLINE_JIT_CUDA_BUILD_FLAGS`, `PH_ONLINE_JIT_CUDA_DOWNSIZE_*` |
+| Affinity | `PH_ONLINE_JIT_CPU_AFFINITY_FLAGS` includes `HAS_RECOMMENDATION`, `ASYMMETRIC_L3`, `PREFER_LARGE_L3`. |
+| Limits and versions | `PH_ONLINE_JIT_HASH_ABI_VERSION` (4), `PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS` (4096), `PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS` (128), `PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF` (100), `PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER` |
 | Status codes | `PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED` (`0xe0040082`), `PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED` (`0xe004041f`) |
 
 : Types and constants exported by `perfecthash-sys`. Structs also have `PPH_*` pointer aliases where the C header defines them. {#tbl-rust-sys-types}
 
-The bindings omit best-graph options, `PhOnlineJitPrepareExactEntries`, `PhOnlineJitGetScalarIndex32Function` and tables created from device keys. The bundled library has no CUDA solver, so `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` needs an external SDK built with CUDA.
+### Passing flags across the ABI {#sec-rust-sys-flags}
+
+Compare `PhOnlineJitGetHashAbiVersion()` with `PH_ONLINE_JIT_HASH_ABI_VERSION`
+before passing flag pointers. ABI 3 passed input flags as integers.
+Each Rust flag type is a four-byte `#[repr(C)]` struct that exposes the
+C union's `AsULong` word. Combine constants of the same type with `|`.
+Leave reserved bits clear, including bit 9 of the creation flags.
+
+Pass `&flags` to an input parameter of type `PCPH_ONLINE_JIT_*_FLAGS`.
+A null pointer supplies all-zero flags. For example, pass
+`&PH_ONLINE_JIT_CREATE_FLAGS::FAST_RANGE` to `PhOnlineJitCreateTable32Ex`.
+The output-label constructors require both `KEYS_ARE_SORTED` and
+`FAST_RANGE` with one CPU solver.
+
+`PhOnlineJitGetCudaPtxSupportedFlags` requires a writable
+`PPH_ONLINE_JIT_CUDA_PTX_FLAGS`. Pass `&mut flags` and check the HRESULT
+before reading the six capability bits. A null output returns
+`E_POINTER` (`0x80004003`). PTX and CUDA build options, table descriptors,
+metrics and affinity information store a flag value directly in `Flags`.
+
+The bindings omit `PhOnlineJitPrepareExactEntries`,
+`PhOnlineJitGetScalarIndex32Function` and the device-only functions.
+The bundled library has no CUDA solver, so `PH_ONLINE_JIT_CREATE_FLAGS::CUDA_SOLVE`
+needs an external SDK built with CUDA.
 
 ### Rules the safe crate normally enforces {#sec-rust-sys-rules}
 
@@ -690,7 +716,10 @@ Add `perfecthash-sys` from the same Git revision as `perfecthash`. Cargo permits
 use perfecthash_sys::*;
 use std::{mem::size_of, ptr::null_mut};
 
-fn metrics(keys: &[u32], flags: u32) -> Result<PH_ONLINE_JIT_TABLE_METRICS, i32> {
+fn metrics(
+    keys: &[u32],
+    flags: &PH_ONLINE_JIT_CREATE_FLAGS,
+) -> Result<PH_ONLINE_JIT_TABLE_METRICS, i32> {
     let mut context = null_mut();
     let mut table = null_mut();
     let mut metrics = PH_ONLINE_JIT_TABLE_METRICS {
@@ -702,6 +731,7 @@ fn metrics(keys: &[u32], flags: u32) -> Result<PH_ONLINE_JIT_TABLE_METRICS, i32>
     // SAFETY: this program uses one thread. The key slice and output pointers
     // stay valid for each call, and the table is released before its context.
     unsafe {
+        assert_eq!(PhOnlineJitGetHashAbiVersion(), PH_ONLINE_JIT_HASH_ABI_VERSION);
         check(PhOnlineJitOpen(&mut context))?;
         let result = check(PhOnlineJitSetMaxConcurrency(context, 1))
             .and_then(|()| check(PhOnlineJitSetDeterministicRngSeed(context, 42, 1)))
@@ -725,11 +755,11 @@ fn metrics(keys: &[u32], flags: u32) -> Result<PH_ONLINE_JIT_TABLE_METRICS, i32>
 fn main() -> Result<(), i32> {
     let keys: Vec<u32> = (0..100_000u32).map(|i| i.wrapping_mul(2654435761)).collect();
     for flags in [
-        PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
-        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+        PH_ONLINE_JIT_CREATE_FLAGS::FAST_RANGE,
+        PH_ONLINE_JIT_CREATE_FLAGS::COMPACT_PILOT,
     ] {
-        let first = metrics(&keys, flags)?;
-        let again = metrics(&keys, flags)?;
+        let first = metrics(&keys, &flags)?;
+        let again = metrics(&keys, &flags)?;
         assert_eq!(first.NumberOfAttempts, again.NumberOfAttempts);
         println!(
             "{} bytes, {:.2} bits/key, {} attempts",
@@ -742,7 +772,7 @@ fn main() -> Result<(), i32> {
 }
 ```
 
-The example compares FastRange CHM with CompactPilot. At the C boundary, passing zero flags still selects classic power-of-two CHM. `TableDataSizeInBytes` covers the index only. Add the [verification entries](#sec-rust-index-only) when estimating total memory.
+The example compares FastRange CHM with CompactPilot. Passing a null flag pointer to the ordinary CHM constructor selects classic power-of-two CHM. `TableDataSizeInBytes` covers the index only. Add the [verification entries](#sec-rust-index-only) when estimating total memory.
 
 ## Generated Rust source {#sec-rust-offline}
 

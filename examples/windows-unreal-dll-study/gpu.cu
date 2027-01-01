@@ -197,20 +197,25 @@ struct Subset {
         std::sort(Probes.begin(), Probes.end());
         std::sort(Keys.begin(), Keys.end());
 
+        if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+            throw std::runtime_error("OnlineJit ABI mismatch");
+        }
         CheckPh(PhOnlineJitOpen(&Next->Context));
         auto *Context = Next->Context;
         CheckPh(PhOnlineJitSetCudaSolveOptions(Context, Device, 1, 128));
         CheckPh(PhOnlineJitSetDeterministicRngSeed(Context, 23, 1));
+        PH_ONLINE_JIT_BEST_GRAPH_FLAGS Best{};
+        Best.FixedAttempts = 1;
         CheckPh(PhOnlineJitSetBestGraphOptions32(
             Context, PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset,
-            32, PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS,
-            Probes.data(), Probes.size()));
-        constexpr uint32_t Flags = PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |
-                                   PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
-                                   PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
+            32, &Best, Probes.data(), Probes.size()));
+        PH_ONLINE_JIT_CREATE_FLAGS Flags{};
+        Flags.CudaSolve = 1;
+        Flags.Bipartite = 1;
+        Flags.KeysAreSorted = 1;
         CheckPh(PhOnlineJitCreateTable32Ex(
             Context, PhOnlineJitHashMultiplyXorShiftMultiplyRX, Keys.data(),
-            Keys.size(), Flags, &Next->Table));
+            Keys.size(), &Flags, &Next->Table));
         CheckPh(PhOnlineJitCompileTable(Context, Next->Table,
                                         PhOnlineJitBackendRawDogJit, 1,
                                         PhOnlineJitMaxIsaAuto));

@@ -56,6 +56,9 @@ Perfect::Perfect(const std::vector<uint32_t>& sortedKeys,
     }
 
     PH_ONLINE_JIT_CONTEXT* ctx = nullptr;
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+        throw std::runtime_error("OnlineJit ABI mismatch");
+    }
     check(PhOnlineJitOpen(&ctx), "Open");
     context.reset(ctx);
     check(PhOnlineJitSetMaxConcurrency(ctx, 1), "Concurrency");
@@ -68,13 +71,14 @@ Perfect::Perfect(const std::vector<uint32_t>& sortedKeys,
         }
         const bool preserve = i == 3;
         const auto& keys = preserve ? hotKeys : sortedKeys;
-        auto flags = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
-            (preserve ? PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER
-                      : PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED);
+        PH_ONLINE_JIT_CREATE_FLAGS flags{};
+        flags.FastRange = 1;
+        flags.PreserveKeyOrder = preserve;
+        flags.KeysAreSorted = !preserve;
         if (i >= 2) {
             check(PhOnlineJitSetFastRangeOptions(
                       ctx, 0, 0, PhOnlineJitFastRangePresetL1), "L1 banks");
-            flags |= PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW;
+            flags.CacheSkew = 1;
         }
         const auto& graph = i == 1 ? global : subset;
         const bool pinned = i != 0 && !solvesDir.empty();
@@ -86,7 +90,7 @@ Perfect::Perfect(const std::vector<uint32_t>& sortedKeys,
         auto& table = tables[i];
         PH_ONLINE_JIT_TABLE* raw = nullptr;
         check(PhOnlineJitCreateTable32Ex(ctx, PhOnlineJitHashXorShiftMultiplyRX,
-                                         keys.data(), keys.size(), flags, &raw),
+                                         keys.data(), keys.size(), &flags, &raw),
               "Create FastRange table");
         table.handle.reset(raw);
         check(PhOnlineJitGetTableInfo(raw, &table.info), "Table info");

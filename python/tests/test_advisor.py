@@ -74,8 +74,54 @@ def test_partial_answers_report_next_questions_for_agents() -> None:
     assert "key_count_band" in rec.answered_questions
     assert "key_count_band" not in rec.next_questions
     assert "lifecycle" in rec.next_questions
-    assert "PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT" in rec.snippets.c_cpp
+    assert rec.snippets.c_cpp.index("PhOnlineJitGetHashAbiVersion()") < (
+        rec.snippets.c_cpp.index("PhOnlineJitOpen(")
+    )
+    assert "PH_ONLINE_JIT_CREATE_FLAGS CreateFlags = {0};" in rec.snippets.c_cpp
+    assert "CreateFlags.CompactPilot = 1;" in rec.snippets.c_cpp
+    assert "&CreateFlags, &Table" in rec.snippets.c_cpp
+    assert "PH_ONLINE_JIT_COMPILE_FLAGS CompileFlags = {0};" in rec.snippets.c_cpp
+    assert "CompileFlags.DeepPrefetchBatch = 1;" in rec.snippets.c_cpp
+    assert "&CompileFlags, NULL, NULL" in rec.snippets.c_cpp
+    assert "Opts.Flags.OrderedKeys = 1;" in rec.snippets.cuda_cpp
+    assert "Opts.Flags.SlotToRowId = 1;" in rec.snippets.cuda_cpp
     assert "PhOnlineJitLookupExact64" in rec.snippets.c_cpp
+
+
+@pytest.mark.parametrize("domain,width", [("u32-nonzero", 32), ("u64-sparse", 64)])
+@pytest.mark.parametrize(
+    "pattern,checked,lookup",
+    [
+        ("single-random", False, "Index{width}"),
+        ("vector-batch", False, "Index{width}Batch"),
+        ("single-random", True, "LookupExact{width}"),
+    ],
+)
+def test_online_snippet_propagates_failures(
+    domain: str, width: int, pattern: str, checked: bool, lookup: str
+) -> None:
+    c = advise_configuration(
+        answers={
+            "key_domain": domain,
+            "membership": "checked-exact" if checked else "guaranteed-member",
+            "probe_pattern": pattern,
+            "platform": "x86_64",
+            "lifecycle": "online-jit",
+        },
+        key_count=31_016,
+    ).snippets.c_cpp
+    assert "Status = PhOnlineJitOpen(&Ctx);" in c
+    code = "\n".join(line for line in c.splitlines() if "//" not in line)
+    for call in (
+        "SetMaxSolveAttempts",
+        f"CreateTable{width}Ex",
+        "CompileTableEx",
+        lookup.format(width=width),
+    ):
+        assert f"if (Status == 0) {{\n    Status = PhOnlineJit{call}(" in code
+    assert c.endswith(
+        "PhOnlineJitReleaseTable(Table);\nPhOnlineJitClose(Ctx);\nreturn Status;"
+    )
 
 
 @pytest.mark.parametrize(
@@ -793,8 +839,15 @@ def test_wide_pilot_and_chm_projections() -> None:
     assert "Chm01 XorShiftMultiplyRX And" in snippets.c_cli
     assert "PhOnlineJitCreateTableFromDeviceKeys128Ex" in snippets.cuda_cpp
     assert "device_view128::make" in snippets.cuda_cpp
-    assert snippets.c_cpp.index("if (Status != 0)") < snippets.c_cpp.index(
-        "PhOnlineJitCreateTable64Ex"
+    assert "Opts.Flags.SlotToRowId = 1;" in snippets.cuda_cpp
+    assert "Opts.Flags.OrderedKeys" not in snippets.cuda_cpp
+    assert "&CreateFlags, &Table" in snippets.c_cpp
+    assert "Status = PhDownsizeKeys128(" in snippets.c_cpp
+    assert "if (Status == 0) {\n    Status = PhOnlineJitCreateTable64Ex(" in (
+        snippets.c_cpp
+    )
+    assert "Status = PhOnlineJitIndex64(Table, ProjectedKeys[0], OutSlots)" in (
+        snippets.c_cpp
     )
 
 
@@ -846,22 +899,24 @@ def test_wide_cpu_pilot_options(platform: str, membership: str) -> None:
     }
     rec = advise_configuration(answers=answers, key_count=262_144)
     notes = {n.code: n.message for n in rec.notes}
-    assert "PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES" in notes["pilot-aes"]
-    assert (
-        "PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64" in notes["pilot-first-projection"]
-    )
-    assert "PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD" in notes["pilot-first-projection"]
+    assert "PilotAes" in notes["pilot-aes"]
+    assert "PilotTryLow64" in notes["pilot-first-projection"]
+    assert "PilotTryFold" in notes["pilot-first-projection"]
     assert "chm-stream64" not in notes
     assert rec.selected_footprint.verify_bytes == 16 * rec.key_count
     c = rec.snippets.c_cpp
     py = rec.snippets.python_api
     assert "PhOnlineJitCreateTable128Ex" in c and "key_size_bytes=16" in py
-    assert ("PILOT_AES" in c) == ("pilot_aes=True" in py) == (platform != "portable")
+    assert (
+        ("CreateFlags.PilotAes = 1" in c)
+        == ("pilot_aes=True" in py)
+        == (platform != "portable")
+    )
     assert ("compile_jit=False" in py) == (platform == "portable")
     assert ("compact_pilot=True" in py) == (platform == "portable")
     assert any("16 bytes per key" in line for line in rec.rationale)
     assert (
-        ("PILOT_TRY_LOW64" in c)
+        ("CreateFlags.PilotTryLow64 = 1" in c)
         == ("pilot_try_low64=True" in py)
         == (platform == "portable")
     )
@@ -978,7 +1033,7 @@ def test_string_and_gpu_join_paths() -> None:
     rec_wide = advise_configuration(preset="ipv6-xdp-routing")
     assert "PhDownsizeKeys128" in rec_wide.snippets.python_cli
     assert "PhDownsizeKeys128" in rec_wide.snippets.python_api
-    assert "PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE" in rec_wide.snippets.c_cpp
+    assert "CreateFlags.FastRange = 1;" in rec_wide.snippets.c_cpp
 
     rec_wide_small = advise_configuration(
         answers={
@@ -990,8 +1045,8 @@ def test_string_and_gpu_join_paths() -> None:
     )
     assert rec_wide_small.bipartite is True
     assert rec_wide_small.fast_range is False
-    assert "PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE" in rec_wide_small.snippets.c_cpp
-    assert "PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE" not in rec_wide_small.snippets.c_cpp
+    assert "CreateFlags.Bipartite = 1;" in rec_wide_small.snippets.c_cpp
+    assert "CreateFlags.FastRange" not in rec_wide_small.snippets.c_cpp
 
     rec_chm02 = advise_configuration(
         answers={
@@ -1004,7 +1059,7 @@ def test_string_and_gpu_join_paths() -> None:
     )
     assert rec_chm02.algorithm == "Chm02"
     assert "GPU Chm02 solving" in rec_chm02.snippets.python_cli
-    assert "CUDA_SOLVE" in rec_chm02.snippets.python_api
+    assert "CreateFlags.CudaSolve" in rec_chm02.snippets.python_api
 
     rec_gpu = advise_configuration(preset="gpu-columnar-join")
     assert rec_gpu.algorithm == "CompactPilot"

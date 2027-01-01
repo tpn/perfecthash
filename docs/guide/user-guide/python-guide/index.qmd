@@ -72,7 +72,7 @@ The same choices apply to `BuildTableOptions` and `perfecthash.online.jit.build_
 
 The figures in @tbl-python-guide-algorithms and the `table_size_bytes` and `bits_per_key` properties measure the index alone. By default Python also stores packed verification entries for `lookup_exact_many`: budget an extra 8 bytes per `uint32` key or 16 bytes per `uint64` key, or pass `exact=False` when all queries are guaranteed members.
 
-For CPU-only `pilot_mphf` tables on ARM64 or AVX2-only x86-64 hosts, pass `pilot_aes=True` to `build_table` (or `compact_pilot=True, pilot_aes=True` to `perfecthash.online.jit.build_jit_table`) to enable [two-round AES hashing]{.ph-term-tip data-ph-tip="pilot-aes"} and arithmetic pilot coefficients (`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`):
+For CPU-only `pilot_mphf` tables on ARM64 or AVX2-only x86-64 hosts, pass `pilot_aes=True` to `build_table` (or `compact_pilot=True, pilot_aes=True` to `perfecthash.online.jit.build_jit_table`) to enable [two-round AES hashing]{.ph-term-tip data-ph-tip="pilot-aes"} and arithmetic pilot coefficients (`Flags.PilotAes`):
 
 ```python
 import numpy as np

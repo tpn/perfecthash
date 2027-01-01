@@ -57,7 +57,7 @@ On the CPU, 8-byte ASCII equity tickers or 64-bit OSI option keys pack into `uin
 
 ### HPC Sparse Matrices & Genomics k-mers (`examples/hpc-sparse-and-kmer`) {#sec-playbook-hpc-kmer}
 
-Indexes 10M+ 64-bit `(row, col)` finite-element / Matrix Market coordinates or canonical DNA k-mers with `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`), compiled with `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` (32-key RawDog software prefetch ring) and queried via `PhOnlineJitLookupExact64`.
+Indexes 10M+ 64-bit `(row, col)` finite-element / Matrix Market coordinates or canonical DNA k-mers with `CompactPilot` (`Flags.CompactPilot`), compiled with `Flags.DeepPrefetchBatch` (32-key RawDog software prefetch ring) and queried via `PhOnlineJitLookupExact64`.
 
 ### Game Engine Cook-Time Asset Maps (`examples/game-engine-lookups`) {#sec-playbook-game-engine}
 

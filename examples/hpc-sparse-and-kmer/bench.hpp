@@ -46,18 +46,21 @@ struct Table {
 
     void Build(const Workload &W, Row Threads, bool Chm)
     {
+        if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+            throw std::runtime_error("OnlineJit ABI mismatch");
+        }
         Check(PhOnlineJitOpen(&Context));
         Check(PhOnlineJitSetMaxConcurrency(Context, Threads));
         Check(PhOnlineJitSetDeterministicRngSeed(Context, 23, 1));
-        const Row Flags = Chm ?
-            PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |
-            PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
-            PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |
-            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED :
-            PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+        PH_ONLINE_JIT_CREATE_FLAGS Flags{};
+        Flags.CudaSolve = Chm;
+        Flags.Bipartite = Chm;
+        Flags.NoAssigned16 = Chm;
+        Flags.KeysAreSorted = Chm;
+        Flags.CompactPilot = !Chm;
         Check(PhOnlineJitCreateTable64Ex(Context,
             PhOnlineJitHashMultiplyXorShiftMultiplyRX, W.Keys.data(),
-            W.Keys.size(), Flags, &Handle));
+            W.Keys.size(), &Flags, &Handle));
     }
 };
 

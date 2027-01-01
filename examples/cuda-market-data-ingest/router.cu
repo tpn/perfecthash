@@ -213,8 +213,8 @@ Router::Router(const std::vector<uint64_t> &Directory)
     PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Options{};
     Options.SizeOfStruct = sizeof(Options);
     Options.Stream = Gpu.Stream;
-    Options.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
-                    PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+    Options.Flags.OrderedKeys = 1;
+    Options.Flags.SlotToRowId = 1;
     CheckTable(PhOnlineJitCreateTableFromDeviceKeys64Ex(
         Keys.Data, Directory.size(), &Options, &Gpu.Owner));
     PH_ONLINE_JIT_CUDA_DEVICE_TABLE Table{};

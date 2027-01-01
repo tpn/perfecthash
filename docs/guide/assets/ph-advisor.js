@@ -476,7 +476,7 @@
         pythonCli;
     } else if (algorithm === "Chm02" && lifecycle === "online-jit") {
       pythonCli =
-        `# Note: GPU Chm02 solving runs via PerfectHashCreate or PerfectHashOnlineJit.h (CUDA_SOLVE).\n` +
+        `# Note: GPU Chm02 solving runs via PerfectHashCreate or PerfectHashOnlineJit.h (CreateFlags.CudaSolve).\n` +
         `# CPU chm01 equivalent:\n` +
         pythonCli;
     }
@@ -505,22 +505,39 @@
 
     const createFlags = [];
     if (compact_pilot) {
-      createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT");
+      createFlags.push("CompactPilot");
       if (nativeWide) {
         createFlags.push(platform === "portable"
-          ? "PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64"
-          : "PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES");
+          ? "PilotTryLow64"
+          : "PilotAes");
       }
-    } else if (fast_range) createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE");
-    else if (bipartite) createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE");
-    if (algorithm === "Chm02") createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE");
-    const flagExpr = createFlags.length ? createFlags.join(" | ") : "0u";
+    } else if (fast_range) createFlags.push("FastRange");
+    else if (bipartite) createFlags.push("Bipartite");
+    if (algorithm === "Chm02") createFlags.push("CudaSolve");
+    const createDecl = "PH_ONLINE_JIT_CREATE_FLAGS CreateFlags = {0};\n";
+    const createSetup =
+      "if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {\n" +
+      "    return -1;\n" +
+      "}\n" +
+      createFlags.map(field => `CreateFlags.${field} = 1;\n`).join("");
 
-    const solveOptions = algorithm === "Chm01"
-      ? "PhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\n"
+    const openContext = "Status = PhOnlineJitOpen(&Ctx);\n";
+    const solve = algorithm === "Chm01"
+      ? "PhOnlineJitSetMaxSolveAttempts(Ctx, 4096)"
       : algorithm === "Chm02"
-      ? "PhOnlineJitSetCudaSolveOptions(Ctx, 0, 1, 4096);\n"
+      ? "PhOnlineJitSetCudaSolveOptions(Ctx, 0, 1, 4096)"
       : "";
+    const solveOptions = solve
+      ? `if (Status == 0) {\n    Status = ${solve};\n}\n` : "";
+    const autoCompile = platform === "portable" ? "" :
+      "if (Status == 0) {\n" +
+      "    Status = PhOnlineJitCompileTable(\n" +
+      "        Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n" +
+      "}\n";
+    const cleanup =
+      "PhOnlineJitReleaseTable(Table);\n" +
+      "PhOnlineJitClose(Ctx);\n" +
+      "return Status;";
 
     let cCpp;
     if (algorithm === "PhString" || algorithm === "PhPrefix") {
@@ -539,68 +556,89 @@
         "#include <PerfectHash/PerfectHashOnlineJit.h>\n\n" +
         "PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n" +
         "PH_ONLINE_JIT_TABLE *Table = NULL;\n" +
-        "int32_t Status = PhOnlineJitOpen(&Ctx);\n" +
+        "int32_t Status;\n" +
+        createDecl + createSetup +
+        openContext +
         "if (Status == 0) {\n" +
         "    Status = PhOnlineJitCreateTable128Ex(\n" +
         `        Ctx, PhOnlineJitHash${hash_function}, Keys128, Count,\n` +
-        `        ${flagExpr}, &Table);\n` +
+        `        &CreateFlags, &Table);\n` +
         "}\n" +
-        (platform === "portable" ? "" :
-          "if (Status == 0) {\n" +
-          "    Status = PhOnlineJitCompileTable(\n" +
-          "        Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n" +
-          "}\n") +
+        autoCompile +
         "if (Status == 0) {\n" +
         `    Status = ${lookup}(Table, ProbeKeys128, ProbeCount, OutSlots);\n` +
         "}\n" +
-        "PhOnlineJitReleaseTable(Table);\n" +
-        "PhOnlineJitClose(Ctx);\n" +
-        "return Status;";
+        cleanup;
     } else if (key_domain === "u128-wide") {
       const projBits = compact_pilot ? "64" : "32";
       cCpp =
         `#include <PerfectHash/PerfectHashOnlineJit.h>\n\n` +
         `PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n` +
         `PH_ONLINE_JIT_TABLE *Table = NULL;\n` +
-        `PH_DOWNSIZE_PLAN128 Plan = {0};\n` +
-        `PhOnlineJitOpen(&Ctx);\n${solveOptions}` +
-        `int32_t Status = PhDownsizeKeys128(Ctx, Keys128, Count, ${projBits}, &Plan, ProjectedKeys);\n` +
-        "if (Status != 0) {\n    PhOnlineJitClose(Ctx);\n    return Status;\n}\n" +
-        `PhOnlineJitCreateTable${projBits}Ex(\n` +
-        `    Ctx, PhOnlineJitHash${hash_function}, ProjectedKeys, Count,\n` +
-        `    ${flagExpr}, &Table);\n` +
-        (platform === "portable" ? "" :
-          "PhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n") +
-        `// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.`;
+        "PH_DOWNSIZE_PLAN128 Plan;\n" +
+        "int32_t Status;\n" +
+        createDecl + createSetup + openContext + solveOptions +
+        "if (Status == 0) {\n" +
+        "    Status = PhDownsizeKeys128(\n" +
+        `        Ctx, Keys128, Count, ${projBits}, &Plan, ProjectedKeys);\n` +
+        "}\n" +
+        "if (Status == 0) {\n" +
+        `    Status = PhOnlineJitCreateTable${projBits}Ex(\n` +
+        `        Ctx, PhOnlineJitHash${hash_function}, ProjectedKeys, Count,\n` +
+        "        &CreateFlags, &Table);\n" +
+        "}\n" +
+        autoCompile +
+        "if (Status == 0) {\n" +
+        "    // Probe the first member. For arbitrary probes, verify the\n" +
+        "    // original 128-bit key against the key stored at the slot.\n" +
+        `    Status = PhOnlineJitIndex${projBits}(Table, ProjectedKeys[0], OutSlots);\n` +
+        "}\n" +
+        cleanup;
     } else {
       const width = is64 ? "64" : "32";
-      let compileFlags = "0u";
-      if (compact_pilot && (probe_pattern === "vector-batch" || key_count >= 250000)) {
-        compileFlags = "PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH";
-      } else if (probe_pattern === "vector-batch" || key_count >= 250000) {
-        compileFlags = "PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH";
+      const isBigBatch = probe_pattern === "vector-batch" || key_count >= 250000;
+      let compileDecl = "", compileSetup = "", compileArg = "NULL";
+      if (isBigBatch && platform !== "portable") {
+        const field = compact_pilot ? "DeepPrefetchBatch" : "PrefetchBatch";
+        compileDecl = "PH_ONLINE_JIT_COMPILE_FLAGS CompileFlags = {0};\n";
+        compileSetup = `CompileFlags.${field} = 1;\n`;
+        compileArg = "&CompileFlags";
       }
       const isaCap = platform === "arm64" ? "PhOnlineJitMaxIsaNeon" : "PhOnlineJitMaxIsaAuto";
+      const lookupDecl = checked
+        ? `PH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys${width}, SlotToRowId, NULL, NULL};\n`
+        : "";
       const lookupTail = checked
-        ? `PH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys${width}, SlotToRowId, NULL, NULL};\n` +
-          `PhOnlineJitLookupExact${width}(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n` +
-          `// Non-members write UINT32_MAX to OutRows[i].`
+        ? "    // Non-members write UINT32_MAX to OutRows[i].\n" +
+          `    Status = PhOnlineJitLookupExact${width}(\n` +
+          "        Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n"
         : probe_pattern === "vector-batch"
-        ? `PhOnlineJitIndex${width}Batch(Table, ProbeKeys, ProbeCount, OutSlots);`
-        : `uint32_t Slot = 0;\nPhOnlineJitIndex${width}(Table, ProbeKey, &Slot);`;
+        ? `    Status = PhOnlineJitIndex${width}Batch(\n` +
+          "        Table, ProbeKeys, ProbeCount, OutSlots);\n"
+        : `    Status = PhOnlineJitIndex${width}(Table, ProbeKey, OutSlots);\n`;
       cCpp =
         `#include <PerfectHash/PerfectHashOnlineJit.h>\n\n` +
         `PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n` +
         `PH_ONLINE_JIT_TABLE *Table = NULL;\n` +
-        `PhOnlineJitOpen(&Ctx);\n${solveOptions}` +
-        `PhOnlineJitCreateTable${width}Ex(\n` +
-        `    Ctx, PhOnlineJitHash${hash_function}, Keys, Count,\n` +
-        `    ${flagExpr}, &Table);\n` +
+        "int32_t Status;\n" +
+        createDecl + compileDecl + lookupDecl +
+        createSetup + compileSetup + openContext + solveOptions +
+        "if (Status == 0) {\n" +
+        `    Status = PhOnlineJitCreateTable${width}Ex(\n` +
+        `        Ctx, PhOnlineJitHash${hash_function}, Keys, Count,\n` +
+        "        &CreateFlags, &Table);\n" +
+        "}\n" +
         (platform === "portable" ? "" :
-          `PhOnlineJitCompileTableEx(\n` +
-          `    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, ${isaCap},\n` +
-          `    ${compileFlags}, NULL, NULL);\n`) +
-        lookupTail;
+          "if (Status == 0) {\n" +
+          "    // Propagate JIT failures. Omit this block for portable lookup.\n" +
+          "    Status = PhOnlineJitCompileTableEx(\n" +
+          `        Ctx, Table, PhOnlineJitBackendRawDogJit, 16, ${isaCap},\n` +
+          `        ${compileArg}, NULL, NULL);\n` +
+          "}\n") +
+        "if (Status == 0) {\n" +
+        lookupTail +
+        "}\n" +
+        cleanup;
     }
 
     const portable = platform === "portable";
@@ -650,7 +688,7 @@
     } else if (algorithm === "Chm02") {
       pythonApi =
         `# Note: Python build_table() solves on CPU (Chm01 / CompactPilot).\n` +
-        `# Use PerfectHashOnlineJit.h (CUDA_SOLVE) for GPU Chm02 solving:\n` +
+        `# Use CreateFlags.CudaSolve in PerfectHashOnlineJit.h for GPU Chm02.\n` +
         pythonApi;
     }
 
@@ -660,10 +698,12 @@
         "#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n" +
         "\n" +
         "// Use the verified host Plan for these PH_KEY128 keys (64-bit output).\n" +
-        "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {sizeof(Opts)};\n" +
-        "Opts.Flags = PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;\n" +
+        "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts{};\n" +
+        "Opts.SizeOfStruct = sizeof(Opts);\n" +
+        "Opts.Flags.SlotToRowId = 1;\n" +
         "PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n" +
-        "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap = {sizeof(Snap)};\n" +
+        "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap{};\n" +
+        "Snap.SizeOfStruct = sizeof(Snap);\n" +
         "perfecthash::cuda::device_view128 View{};\n" +
         "if (PhOnlineJitCreateTableFromDeviceKeys128Ex(\n" +
         "        d_keys, count, &Plan, &Opts, &GpuTable) == 0) {\n" +
@@ -683,15 +723,17 @@
           ? "perfecthash::cuda::staging::pilots"
           : "perfecthash::cuda::staging::none";
       const buildFlags = checked
-        ? "PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS | PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID"
-        : "0u";
+        ? "Opts.Flags.OrderedKeys = 1;\nOpts.Flags.SlotToRowId = 1;\n"
+        : "";
       cudaCpp =
         `#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n\n` +
-        `PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {sizeof(Opts)};\n` +
-        `Opts.Flags = ${buildFlags};\n` +
+        "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts{};\n" +
+        "Opts.SizeOfStruct = sizeof(Opts);\n" +
+        buildFlags +
         `PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n` +
         `PhOnlineJitCreateTableFromDeviceKeys${cudaWidth}Ex(d_keys, count, &Opts, &GpuTable);\n` +
-        `PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap = {sizeof(Snap)};\n` +
+        "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap{};\n" +
+        "Snap.SizeOfStruct = sizeof(Snap);\n" +
         `PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap);\n` +
         `perfecthash::cuda::static_mphf_ref<${cudaType}> View{};\n` +
         `perfecthash::cuda::static_mphf_ref<${cudaType}>::make(View, Snap);\n` +
@@ -699,7 +741,8 @@
     } else {
       cudaCpp =
         `#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\n` +
-        `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\n` +
+        "PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc{};\n" +
+        "Desc.SizeOfStruct = sizeof(Desc);\n" +
         `PhOnlineJitGetCudaTableDescriptor(Table, &Desc);\n` +
         `perfecthash::cuda::PLAN Plan{};\n` +
         `perfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\n` +
@@ -999,7 +1042,7 @@
           );
           if (effectiveCount >= 250000 || probe_pattern === "vector-batch") {
             rationale.push(
-              "Enable PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH on x64/ARM64 to pipeline a 32-key RawDog lookahead ring across DRAM-bound batches."
+              "Enable CompileFlags.DeepPrefetchBatch on x64/ARM64 to pipeline a 32-key RawDog lookahead ring across DRAM-bound batches."
             );
           }
         }
@@ -1241,13 +1284,13 @@
           severity: "info",
           code: "pilot-aes",
           message:
-            "For CPU-only online tables, benchmark PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES (pilot_aes=True). 128-bit D32 lookups ran about 1.2x to 2.8x faster on x86 AES-NI/VAES and Arm64 FEAT_AES. Keep the default mapping for export.",
+            "For CPU-only online tables, benchmark CreateFlags.PilotAes (pilot_aes=True). 128-bit D32 lookups ran about 1.2x to 2.8x faster on x86 AES-NI/VAES and Arm64 FEAT_AES. Keep the default mapping for export.",
         });
         notes.push({
           severity: "info",
           code: "pilot-first-projection",
           message:
-            "Without AES, try PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64 (pilot_try_low64=True) or PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD (pilot_try_fold=True), never both. A collision triggers the normal projection planner. Trying the low word first built one million unsorted UUIDv4 keys 1.8x faster.",
+            "Without AES, try CreateFlags.PilotTryLow64 (pilot_try_low64=True) or CreateFlags.PilotTryFold (pilot_try_fold=True), never both. A collision triggers the normal projection planner. Trying the low word first built one million unsorted UUIDv4 keys 1.8x faster.",
         });
       }
       if (isString) {

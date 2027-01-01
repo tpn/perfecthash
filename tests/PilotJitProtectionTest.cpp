@@ -14,6 +14,8 @@ Abstract:
 
 --*/
 
+#include "OnlineJitFlagWord.hpp"
+
 #include <gtest/gtest.h>
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include <PerfectHash/PerfectHash.h>
@@ -105,8 +107,10 @@ CheckPilotDispatch(
     std::array<Entry, 2> Entries{};
     PH_ONLINE_JIT_VERIFY Verify{};
 
+    PH_ONLINE_JIT_CREATE_FLAGS CreateFlags{};
+    CreateFlags.CompactPilot = 1;
     ASSERT_EQ(NewTable(Context, PhOnlineJitHashMultiplyShiftR, Keys.data(),
-                       Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                       Keys.size(), &CreateFlags,
                        &Table), S_OK);
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
         Owner(Table, PhOnlineJitReleaseTable);
@@ -182,13 +186,13 @@ CheckGuardedPilotBatch(
     PH_ONLINE_JIT_MAX_ISA Isa,
     Create NewTable,
     Scalar Reference,
-    uint32_t Flags = 0
+    bool UseAes = false
     )
 {
     SCOPED_TRACE(sizeof(Key));
     SCOPED_TRACE(NumberOfKeys);
     SCOPED_TRACE(Isa);
-    SCOPED_TRACE(Flags);
+    SCOPED_TRACE(UseAes);
     const auto MakeKey = [](uint64_t Index) {
         constexpr uint64_t Step = 0x9E3779B97F4A7C15ULL;
         if constexpr (sizeof(Key) == 16) {
@@ -209,9 +213,11 @@ CheckGuardedPilotBatch(
     for (size_t Index = 0; Index < Keys.size(); ++Index) {
         Keys[Index] = MakeKey(Index);
     }
+    PH_ONLINE_JIT_CREATE_FLAGS CreateFlags{};
+    CreateFlags.CompactPilot = 1;
+    CreateFlags.PilotAes = UseAes;
     ASSERT_EQ(NewTable(Context, PhOnlineJitHashMultiplyShiftR, Keys.data(),
-                       Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
-                                    Flags, &Table), S_OK);
+                       Keys.size(), &CreateFlags, &Table), S_OK);
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
         Owner(Table, PhOnlineJitReleaseTable);
     ASSERT_NE(Table->PilotTable, nullptr);
@@ -255,20 +261,22 @@ CheckGuardedPilotBatch(
     auto *Legacy = End - 48;
 #endif
     static_assert(DeepWords <= PH_PILOT_BATCH_SCRATCH_QWORDS);
-    constexpr auto Deep = PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH;
-    for (auto Flag : {PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH, Deep}) {
-        if (Isa == PhOnlineJitMaxIsaAvx && Flag == Deep) {
+    for (bool Deep : {false, true}) {
+        PH_ONLINE_JIT_COMPILE_FLAGS Flag{};
+        Flag.PrefetchBatch = !Deep;
+        Flag.DeepPrefetchBatch = Deep;
+        if (Isa == PhOnlineJitMaxIsaAvx && Deep) {
             continue;
         }
-        SCOPED_TRACE(Flag);
+        SCOPED_TRACE(FlagWord(Flag));
         ASSERT_EQ(PhOnlineJitCompileTableEx(
-            Context, Table, PhOnlineJitBackendRawDogJit, 16, Isa, Flag,
+            Context, Table, PhOnlineJitBackendRawDogJit, 16, Isa, &Flag,
             nullptr, nullptr), S_OK);
         ASSERT_NE(Table->PilotBatch, nullptr);
         const auto Mode = Isa == PhOnlineJitMaxIsaSve2 ?
                           PH_PILOT_PREFETCH_SHORT : TRUE;
         ASSERT_EQ(Table->PilotHasPrefetch,
-                  Flag == Deep ? PH_PILOT_PREFETCH_D32 : Mode);
+                  Deep ? PH_PILOT_PREFETCH_D32 : Mode);
 #if defined(__aarch64__)
         if (Isa == PhOnlineJitMaxIsaSve2) {
             //
@@ -286,14 +294,14 @@ CheckGuardedPilotBatch(
             EXPECT_TRUE(Has(0xFFE0E01Fu, 0xC4608000u)); // prfb pldl1keep
             EXPECT_TRUE(Has(0xFFE0E000u, 0xC440C000u)); // ld1b gather
             EXPECT_TRUE(Has(0xFFFFE000u, 0x04D30000u)); // umulh
-            if (Flags & PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES) {
+            if (UseAes) {
                 EXPECT_TRUE(Has(0xFFFFFC00u, 0x4E284800u)); // aese
                 EXPECT_TRUE(Has(0xFFFFFC00u, 0x4E286800u)); // aesmc
                 EXPECT_FALSE(Has(0xFFE0E000u, 0xC5E0C000u)); // ld1d gather
             }
         }
 #elif defined(__x86_64__)
-        if (Flags & PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES) {
+        if (UseAes) {
             auto *Code = reinterpret_cast<const uint8_t *>(Table->PilotBatch);
             auto *Limit = Code + Table->PilotCodeSize;
             const auto Has = [&](std::initializer_list<uint8_t> Bytes) {
@@ -318,7 +326,7 @@ CheckGuardedPilotBatch(
             std::fill_n(Output, Count, UINT32_MAX);
             Table->PilotBatch(Input, Output, Count, Legacy);
             ASSERT_TRUE(std::equal(Output, Output + Count, Expected.begin()));
-            if (Flag == Deep) {
+            if (Deep) {
                 auto D32 = reinterpret_cast<PH_PILOT_D32_FUNCTION>(
                     reinterpret_cast<uintptr_t>(Table->PilotBatch) +
                     PH_PILOT_D32_ENTRY_OFFSET);
@@ -377,16 +385,15 @@ TEST(PerfectHashOnlineJitTests, PilotGuardedPrefetchEntries)
                     PhOnlineJitCreateTable64Ex, PhPilotMphfIndex64BatchScalar);
             }
             if (PhAesAvailable()) {
-                constexpr auto Aes = PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES;
                 CheckGuardedPilotBatch<uint32_t>(Context, Count, Isa,
                     PhOnlineJitCreateTable32Ex,
-                    PhPilotMphfIndex32BatchScalar, Aes);
+                    PhPilotMphfIndex32BatchScalar, true);
                 CheckGuardedPilotBatch<uint64_t>(Context, Count, Isa,
                     PhOnlineJitCreateTable64Ex,
-                    PhPilotMphfIndex64BatchScalar, Aes);
+                    PhPilotMphfIndex64BatchScalar, true);
                 CheckGuardedPilotBatch<PH_KEY128>(Context, Count, Isa,
                     PhOnlineJitCreateTable128Ex,
-                    PhPilotMphfIndex128Batch, Aes);
+                    PhPilotMphfIndex128Batch, true);
             }
         }
     }
@@ -400,7 +407,8 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
     std::array<uint32_t, Keys.size()> Expected{}, Actual{};
     PH_ONLINE_JIT_BACKEND Backend = PhOnlineJitBackendLlvmJit;
     uint32_t Width = 0;
-    auto Compile = [&](PH_ONLINE_JIT_BACKEND Target, uint32_t Flags = 0,
+    auto Compile = [&](PH_ONLINE_JIT_BACKEND Target,
+                       PCPH_ONLINE_JIT_COMPILE_FLAGS Flags = nullptr,
                        bool Deny = true, uint32_t Requested = 16) {
         DenyExecute = Deny;
         const auto Status = PhOnlineJitCompileTableEx(
@@ -410,7 +418,7 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
             EXPECT_EQ(errno, EACCES);
         }
         if (Status != PH_E_NOT_IMPLEMENTED ||
-            !(Flags & PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH)) {
+            !Flags || !Flags->DeepPrefetchBatch) {
             EXPECT_FALSE(DenyExecute) << "Missing execute permission request";
         }
         DenyExecute = false;
@@ -424,15 +432,22 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
     ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
         Client(Context, PhOnlineJitClose);
+    PH_ONLINE_JIT_CREATE_FLAGS CreateFlags{};
+    CreateFlags.CompactPilot = 1;
     ASSERT_EQ(PhOnlineJitCreateTable32Ex(
         Context, PhOnlineJitHashMultiplyShiftR, Keys.data(), Keys.size(),
-        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table), S_OK);
+        &CreateFlags, &Table), S_OK);
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
         Owner(Table, PhOnlineJitReleaseTable);
     ASSERT_EQ(Probe(Expected), S_OK);
 
-    constexpr auto Deep = PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH;
-    const auto Denied = Compile(PhOnlineJitBackendAuto, Deep, true, 0);
+    PH_ONLINE_JIT_COMPILE_FLAGS Deep{};
+    Deep.DeepPrefetchBatch = 1;
+    PH_ONLINE_JIT_COMPILE_FLAGS Strict{};
+    Strict.StrictVectorWidth = 1;
+    PH_ONLINE_JIT_COMPILE_FLAGS Prefetch{};
+    Prefetch.PrefetchBatch = 1;
+    const auto Denied = Compile(PhOnlineJitBackendAuto, &Deep, true, 0);
 #if defined(__x86_64__)
     const bool Supported = __builtin_cpu_supports("avx2") != 0;
 #elif defined(__aarch64__)
@@ -451,19 +466,17 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
     ASSERT_EQ(Probe(Actual), S_OK);
     EXPECT_EQ(Actual, Expected);
     EXPECT_EQ(Compile(PhOnlineJitBackendRawDogJit), PH_E_SYSTEM_CALL_FAILED);
-    EXPECT_EQ(Compile(PhOnlineJitBackendAuto,
-                      PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH),
+    EXPECT_EQ(Compile(PhOnlineJitBackendAuto, &Strict),
               PH_E_NOT_IMPLEMENTED);
 
-    ASSERT_EQ(Compile(PhOnlineJitBackendAuto, 0, false), S_OK);
+    ASSERT_EQ(Compile(PhOnlineJitBackendAuto, nullptr, false), S_OK);
     ASSERT_EQ(Backend, PhOnlineJitBackendRawDogJit);
     const auto Installed = Table->PilotBatch;
     ASSERT_NE(Installed, nullptr);
 
-    EXPECT_EQ(Compile(PhOnlineJitBackendAuto,
-                      PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH),
+    EXPECT_EQ(Compile(PhOnlineJitBackendAuto, &Prefetch),
               PH_E_SYSTEM_CALL_FAILED);
-    EXPECT_EQ(Compile(PhOnlineJitBackendAuto, Deep, true, 0), Denied);
+    EXPECT_EQ(Compile(PhOnlineJitBackendAuto, &Deep, true, 0), Denied);
     EXPECT_FALSE(Table->UsePrefetchBatch);
     ASSERT_EQ(Table->PilotBatch, Installed);
     Actual.fill(UINT32_MAX);
@@ -484,8 +497,10 @@ CheckSve2PilotRouting(
     )
 {
     SCOPED_TRACE(sizeof(Key));
-    constexpr auto Deep = PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH;
-    constexpr auto Ordinary = PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH;
+    PH_ONLINE_JIT_COMPILE_FLAGS Deep{};
+    Deep.DeepPrefetchBatch = 1;
+    PH_ONLINE_JIT_COMPILE_FLAGS Ordinary{};
+    Ordinary.PrefetchBatch = 1;
     PH_ONLINE_JIT_TABLE *Table = nullptr;
     std::vector<Key> Keys(1000000);
     std::vector<Key> Ordered(Keys.size());
@@ -497,8 +512,10 @@ CheckSve2PilotRouting(
     for (size_t Index = 0; Index < Keys.size(); ++Index) {
         Keys[Index] = Key(Index * 0x9E3779B97F4A7C15ULL);
     }
+    PH_ONLINE_JIT_CREATE_FLAGS CreateFlags{};
+    CreateFlags.CompactPilot = 1;
     ASSERT_EQ(NewTable(Context, PhOnlineJitHashMultiplyShiftR, Keys.data(),
-                       Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                       Keys.size(), &CreateFlags,
                        &Table), S_OK);
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
         Owner(Table, PhOnlineJitReleaseTable);
@@ -518,13 +535,13 @@ CheckSve2PilotRouting(
     //
 
     Probes.fill(Ordered[2]);
-    for (auto Flag : {0u, Ordinary, Deep}) {
-        SCOPED_TRACE(Flag);
+    for (auto Flag : {PH_ONLINE_JIT_COMPILE_FLAGS{}, Ordinary, Deep}) {
+        SCOPED_TRACE(FlagWord(Flag));
         ASSERT_EQ(PhOnlineJitCompileTableEx(
             Context, Table, PhOnlineJitBackendRawDogJit, 16,
-            PhOnlineJitMaxIsaSve2, Flag, nullptr, nullptr), S_OK);
+            PhOnlineJitMaxIsaSve2, &Flag, nullptr, nullptr), S_OK);
         ASSERT_NE(Table->PilotBatch, nullptr);
-        ASSERT_EQ(Table->PilotHasPrefetch, Flag == Deep ?
+        ASSERT_EQ(Table->PilotHasPrefetch, Flag.DeepPrefetchBatch ?
                   PH_PILOT_PREFETCH_D32 : PH_PILOT_PREFETCH_SHORT);
         auto Recording = *Table;
         Recording.PilotBatch = PilotDispatchProbe;
@@ -533,10 +550,10 @@ CheckSve2PilotRouting(
                 Output.fill(UINT32_MAX);
                 ASSERT_EQ(Call(&Recording, Probes.data(), Count, Output.data()),
                           S_OK);
-                EXPECT_EQ(Output[0], Flag == Deep ? 1u : (Count < 64 ? 0u : 2u));
+                EXPECT_EQ(Output[0], Flag.DeepPrefetchBatch ? 1u : (Count < 64 ? 0u : 2u));
             }
         }
-        if (Flag != Deep) {
+        if (!Flag.DeepPrefetchBatch) {
             //
             // An older compiler replaces only the prefetch byte and
             // entry point. Neither legacy mode may retain the cutoff.
@@ -596,12 +613,13 @@ TEST(PerfectHashOnlineJitTests, PilotWithoutNeon)
     PH_ONLINE_JIT_BACKEND Backend = PhOnlineJitBackendAuto;
     uint32_t Width = 0;
     uint64_t Scratch[PH_PILOT_BATCH_SCRATCH_QWORDS];
-    constexpr auto Flags = PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH |
-                           PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH;
+    PH_ONLINE_JIT_COMPILE_FLAGS Flags{};
+    Flags.StrictVectorWidth = 1;
+    Flags.PrefetchBatch = 1;
     auto Compile = [&](uint32_t Requested) {
         return PhOnlineJitCompileTableEx(
             Context, Table, PhOnlineJitBackendRawDogJit, Requested,
-            PhOnlineJitMaxIsaNeon, Flags, &Backend, &Width);
+            PhOnlineJitMaxIsaNeon, &Flags, &Backend, &Width);
     };
 
     for (size_t Index = 0; Index < Keys.size(); ++Index) {
@@ -610,9 +628,11 @@ TEST(PerfectHashOnlineJitTests, PilotWithoutNeon)
     ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
         Client(Context, PhOnlineJitClose);
+    PH_ONLINE_JIT_CREATE_FLAGS CreateFlags{};
+    CreateFlags.CompactPilot = 1;
     ASSERT_EQ(PhOnlineJitCreateTable32Ex(
         Context, PhOnlineJitHashMultiplyShiftR, Keys.data(), Keys.size(),
-        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table), S_OK);
+        &CreateFlags, &Table), S_OK);
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
         Owner(Table, PhOnlineJitReleaseTable);
     ASSERT_EQ(PhOnlineJitIndex32Batch(Table, Keys.data(), Keys.size(),
@@ -634,10 +654,12 @@ TEST(PerfectHashOnlineJitTests, PilotWithoutNeon)
     const auto Size = Table->PilotCodeSize;
     const auto Prefetch = Table->UsePrefetchBatch;
     for (uint32_t Requested : {0u, 16u}) {
+        PH_ONLINE_JIT_COMPILE_FLAGS Deep{};
+        Deep.DeepPrefetchBatch = 1;
         ASSERT_EQ(PhOnlineJitCompileTableEx(
             Context, Table, PhOnlineJitBackendRawDogJit, Requested,
             PhOnlineJitMaxIsaNeon,
-            PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH, nullptr, nullptr),
+            &Deep, nullptr, nullptr),
             PH_E_NOT_IMPLEMENTED);
         ASSERT_EQ(Table->PilotBatch, Installed);
         EXPECT_EQ(Table->PilotCodeSize, Size);
@@ -671,12 +693,15 @@ TEST(PerfectHashOnlineJitTests, ChmWithoutNeon)
 
     struct TableCase {
         PH_ONLINE_JIT_HASH_FUNCTION Hash;
-        uint32_t CreateFlags;
+        PH_ONLINE_JIT_CREATE_FLAGS CreateFlags;
     };
+    PH_ONLINE_JIT_CREATE_FLAGS Fast{};
+    Fast.FastRange = 1;
+    PH_ONLINE_JIT_COMPILE_FLAGS Strict{};
+    Strict.StrictVectorWidth = 1;
     const TableCase Cases[] = {
-        {PhOnlineJitHashMulshrolate4RX, 0u},
-        {PhOnlineJitHashXorShiftMultiplyRX,
-         PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE},
+        {PhOnlineJitHashMulshrolate4RX, {}},
+        {PhOnlineJitHashXorShiftMultiplyRX, Fast},
     };
 
     for (const auto &Case : Cases) {
@@ -685,7 +710,7 @@ TEST(PerfectHashOnlineJitTests, ChmWithoutNeon)
 
         ASSERT_EQ(PhOnlineJitCreateTable32Ex(
             Context, Case.Hash, Keys.data(), Keys.size(),
-            Case.CreateFlags, &Table), S_OK);
+            &Case.CreateFlags, &Table), S_OK);
         std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
             Owner(Table, PhOnlineJitReleaseTable);
         ASSERT_EQ(PhOnlineJitIndex32Batch(Table, Keys.data(), Keys.size(),
@@ -717,7 +742,7 @@ TEST(PerfectHashOnlineJitTests, ChmWithoutNeon)
                 ASSERT_EQ(PhOnlineJitCompileTableEx(
                               Context, Table, PhOnlineJitBackendRawDogJit,
                               ReqWidth, MaxIsa,
-                              PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+                              &Strict,
                               &Backend, &Width),
                           S_OK);
                 EXPECT_EQ(Backend, PhOnlineJitBackendRawDogJit);

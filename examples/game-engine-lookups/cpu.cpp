@@ -47,9 +47,11 @@ struct Pilot {
     Pilot(PH_ONLINE_JIT_CONTEXT *Context, const Workload &Data, bool Native)
     {
         PH_ONLINE_JIT_TABLE *Handle = nullptr;
+        PH_ONLINE_JIT_CREATE_FLAGS Flags{};
+        Flags.CompactPilot = 1;
         Check(PhOnlineJitCreateTable64Ex(
             Context, PhOnlineJitHashXorShiftMultiplyRX, Data.Keys.data(),
-            Data.Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Handle));
+            Data.Keys.size(), &Flags, &Handle));
         Table.reset(Handle);
         if (Native) {
             const auto Start = Clock::now();
@@ -96,9 +98,11 @@ struct WidePilot {
               bool Native)
     {
         PH_ONLINE_JIT_TABLE *Handle = nullptr;
+        PH_ONLINE_JIT_CREATE_FLAGS Flags{};
+        Flags.CompactPilot = 1;
         Check(PhOnlineJitCreateTable128Ex(
             Context, PhOnlineJitHashXorShiftMultiplyRX, Data.Keys.data(),
-            Data.Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Handle));
+            Data.Keys.size(), &Flags, &Handle));
         Table.reset(Handle);
         if (Native) {
             const auto Start = Clock::now();
@@ -352,6 +356,9 @@ try {
         RequireRuntime(Name, GAME_CORE_PATH, "CPU");
     }
 #endif
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+        throw std::runtime_error("PerfectHash hash ABI mismatch");
+    }
     PH_ONLINE_JIT_CONTEXT *Raw = nullptr;
     Check(PhOnlineJitOpen(&Raw));
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, CloseContext> Context(Raw);

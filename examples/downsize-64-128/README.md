@@ -21,11 +21,11 @@ independent sort and collision check. The 32-bit fold search stops at
 
 `PhOnlineJitCreateTable128` uses a 32-bit projection with a bipartite CHM
 graph so a projected zero is legal. If the constructor returns
-`PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED`, try
-`PhOnlineJitCreateTable128Ex` with `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`
-for 64 bits. CHM accepts at most 2,000,000,000 keys. Duplicate inputs
-are errors. Compile the resulting table
-normally. RawDog runs on the projected word. The wrapper owns both original
+`PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED`, zero-initialize a
+`PH_ONLINE_JIT_CREATE_FLAGS` union, set `CompactPilot` and pass its address
+to `PhOnlineJitCreateTable128Ex` for a 64-bit projection. CHM accepts at
+most 2,000,000,000 keys. Duplicate inputs are errors. Compile the resulting
+table normally. RawDog runs on the projected word. The wrapper owns both original
 words per slot and checks them in `PhOnlineJitFind128` and
 `PhOnlineJitFind128Batch`. Check the return status before using the output.
 A successful miss yields `UINT32_MAX`. Release with `PhOnlineJitReleaseTable`.
@@ -65,8 +65,8 @@ and after a fixed rotation before a free final factor. This applies only
 when the search budget guarantees normalized draws. Starting at attempt
 68, periodic raw draws can change the parity and break the loop.
 Use `--MaxSolveAttempts` to bound the first-winner search.
-Other cycles can still exhaust a constrained search. Use
-`PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE` to select split ranges explicitly.
+Other cycles can still exhaust a constrained search. Set
+`PH_ONLINE_JIT_CREATE_FLAGS.Bipartite` to select split ranges explicitly.
 
 For best-graph scoring, `--KeysSubset` takes 32-bit table keys. Apply the
 table's mask to extract those bits from the original 64-bit keys first.

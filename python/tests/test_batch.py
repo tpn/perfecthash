@@ -91,9 +91,9 @@ def test_pilot_deep_prefetch_flag(
     attempts: list[tuple[bool, int]] = []
 
     def record_compile(*args: object) -> int:
-        flags = args[5]
-        assert isinstance(flags, ctypes.c_uint32)
-        deep = bool(flags.value & jit.PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH)
+        flags = getattr(args[5], "_obj", None)
+        assert isinstance(flags, jit._PhOnlineJitCompileFlags)
+        deep = bool(flags.DeepPrefetchBatch)
         result = int(compile_table(*args))
         attempts.append((deep, result))
         return result
@@ -245,29 +245,30 @@ def test_rawdog_batch(preserve_order: bool) -> None:
 
 
 @pytest.mark.parametrize("error", [jit.E_INVALIDARG, jit.PH_E_NOT_IMPLEMENTED])
-def test_pilot_legacy_prefetch(error: int, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("prefetch", [True, 2])
+def test_pilot_legacy_prefetch(
+    error: int, prefetch: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     library, path = jit._load_jit_library()
     monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
     compile_table = library.PhOnlineJitCompileTableEx
     attempts: list[int] = []
 
     def legacy(*args: object) -> int:
-        flags = args[5]
-        assert isinstance(flags, ctypes.c_uint32)
-        attempts.append(flags.value)
-        if flags.value & jit.PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH:
+        flags = getattr(args[5], "_obj", None)
+        assert isinstance(flags, jit._PhOnlineJitCompileFlags)
+        attempts.append(flags.AsULong)
+        if flags.DeepPrefetchBatch:
             return error
-        assert flags.value == jit.PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH
+        assert flags.PrefetchBatch
         return int(compile_table(*args))
 
     monkeypatch.setattr(library, "PhOnlineJitCompileTableEx", legacy)
     monkeypatch.setattr(library, "PhOnlineJitPrepareExactEntries", None, raising=False)
-    with build_jit_table(range(1, 258), compact_pilot=True, prefetch=True) as table:
-        prefetch = jit.PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH
-        assert attempts == [
-            prefetch | jit.PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH,
-            prefetch,
-        ]
+    # A truthy even integer must set the bit just like True.
+    with build_jit_table(range(1, 258), compact_pilot=True, prefetch=prefetch) as table:
+        # Keep PrefetchBatch (bit 1) when retrying without DeepPrefetchBatch.
+        assert attempts == [(1 << 1) | (1 << 2), 1 << 1]
         if table.effective_backend_id == jit.PH_ONLINE_JIT_BACKEND_AUTO:
             assert table.effective_vector_width == 1
         else:

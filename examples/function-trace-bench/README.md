@@ -113,7 +113,7 @@ pins the seeds with `PhOnlineJitSetCreateSeeds` and checks the resulting
 graph and training order.
 
 `ph-subset-preserve-order` reuses that subset graph with
-`PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER`. Descending frequency
+`PH_ONLINE_JIT_CREATE_FLAGS.PreserveKeyOrder` set. Descending frequency
 (ties by ascending RVA) puts the first 16 counters on one aligned 64-byte
 line and the first 256 in 1 KiB. Without solves, the L1 order-preserving
 case is a fresh `ph-first-preserve-order` graph. The Assigned line counts

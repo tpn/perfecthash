@@ -231,6 +231,9 @@ void Emit(bool Pilot, uint32_t Kind, const char *Input, const char *Report,
     std::vector<WideRule> Rules;
     const auto Keys = ReadKeys<Key>(Input, Kind, Rules);
     PH_ONLINE_JIT_CONTEXT *Context{};
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+        throw std::runtime_error("OnlineJit ABI mismatch");
+    }
     Check(PhOnlineJitOpen(&Context));
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
         Owner(Context, PhOnlineJitClose);
@@ -238,17 +241,19 @@ void Emit(bool Pilot, uint32_t Kind, const char *Input, const char *Report,
     Check(PhOnlineJitSetDeterministicRngSeed(Context, Seed, 1));
 
     PH_ONLINE_JIT_TABLE *Table{};
-    const uint32_t Mode = Pilot ? PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT
-                                : PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
-    const uint32_t Flags = Mode | PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
-        (Pilot ? 0 : PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16);
+    PH_ONLINE_JIT_CREATE_FLAGS Mode{};
+    Mode.CompactPilot = Pilot;
+    Mode.Bipartite = !Pilot;
+    auto Flags = Mode;
+    Flags.KeysAreSorted = 1;
+    Flags.NoAssigned16 = !Pilot;
     constexpr auto Hash = PhOnlineJitHashXorShiftMultiplyRX;
     if constexpr (Wide) {
         Check(PhOnlineJitCreateTable64Ex(Context, Hash, Keys.data(), Keys.size(),
-                                         Flags, &Table));
+                                         &Flags, &Table));
     } else {
         Check(PhOnlineJitCreateTable32Ex(Context, Hash, Keys.data(), Keys.size(),
-                                         Flags, &Table));
+                                         &Flags, &Table));
     }
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
         Release(Table, PhOnlineJitReleaseTable);
@@ -263,7 +268,8 @@ void Emit(bool Pilot, uint32_t Kind, const char *Input, const char *Report,
         Free(Data, PhOnlineJitFreeCudaTableData);
     const auto &Info = D.Info;
     if (D.HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
-        D.Flags != Mode || Info.KeySizeInBytes != sizeof(Key) ||
+        std::memcmp(&D.Flags, &Mode, sizeof(Mode)) != 0 ||
+        Info.KeySizeInBytes != sizeof(Key) ||
         Info.NumberOfKeys != Keys.size() || Bytes != D.TableDataSizeInBytes ||
         !Data || !Bytes || Bytes > sizeof(RULE_SET::Words) ||
         Info.AssignedElementSizeInBytes != (Pilot ? 1u : 4u)) {

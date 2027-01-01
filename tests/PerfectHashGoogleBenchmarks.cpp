@@ -5,6 +5,8 @@ SPDX-License-Identifier: Apache-2.0
 
 --*/
 
+#include "OnlineJitFlagWord.hpp"
+
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
@@ -238,6 +240,8 @@ void BM_Solve32(benchmark::State &state,
   last_metrics.SizeOfStruct = sizeof(last_metrics);
   int observed_solve_caller_cpus = -1;
 
+  PH_ONLINE_JIT_CREATE_FLAGS create_flags{};
+  create_flags.KeysAreSorted = 1;
   PhBenchRunOnOriginalSolveThread(true, [&]() {
     for (auto _ : state) {
       PH_ONLINE_JIT_TABLE *table = nullptr;
@@ -245,7 +249,7 @@ void BM_Solve32(benchmark::State &state,
                                       hash_fn,
                                       ks.sorted_keys.data(),
                                       ks.sorted_keys.size(),
-                                      PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+                                      &create_flags,
                                       &table);
       if (hr < 0 || !table) {
         state.SkipWithError("PhOnlineJitCreateTable32Ex failed");
@@ -301,6 +305,8 @@ void BM_Solve64_Downsized(benchmark::State &state,
   last_metrics.SizeOfStruct = sizeof(last_metrics);
   int observed_solve_caller_cpus = -1;
 
+  PH_ONLINE_JIT_CREATE_FLAGS create_flags{};
+  create_flags.KeysAreSorted = 1;
   PhBenchRunOnOriginalSolveThread(true, [&]() {
     for (auto _ : state) {
       PH_ONLINE_JIT_TABLE *table = nullptr;
@@ -308,7 +314,7 @@ void BM_Solve64_Downsized(benchmark::State &state,
                                       hash_fn,
                                       ks.sorted_keys.data(),
                                       ks.sorted_keys.size(),
-                                      PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+                                      &create_flags,
                                       &table);
       if (hr < 0 || !table) {
         state.SkipWithError("PhOnlineJitCreateTable64Ex failed");
@@ -484,7 +490,7 @@ const CompiledTableEntry *GetOrBuildCompiledTable32Ex(
     size_t count,
     KeyDistribution dist,
     PH_ONLINE_JIT_HASH_FUNCTION hash_fn,
-    uint32_t extra_create_flags,
+    const PH_ONLINE_JIT_CREATE_FLAGS &extra_create_flags,
     bool compile_jit,
     uint32_t vector_width,
     PH_ONLINE_JIT_MAX_ISA max_isa) {
@@ -495,7 +501,7 @@ const CompiledTableEntry *GetOrBuildCompiledTable32Ex(
   std::string key = std::to_string(count) + ":" +
                     std::to_string(static_cast<int>(dist)) + ":" +
                     std::to_string(static_cast<int>(hash_fn)) + ":" +
-                    std::to_string(extra_create_flags) + ":" +
+                    std::to_string(FlagWord(extra_create_flags)) + ":" +
                     std::to_string(compile_jit ? 1 : 0) + ":" +
                     std::to_string(vector_width) + ":" +
                     std::to_string(static_cast<int>(max_isa));
@@ -514,11 +520,7 @@ const CompiledTableEntry *GetOrBuildCompiledTable32Ex(
   }
   uint32_t solve_concurrency = 0u;
   if (count >= 10000000) {
-    if (extra_create_flags == 0u) {
-      solve_concurrency = 1u;
-      PhOnlineJitSetMaxConcurrency(entry->ctx, 1u);
-    } else if ((extra_create_flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) !=
-               0u) {
+    if (!FlagWord(extra_create_flags) || extra_create_flags.FastRange) {
       solve_concurrency = 1u;
       PhOnlineJitSetMaxConcurrency(entry->ctx, 1u);
     } else {
@@ -526,18 +528,16 @@ const CompiledTableEntry *GetOrBuildCompiledTable32Ex(
       PhOnlineJitSetMaxConcurrency(entry->ctx, 0u);
     }
   } else if (count >= 1000000 &&
-             (extra_create_flags & (PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
-                                    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE)) !=
-                 0u) {
+             (extra_create_flags.FastRange || extra_create_flags.Bipartite)) {
     solve_concurrency = 16u;
     PhOnlineJitSetMaxConcurrency(entry->ctx, 16u);
   }
   PhOnlineJitSetDeterministicRngSeed(entry->ctx, kDeterministicRngSeed, 1u);
 
-  const uint32_t create_flags =
-      PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED | extra_create_flags;
+  auto create_flags = extra_create_flags;
+  create_flags.KeysAreSorted = 1;
   const bool uses_solver_workers =
-      (extra_create_flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) == 0u ||
+      !extra_create_flags.CompactPilot ||
       PhBenchEffectiveCompactPilotWorkers(ks.sorted_keys.size(),
                                           solve_concurrency) > 1u;
   int32_t create_hr = -1;
@@ -546,7 +546,7 @@ const CompiledTableEntry *GetOrBuildCompiledTable32Ex(
                                            hash_fn,
                                            ks.sorted_keys.data(),
                                            ks.sorted_keys.size(),
-                                           create_flags,
+                                           &create_flags,
                                            &entry->table);
   });
   if (PhBenchHasPinningError(nullptr) || create_hr < 0 || !entry->table) {
@@ -563,7 +563,7 @@ const CompiledTableEntry *GetOrBuildCompiledTable32Ex(
                                            PhOnlineJitBackendRawDogJit,
                                            vector_width,
                                            max_isa,
-                                           0,
+                                           nullptr,
                                            &entry->effective_backend,
                                            &entry->effective_width);
     if (hr < 0) {
@@ -585,7 +585,7 @@ const CompiledTableEntry *GetOrBuildCompiledTable32(
     uint32_t vector_width,
     PH_ONLINE_JIT_MAX_ISA max_isa) {
   return GetOrBuildCompiledTable32Ex(
-      count, dist, hash_fn, 0u, compile_jit, vector_width, max_isa);
+      count, dist, hash_fn, {}, compile_jit, vector_width, max_isa);
 }
 
 // ---------------------------------------------------------------------------
@@ -703,13 +703,15 @@ void BM_Lookup64_Batch(benchmark::State &state,
   PhOnlineJitSetDeterministicRngSeed(ctx, kDeterministicRngSeed, 1u);
 
   int32_t create_hr = -1;
+  PH_ONLINE_JIT_CREATE_FLAGS create_flags{};
+  create_flags.KeysAreSorted = 1;
   PhBenchRunOnOriginalSolveThread(true, [&]() {
     create_hr = PhOnlineJitCreateTable64Ex(
         ctx,
         hash_fn,
         ks.sorted_keys.data(),
         ks.sorted_keys.size(),
-        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+        &create_flags,
         &table);
   });
   {
@@ -736,7 +738,7 @@ void BM_Lookup64_Batch(benchmark::State &state,
                             PhOnlineJitBackendRawDogJit,
                             16u,
                             PhOnlineJitMaxIsaAuto,
-                            0,
+                            nullptr,
                             &eff_backend,
                             &eff_width);
 
@@ -779,7 +781,7 @@ void BM_Lookup64_Batch(benchmark::State &state,
 void BM_Solve32_Mode(benchmark::State &state,
                      PH_ONLINE_JIT_HASH_FUNCTION hash_fn,
                      KeyDistribution dist,
-                     uint32_t extra_create_flags,
+                     const PH_ONLINE_JIT_CREATE_FLAGS &extra_create_flags,
                      uint32_t max_concurrency) {
   const size_t count = static_cast<size_t>(state.range(0));
   const CachedKeySet32 &ks = GetCachedKeySet32(count, dist);
@@ -797,8 +799,10 @@ void BM_Solve32_Mode(benchmark::State &state,
   last_metrics.SizeOfStruct = sizeof(last_metrics);
   int observed_solve_caller_cpus = -1;
 
+  auto create_flags = extra_create_flags;
+  create_flags.KeysAreSorted = 1;
   const bool uses_solver_workers =
-      (extra_create_flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) == 0u ||
+      !extra_create_flags.CompactPilot ||
       PhBenchEffectiveCompactPilotWorkers(ks.sorted_keys.size(),
                                           max_concurrency) > 1u;
   PhBenchRunOnOriginalSolveThread(uses_solver_workers, [&]() {
@@ -809,7 +813,7 @@ void BM_Solve32_Mode(benchmark::State &state,
           hash_fn,
           ks.sorted_keys.data(),
           ks.sorted_keys.size(),
-          PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED | extra_create_flags,
+          &create_flags,
           &table);
       if (hr < 0 || !table) {
         state.SkipWithError("PhOnlineJitCreateTable32Ex failed");
@@ -850,7 +854,7 @@ void BM_Solve32_Mode(benchmark::State &state,
 void BM_Lookup32_Mode_Scalar(benchmark::State &state,
                              PH_ONLINE_JIT_HASH_FUNCTION hash_fn,
                              KeyDistribution dist,
-                             uint32_t extra_create_flags) {
+                             const PH_ONLINE_JIT_CREATE_FLAGS &extra_create_flags) {
   const size_t count = static_cast<size_t>(state.range(0));
   const CachedKeySet32 &ks = GetCachedKeySet32(count, dist);
   const CompiledTableEntry *compiled = GetOrBuildCompiledTable32Ex(
@@ -892,14 +896,14 @@ void BM_Lookup32_Mode_Scalar(benchmark::State &state,
 void BM_Lookup32_Mode_Batch(benchmark::State &state,
                             PH_ONLINE_JIT_HASH_FUNCTION hash_fn,
                             KeyDistribution dist,
-                            uint32_t extra_create_flags,
+                            const PH_ONLINE_JIT_CREATE_FLAGS &extra_create_flags,
                             bool use_prefetch,
                             uint32_t vector_width,
                             PH_ONLINE_JIT_MAX_ISA max_isa) {
   const size_t count = static_cast<size_t>(state.range(0));
   const CachedKeySet32 &ks = GetCachedKeySet32(count, dist);
   const bool compile_jit =
-      (extra_create_flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) == 0u;
+      !extra_create_flags.CompactPilot;
   const CompiledTableEntry *compiled = GetOrBuildCompiledTable32Ex(
       count, dist, hash_fn, extra_create_flags, compile_jit, vector_width, max_isa);
   {
@@ -1251,6 +1255,13 @@ void RegisterAllPerfectHashBenchmarks() {
       ->Arg(100000)
       ->Unit(benchmark::kNanosecond);
 
+  PH_ONLINE_JIT_CREATE_FLAGS bipartite{};
+  bipartite.Bipartite = 1;
+  PH_ONLINE_JIT_CREATE_FLAGS fast{};
+  fast.FastRange = 1;
+  PH_ONLINE_JIT_CREATE_FLAGS pilot{};
+  pilot.CompactPilot = 1;
+
   // 3. Track B: Bipartite & Lemire FastRange Construction, Memory Footprint, & Lookup
   for (int64_t n : solve_sizes_small_med) {
     benchmark::RegisterBenchmark(
@@ -1258,7 +1269,7 @@ void RegisterAllPerfectHashBenchmarks() {
         &BM_Solve32_Mode,
         PhOnlineJitHashMultiplyShiftR,
         KeyDistribution::Uniform32,
-        static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE),
+        bipartite,
         1u)
         ->Arg(n)
         ->Unit(benchmark::kMillisecond)
@@ -1269,7 +1280,7 @@ void RegisterAllPerfectHashBenchmarks() {
         &BM_Solve32_Mode,
         PhOnlineJitHashMultiplyShiftR,
         KeyDistribution::Uniform32,
-        static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE),
+        fast,
         1u)
         ->Arg(n)
         ->Unit(benchmark::kMillisecond)
@@ -1280,7 +1291,7 @@ void RegisterAllPerfectHashBenchmarks() {
                                &BM_Solve32_Mode,
                                PhOnlineJitHashXorShiftMultiplyRX,
                                KeyDistribution::Uniform32,
-                               static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE),
+                               bipartite,
                                16u)
       ->Arg(1000000)
       ->Unit(benchmark::kMillisecond)
@@ -1291,7 +1302,7 @@ void RegisterAllPerfectHashBenchmarks() {
                                &BM_Solve32_Mode,
                                PhOnlineJitHashXorShiftMultiplyRX,
                                KeyDistribution::Uniform32,
-                               static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE),
+                               fast,
                                16u)
       ->Arg(1000000)
       ->Unit(benchmark::kMillisecond)
@@ -1305,7 +1316,7 @@ void RegisterAllPerfectHashBenchmarks() {
         &BM_Solve32_Mode,
         PhOnlineJitHashXorShiftMultiplyRX,
         KeyDistribution::Uniform32,
-        static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT),
+        pilot,
         1u)
         ->Arg(n)
         ->Unit(benchmark::kMillisecond)
@@ -1318,7 +1329,7 @@ void RegisterAllPerfectHashBenchmarks() {
         &BM_Solve32_Mode,
         PhOnlineJitHashXorShiftMultiplyRX,
         KeyDistribution::Uniform32,
-        static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT),
+        pilot,
         0u)
         ->Arg(n)
         ->Unit(benchmark::kMillisecond)
@@ -1351,7 +1362,7 @@ void RegisterAllPerfectHashBenchmarks() {
         &BM_Lookup32_Mode_Batch,
         fr_hfn,
         dist,
-        static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE),
+        fast,
         false,
         16u,
         PhOnlineJitMaxIsaAvx512)
@@ -1365,7 +1376,7 @@ void RegisterAllPerfectHashBenchmarks() {
           &BM_Lookup32_Mode_Batch,
           PhOnlineJitHashMultiplyXorShiftMultiplyRX,
           dist,
-          static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE),
+          fast,
           false,
           16u,
           PhOnlineJitMaxIsaAvx512)
@@ -1378,7 +1389,7 @@ void RegisterAllPerfectHashBenchmarks() {
         &BM_Lookup32_Mode_Scalar,
         PhOnlineJitHashXorShiftMultiplyRX,
         dist,
-        static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT))
+        pilot)
         ->Arg(n)
         ->Unit(benchmark::kNanosecond);
 
@@ -1387,7 +1398,7 @@ void RegisterAllPerfectHashBenchmarks() {
         &BM_Lookup32_Mode_Batch,
         PhOnlineJitHashXorShiftMultiplyRX,
         dist,
-        static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT),
+        pilot,
         true,
         16u,
         PhOnlineJitMaxIsaAuto)
@@ -1400,7 +1411,7 @@ void RegisterAllPerfectHashBenchmarks() {
           &BM_Lookup32_Mode_Batch,
           hfn,
           dist,
-          0u,
+          PH_ONLINE_JIT_CREATE_FLAGS{},
           true,
           16u,
           PhOnlineJitMaxIsaAuto)
@@ -1412,7 +1423,7 @@ void RegisterAllPerfectHashBenchmarks() {
           &BM_Lookup32_Mode_Batch,
           fr_hfn,
           dist,
-          static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE),
+          fast,
           true,
           16u,
           PhOnlineJitMaxIsaAvx512)

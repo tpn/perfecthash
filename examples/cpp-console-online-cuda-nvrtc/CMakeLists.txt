@@ -419,11 +419,15 @@ add_executable(cpp-console-online-cuda-nvrtc
     src/main.cpp
 )
 
-# The two extra enum constants arrived together without a hash ABI bump.
-# Older NVRTC-only SDKs still support the original four symmetric hashes.
+# Creation and compilation take pointers to flag unions starting with ABI 4.
 if(EXISTS "${_ph_headers}/PerfectHashOnlineJit.h")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${_ph_headers}/PerfectHashOnlineJit.h")
+    file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_create_flags
+        REGEX "^typedef union _PH_ONLINE_JIT_CREATE_FLAGS ")
+    if(NOT _ph_create_flags)
+        message(FATAL_ERROR "Use a PerfectHash SDK with hash ABI 4.")
+    endif()
     file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_xor_hash
         REGEX "PhOnlineJitHashMultiplyXorShiftMultiplyRX")
     if(_ph_xor_hash)
@@ -591,8 +595,9 @@ function(ph_check_imported_ptx config)
         check_cxx_source_compiles([=[
             #include <PerfectHashOnlineJit.h>
             int main() {
-                return !(PhOnlineJitGetCudaPtxSupportedFlags() &
-                         PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED);
+                PH_ONLINE_JIT_CUDA_PTX_FLAGS supported{};
+                return PhOnlineJitGetCudaPtxSupportedFlags(&supported) != 0 ||
+                       !supported.Parameterized;
             }
         ]=] _ph_links_reusable)
     endif()
@@ -1142,7 +1147,7 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS AND _ph_device_library)
     file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_fixed_solve
         REGEX "^#define +PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS ")
     if(NOT _ph_fixed_solve)
-        message(FATAL_ERROR "Chm02 solver tests require a PerfectHash SDK with hash ABI 3.")
+        message(FATAL_ERROR "Chm02 solver tests require a PerfectHash SDK with hash ABI 4.")
     endif()
     add_test(NAME perfecthash.cuda.chm02_solve
         COMMAND cpp-console-online-cuda-nvrtc --cuda-solve --synthetic-keys 4096

@@ -49,18 +49,35 @@ SHARED_ONLINE_TARGETS: tuple[str, ...] = (
     "PerfectHashOnline",
 )
 
-PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED = 1 << 2
-PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 = 1 << 3
-PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE = 1 << 4
-PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE = 1 << 5
-PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT = 1 << 6
-
-PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH = 1 << 1
-
+PH_ONLINE_JIT_HASH_ABI_VERSION = 4
 PH_ONLINE_JIT_BACKEND_AUTO = 0
 PH_ONLINE_JIT_BACKEND_RAWDOG = 1
 PH_ONLINE_JIT_BACKEND_LLVM = 2
 PH_ONLINE_JIT_MAX_ISA_AUTO = 0
+
+
+# Keep PGO usable without installing the Python package. Training only sets
+# the first seven create bits and the ordinary prefetch bit.
+class CreateFlags(ctypes.Structure):
+    _fields_ = [
+        ("SortKeys", ctypes.c_uint32, 1),
+        ("PreserveKeyOrder", ctypes.c_uint32, 1),
+        ("KeysAreSorted", ctypes.c_uint32, 1),
+        ("NoAssigned16", ctypes.c_uint32, 1),
+        ("Bipartite", ctypes.c_uint32, 1),
+        ("FastRange", ctypes.c_uint32, 1),
+        ("CompactPilot", ctypes.c_uint32, 1),
+        ("Remaining", ctypes.c_uint32, 25),
+    ]
+
+
+class CompileFlags(ctypes.Structure):
+    _fields_ = [
+        ("StrictVectorWidth", ctypes.c_uint32, 1),
+        ("PrefetchBatch", ctypes.c_uint32, 1),
+        ("DeepPrefetchBatch", ctypes.c_uint32, 1),
+        ("Unused", ctypes.c_uint32, 29),
+    ]
 
 
 def verify_curated_hashes_in_sync(source_dir: Path) -> None:
@@ -572,6 +589,18 @@ def bind_online_jit_abi(lib_path: Path) -> ctypes.CDLL:
     else:
         lib = ctypes.CDLL(str(lib_path))
 
+    version = getattr(lib, "PhOnlineJitGetHashAbiVersion", None)
+    if version is None:
+        raise RuntimeError(f"{lib_path} is missing PhOnlineJitGetHashAbiVersion")
+    version.argtypes = []
+    version.restype = ctypes.c_uint32
+    abi = version()
+    if abi != PH_ONLINE_JIT_HASH_ABI_VERSION:
+        raise RuntimeError(
+            f"{lib_path} reports OnlineJit ABI v{abi}, "
+            f"expected v{PH_ONLINE_JIT_HASH_ABI_VERSION}"
+        )
+
     u32_p = ctypes.POINTER(ctypes.c_uint32)
 
     lib.PhOnlineJitOpen.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
@@ -588,7 +617,7 @@ def bind_online_jit_abi(lib_path: Path) -> ctypes.CDLL:
         ctypes.c_int32,
         u32_p,
         ctypes.c_uint64,
-        ctypes.c_uint32,
+        ctypes.POINTER(CreateFlags),
         ctypes.POINTER(ctypes.c_void_p),
     ]
     lib.PhOnlineJitCreateTable32Ex.restype = ctypes.c_int32
@@ -599,7 +628,7 @@ def bind_online_jit_abi(lib_path: Path) -> ctypes.CDLL:
         ctypes.c_int32,
         ctypes.c_uint32,
         ctypes.c_int32,
-        ctypes.c_uint32,
+        ctypes.POINTER(CompileFlags),
         ctypes.POINTER(ctypes.c_int32),
         u32_p,
     ]
@@ -647,18 +676,22 @@ def run_verify_smoke(lib_path: Path) -> None:
         c_out = (ctypes.c_uint32 * len(keys))()
         smoke_hash_id = dict(CURATED_HASHES)["XorShiftMultiplyRX"]
         for flags in (
-            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-            | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
-            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-            | PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+            CreateFlags(KeysAreSorted=1, FastRange=1),
+            CreateFlags(KeysAreSorted=1, CompactPilot=1),
         ):
             tbl = ctypes.c_void_p()
             hr = lib.PhOnlineJitCreateTable32Ex(
-                ctx, smoke_hash_id, c_keys, len(keys), flags, ctypes.byref(tbl)
+                ctx,
+                smoke_hash_id,
+                c_keys,
+                len(keys),
+                ctypes.byref(flags),
+                ctypes.byref(tbl),
             )
             if hr < 0 or not tbl.value:
+                word = ctypes.c_uint32.from_buffer_copy(flags).value
                 raise RuntimeError(
-                    f"Smoke CreateTable32Ex(flags=0x{flags:x}) failed: "
+                    f"Smoke CreateTable32Ex(flags=0x{word:x}) failed: "
                     f"0x{hr & 0xFFFFFFFF:08x}"
                 )
             try:
@@ -700,29 +733,31 @@ def run_inproc_training_worker(
             while True:
                 for _name, hash_id in CURATED_HASHES:
                     for c_arr, count, flags in (
-                        (c_nz, 2048, PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED),
+                        (c_nz, 2048, CreateFlags(KeysAreSorted=1)),
                         (
                             c_z,
                             2048,
-                            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-                            | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+                            CreateFlags(KeysAreSorted=1, Bipartite=1),
                         ),
                         (
                             c_z,
                             2048,
-                            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-                            | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+                            CreateFlags(KeysAreSorted=1, FastRange=1),
                         ),
                         (
                             c_z,
                             2048,
-                            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-                            | PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                            CreateFlags(KeysAreSorted=1, CompactPilot=1),
                         ),
                     ):
                         tbl = ctypes.c_void_p()
                         hr = lib.PhOnlineJitCreateTable32Ex(
-                            ctx, hash_id, c_arr, count, flags, ctypes.byref(tbl)
+                            ctx,
+                            hash_id,
+                            c_arr,
+                            count,
+                            ctypes.byref(flags),
+                            ctypes.byref(tbl),
                         )
                         if hr < 0:
                             code = hr & 0xFFFFFFFF
@@ -747,7 +782,7 @@ def run_inproc_training_worker(
                                     PH_ONLINE_JIT_BACKEND_AUTO,
                                     8,
                                     PH_ONLINE_JIT_MAX_ISA_AUTO,
-                                    0,
+                                    None,
                                     ctypes.byref(eff_b),
                                     ctypes.byref(eff_w),
                                 )
@@ -806,48 +841,49 @@ def run_inproc_training_worker(
                     (
                         c_16_nz,
                         len(keys_16_nz),
-                        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+                        CreateFlags(KeysAreSorted=1),
                     ),
                     (
                         c_32_nz,
                         len(keys_32_nz),
-                        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-                        | PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16,
+                        CreateFlags(KeysAreSorted=1, NoAssigned16=1),
                     ),
                     (
                         c_16_z,
                         len(keys_16_z),
-                        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-                        | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+                        CreateFlags(KeysAreSorted=1, Bipartite=1),
                     ),
                     (
                         c_32_z,
                         len(keys_32_z),
-                        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-                        | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+                        CreateFlags(KeysAreSorted=1, Bipartite=1),
                     ),
                     (
                         c_16_z,
                         len(keys_16_z),
-                        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-                        | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+                        CreateFlags(KeysAreSorted=1, FastRange=1),
                     ),
                     (
                         c_32_z,
                         len(keys_32_z),
-                        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-                        | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+                        CreateFlags(KeysAreSorted=1, FastRange=1),
                     ),
                 )
 
                 for c_arr, count, flags in workloads:
                     tbl = ctypes.c_void_p()
                     hr = lib.PhOnlineJitCreateTable32Ex(
-                        ctx, hash_id, c_arr, count, flags, ctypes.byref(tbl)
+                        ctx,
+                        hash_id,
+                        c_arr,
+                        count,
+                        ctypes.byref(flags),
+                        ctypes.byref(tbl),
                     )
                     if hr < 0 or not tbl.value:
+                        word = ctypes.c_uint32.from_buffer_copy(flags).value
                         raise RuntimeError(
-                            f"CreateTable32Ex(hash={hash_id}, flags=0x{flags:x}) "
+                            f"CreateTable32Ex(hash={hash_id}, flags=0x{word:x}) "
                             f"failed: 0x{hr & 0xFFFFFFFF:08x}"
                         )
                     try:
@@ -869,7 +905,7 @@ def run_inproc_training_worker(
                                 PH_ONLINE_JIT_BACKEND_RAWDOG,
                                 16,
                                 PH_ONLINE_JIT_MAX_ISA_AUTO,
-                                0,
+                                None,
                                 ctypes.byref(eff_b),
                                 ctypes.byref(eff_w),
                             )
@@ -878,18 +914,14 @@ def run_inproc_training_worker(
                             for _ in range(4):
                                 lib.PhOnlineJitIndex32Batch(tbl, c_arr, count, c_out)
 
-                        non_llvm_flags = (
-                            PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
-                            | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE
-                        )
-                        if (flags & non_llvm_flags) == 0 and (
+                        if not (flags.Bipartite or flags.FastRange) and (
                             lib.PhOnlineJitCompileTableEx(
                                 ctx,
                                 tbl,
                                 PH_ONLINE_JIT_BACKEND_LLVM,
                                 8,
                                 PH_ONLINE_JIT_MAX_ISA_AUTO,
-                                0,
+                                None,
                                 ctypes.byref(eff_b),
                                 ctypes.byref(eff_w),
                             )
@@ -905,8 +937,7 @@ def run_inproc_training_worker(
                     hash_id,
                     c_pilot,
                     len(keys_pilot),
-                    PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-                    | PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                    ctypes.byref(CreateFlags(KeysAreSorted=1, CompactPilot=1)),
                     ctypes.byref(pilot_tbl),
                 )
                 if hr < 0 or not pilot_tbl.value:
@@ -933,7 +964,7 @@ def run_inproc_training_worker(
                         PH_ONLINE_JIT_BACKEND_RAWDOG,
                         16,
                         PH_ONLINE_JIT_MAX_ISA_AUTO,
-                        PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
+                        ctypes.byref(CompileFlags(PrefetchBatch=1)),
                         ctypes.byref(eff_b),
                         ctypes.byref(eff_w),
                     )

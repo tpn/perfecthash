@@ -35,9 +35,6 @@ namespace {
 
 #define CHECK_CUDA(Call) REQUIRE((Call) == cudaSuccess)
 
-constexpr uint32_t ExportKeys = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS;
-constexpr uint32_t ExportRows = PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
-constexpr uint32_t Both = ExportKeys | ExportRows;
 constexpr int32_t Invalid = PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
 
 template<typename KeyType>
@@ -237,8 +234,8 @@ CheckBuild(
     cudaStream_t BuildStream,
     cudaStream_t ProbeStream,
     uint32_t *Control,
-    uint32_t Flags,
-    uint32_t CallerFlags,
+    PCPH_ONLINE_JIT_CUDA_BUILD_FLAGS Flags,
+    PCPH_ONLINE_JIT_CUDA_BUILD_FLAGS CallerFlags,
     FAILURE Failure = FAILURE::None,
     uint32_t Count = 262147
     )
@@ -262,18 +259,18 @@ CheckBuild(
     Pool.Failure = Failure;
     Options.SizeOfStruct = sizeof(Options);
     Options.Stream = BuildStream;
-    Options.Flags = Flags;
+    Options.Flags = *Flags;
     Options.HostControl = Control;
     Options.Resource = Control ? &Resource : nullptr;
 
     CHECK_CUDA(cudaMallocAsync(&Keys, Count * sizeof(*Keys), BuildStream));
     Generate<<<Blocks, 256, 0, BuildStream>>>(Keys, Count, Duplicate);
     CHECK_CUDA(cudaGetLastError());
-    if (CallerFlags & ExportKeys) {
+    if (CallerFlags->OrderedKeys) {
         CHECK_CUDA(cudaMallocAsync(&Options.OrderedKeys,
                                     Count * sizeof(*Keys), BuildStream));
     }
-    if (CallerFlags & ExportRows) {
+    if (CallerFlags->SlotToRowId) {
         CHECK_CUDA(cudaMallocAsync(&Options.SlotToRowId,
                                     Count * sizeof(uint32_t), BuildStream));
     }
@@ -306,15 +303,16 @@ CheckBuild(
         Table.SizeOfStruct = sizeof(Table);
         REQUIRE(!PhOnlineJitGetCudaDeviceTable(Owner, &Table));
         REQUIRE(Table.Descriptor.Info.NumberOfKeys == Count);
-        REQUIRE(bool(Table.OrderedKeys) == bool(Flags & ExportKeys));
-        REQUIRE(bool(Table.SlotToRowId) == bool(Flags & ExportRows));
+        REQUIRE(bool(Table.OrderedKeys) == Flags->OrderedKeys);
+        REQUIRE(bool(Table.SlotToRowId) == Flags->SlotToRowId);
         REQUIRE(!Options.OrderedKeys ||
                 Options.OrderedKeys == Table.OrderedKeys);
         REQUIRE(!Options.SlotToRowId ||
                 Options.SlotToRowId == Table.SlotToRowId);
         REQUIRE(View.make(View, Table));
         REQUIRE((View.NumParts > 1) == (Count >= 262144));
-        REQUIRE(Map.make(Map, Table, Table.SlotToRowId) == (Flags == Both));
+        REQUIRE(Map.make(Map, Table, Table.SlotToRowId) ==
+                (Flags->OrderedKeys && Flags->SlotToRowId));
 
         //
         // Creation has finished reading the input and publishing all
@@ -440,7 +438,7 @@ CheckWide(
     }
     Options.SizeOfStruct = sizeof(Options);
     Options.Stream = Stream;
-    Options.Flags = ExportRows;
+    Options.Flags.SlotToRowId = 1;
     Table.SizeOfStruct = sizeof(Table);
     CHECK_CUDA(cudaMallocAsync(&Keys, sizeof(Host), Stream));
     CHECK_CUDA(cudaMemcpyAsync(Keys, Host, sizeof(Host),
@@ -468,7 +466,7 @@ CheckWide(
     REQUIRE(PhOnlineJitCreateTableFromDeviceKeys128Ex(
         Keys, Count, &Plans[0], &Options, &Owner) == Invalid);
     REQUIRE(!Owner);
-    Options.Flags = Both;
+    Options.Flags.OrderedKeys = 1;
     REQUIRE(!PhOnlineJitCreateTableFromDeviceKeys128Ex(
         Keys, Count, &Plans[0], &Options, &Owner));
     REQUIRE(!PhOnlineJitGetCudaDeviceTable(Owner, &Table));
@@ -480,7 +478,7 @@ CheckWide(
     REQUIRE(!PhOnlineJitReleaseCudaTable(Owner, Stream));
     CHECK_CUDA(cudaFreeAsync(Options.OrderedKeys, Stream));
     Options.OrderedKeys = nullptr;
-    Options.Flags = ExportRows;
+    Options.Flags.OrderedKeys = 0;
 
     REQUIRE(PhOnlineJitCreateTableFromDeviceKeys128Ex(
         Keys, Count, &Collision, &Options, &Owner) ==
@@ -614,9 +612,11 @@ CheckArguments(
     Reject(Keys, 0);
     Reject(Keys, uint64_t(UINT32_MAX) + 1);
     Reject(&Host);
-    Options.Flags = UINT32_MAX;
+    Options.Flags.Unused = 1;
     Reject(Keys);
-    Options.Flags = Both;
+    Options.Flags.Unused = 0;
+    Options.Flags.OrderedKeys = 1;
+    Options.Flags.SlotToRowId = 1;
     Options.Resource = &Resource;
     Reject(Keys);
     Resource.SizeOfStruct = sizeof(Resource);
@@ -666,7 +666,9 @@ main()
     cudaStream_t Stream;
     cudaStream_t Probe;
     uint32_t *Control;
-    uint32_t Flags;
+    PH_ONLINE_JIT_CUDA_BUILD_FLAGS None{};
+    PH_ONLINE_JIT_CUDA_BUILD_FLAGS Both{};
+    PH_ONLINE_JIT_CUDA_BUILD_FLAGS Modes[4]{};
     uint32_t Count;
     const uint32_t Boundaries[] = {
         2047, 2048, 2049, 65535, 65536, 65537,
@@ -688,37 +690,42 @@ main()
     CHECK_CUDA(cudaStreamCreateWithFlags(&Probe, cudaStreamNonBlocking));
     CHECK_CUDA(cudaHostAlloc(&Control, sizeof(*Control), cudaHostAllocMapped));
 
+    Both.OrderedKeys = 1;
+    Both.SlotToRowId = 1;
     CheckOccupancy(Stream);
     CheckArguments(Stream);
     CheckWide(Stream);
     for (Count = 1; Count <= 64; ++Count) {
-        CheckBuild<uint32_t>(Stream, Probe, Control, Both, 0,
+        CheckBuild<uint32_t>(Stream, Probe, Control, &Both, &None,
                              FAILURE::None, Count);
     }
     for (uint32_t Boundary : Boundaries) {
-        CheckBuild<uint64_t>(Stream, Probe, Control, Both, 0,
+        CheckBuild<uint64_t>(Stream, Probe, Control, &Both, &None,
                              FAILURE::None, Boundary);
     }
-    for (Flags = 0; Flags <= Both; Flags++) {
-        CheckBuild<uint32_t>(Stream, Probe, Control, Flags, 0);
-        CheckBuild<uint64_t>(Stream, Probe, nullptr, Flags, 0);
-        CheckBuild<uint32_t>(Stream, Probe, nullptr, Both, Flags);
-        CheckBuild<uint64_t>(Stream, Probe, Control, Both, Flags);
+    Modes[1].OrderedKeys = 1;
+    Modes[2].SlotToRowId = 1;
+    Modes[3] = Both;
+    for (const auto &Flags : Modes) {
+        CheckBuild<uint32_t>(Stream, Probe, Control, &Flags, &None);
+        CheckBuild<uint64_t>(Stream, Probe, nullptr, &Flags, &None);
+        CheckBuild<uint32_t>(Stream, Probe, nullptr, &Both, &Flags);
+        CheckBuild<uint64_t>(Stream, Probe, Control, &Both, &Flags);
     }
-    CheckBuild<uint32_t>(Stream, Probe, Control, Both, 0, FAILURE::Duplicate);
-    CheckBuild<uint64_t>(Stream, Probe, Control, Both, 0, FAILURE::Duplicate);
-    CheckBuild<uint32_t>(Stream, Probe, Control, Both, 0,
+    CheckBuild<uint32_t>(Stream, Probe, Control, &Both, &None, FAILURE::Duplicate);
+    CheckBuild<uint64_t>(Stream, Probe, Control, &Both, &None, FAILURE::Duplicate);
+    CheckBuild<uint32_t>(Stream, Probe, Control, &Both, &None,
                          FAILURE::ResultAllocation);
-    CheckBuild<uint64_t>(Stream, Probe, Control, Both, 0,
+    CheckBuild<uint64_t>(Stream, Probe, Control, &Both, &None,
                          FAILURE::WorkspaceAllocation);
-    CheckBuild<uint32_t>(Stream, Probe, Control, Both, 0,
+    CheckBuild<uint32_t>(Stream, Probe, Control, &Both, &None,
                          FAILURE::WorkspaceFree);
 
     //
     // A failing free callback consumes the handle. Never retry release.
     //
 
-    CheckBuild<uint64_t>(Stream, Probe, Control, Both, 0, FAILURE::ResultFree);
+    CheckBuild<uint64_t>(Stream, Probe, Control, &Both, &None, FAILURE::ResultFree);
 
     CHECK_CUDA(cudaFreeHost(Control));
     CHECK_CUDA(cudaStreamDestroy(Probe));

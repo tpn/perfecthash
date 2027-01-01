@@ -51,12 +51,9 @@ struct Table {
         Options.Stream = Stream;
         Options.HostControl = HostControl;
         // The default resource uses the same stream-ordered pool as cuco.
-        if (Format == Layout::Split) {
-            Options.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
-                            PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
-        } else if (Format == Layout::RowsOnly) {
-            Options.Flags = PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
-        }
+        Options.Flags.OrderedKeys = Format == Layout::Split;
+        Options.Flags.SlotToRowId = Format == Layout::Split ||
+                                   Format == Layout::RowsOnly;
         CheckPilot(PhOnlineJitCreateTableFromDeviceKeys64Ex(
             D.Build, D.Count, &Options, &Handle));
         View.SizeOfStruct = sizeof(View);

@@ -79,7 +79,7 @@ public:
     explicit Direct(const Table& table) {
         PH_ONLINE_JIT_CUDA_PTX_OPTIONS options{};
         options.SizeOfStruct = sizeof(options);
-        options.Flags = PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS;
+        options.Flags.OmitKernels = 1;
         char* fragment = nullptr;
         if (PhOnlineJitGetCudaPtxEx(table.handle(), &options, &fragment, nullptr)) {
             throw std::runtime_error("could not emit RawDog PTX");

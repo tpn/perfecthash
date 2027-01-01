@@ -13,11 +13,11 @@ PerfectHash exposes two clean, zero-Windows-macro `<stdint.h>` headers under `in
 | Header | Scope | Link target |
 |---|---|---|
 | `PerfectHash/PerfectHashOnlineRawdog.h` | Ultra-minimal 32-bit CHM01 + RawDog JIT API (`Open`, `CreateTable32Ex`, `CompileTable`, `Index32`, `Index32Batch`, `ReleaseTable`, `Close`) | `PerfectHash::PerfectHashOnlineCore` (`online-rawdog-jit` profile) |
-| `PerfectHash/PerfectHashOnlineJit.h` *(umbrella: `PerfectHashOnline.h`)* | Full online surface: 32/64/128-bit keys, `Chm01`, GPU `Chm02` (`CUDA_SOLVE`), `CompactPilot`, RawDog & LLVM backends, `PREFETCH_BATCH` / `DEEP_PREFETCH_BATCH`, `LookupExact32/64`, and CUDA descriptor/NVRTC export | `PerfectHash::PerfectHashOnlineCore` (or `PerfectHashOnline` + `PerfectHashLLVM` / `PerfectHashCuda`) |
+| `PerfectHash/PerfectHashOnlineJit.h` *(umbrella: `PerfectHashOnline.h`)* | Full online surface: 32/64/128-bit keys, `Chm01`, GPU `Chm02` (`CudaSolve`), `CompactPilot`, RawDog & LLVM backends, `PrefetchBatch` / `DeepPrefetchBatch`, `LookupExact32/64`, and CUDA descriptor/NVRTC export | `PerfectHash::PerfectHashOnlineCore` (or `PerfectHashOnline` + `PerfectHashLLVM` / `PerfectHashCuda`) |
 
 ## Fixed-size CHM searches
 
-Use matching ABI v3 headers and libraries. After `PhOnlineJitOpen`, set a
+Use matching OnlineJit ABI 4 headers and libraries. After `PhOnlineJitOpen`, set a
 positive first-winner CPU attempt limit with `PhOnlineJitSetMaxSolveAttempts(Context,
 MaxSolveAttempts)` (default 4,096). To supply seed overrides, use
 `PhOnlineJitSetCreateSeeds(Context, Seeds, SeedCount)`. For GPU searches
@@ -38,6 +38,8 @@ distinct probes for one phase. Build a new table while readers keep
 using the previous one.
 
 ```c
+PH_ONLINE_JIT_BEST_GRAPH_FLAGS Search = {0};
+PH_ONLINE_JIT_CREATE_FLAGS Create = {0};
 PH_ONLINE_JIT_TABLE *Next = NULL;
 PH_ONLINE_JIT_INDEX32_FN Fn = NULL;
 int32_t Hr = PhOnlineJitSetFastRangeOptions(
@@ -46,17 +48,19 @@ int32_t Hr = PhOnlineJitSetFastRangeOptions(
 if (Hr != 0) {
     return Hr;
 }
+Search.FixedAttempts = 1;
 Hr = PhOnlineJitSetBestGraphOptions32(
     Ctx, PhOnlineJitBestCoverageLowestEndpointUsedCacheLines,
-    128, PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS,
+    128, &Search,
     Hot, HotCount
 );
 if (Hr != 0) {
     return Hr;
 }
+Create.SortKeys = 1;
 Hr = PhOnlineJitCreateTable32Ex(
     Ctx, PhOnlineJitHashXorShiftMultiplyRX, Keys, KeyCount,
-    PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS, &Next
+    &Create, &Next
 );
 if (Hr != 0) {
     return Hr;
@@ -109,20 +113,24 @@ Call `PhOnlineJitCompileTableEx` after creating a table to install specialized s
 PH_ONLINE_JIT_BACKEND EffectiveBackend = PhOnlineJitBackendAuto;
 uint32_t EffectiveWidth = 0;
 
-int32_t Hr = PhOnlineJitCompileTableEx(
+PH_ONLINE_JIT_COMPILE_FLAGS Compile = {0};
+int32_t Hr;
+
+Compile.PrefetchBatch = 1;
+Hr = PhOnlineJitCompileTableEx(
     Ctx,
     Table,
     PhOnlineJitBackendRawDogJit,
     16, // Logical batch width: 0 (auto=16), 1, 2, 4, 8, or 16
     PhOnlineJitMaxIsaAuto, // Auto, Avx, Avx2, Avx512, Neon, Sve, Sve2
-    PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
+    &Compile,
     &EffectiveBackend,
     &EffectiveWidth
 );
 ```
 
 `VectorWidth` sets the logical batch width. A batch can span multiple
-hardware vectors. Use `PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH` to
+hardware vectors. Use `Flags.StrictVectorWidth` to
 reject a width downgrade. `JitMaxIsa` limits which instructions RawDog may use.
 
 ### CHM batch prefetch
@@ -135,9 +143,9 @@ for one call. Both calls use direct loads below 64 keys.
 
 ### CompactPilot prefetch
 
-To prefetch pilot bytes 32 keys ahead (`D32`), set the flags argument
-in the call above to `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH`.
-D32 implies `PREFETCH_BATCH` and requires `CompactPilot`, RawDog and width
+To prefetch pilot bytes 32 keys ahead (`D32`), set
+`Compile.DeepPrefetchBatch = 1;` before the call above.
+D32 implies `PrefetchBatch` and requires `CompactPilot`, RawDog and width
 `16` or `0` (automatic). It supports AVX2, AVX-512, NEON and SVE2.
 If RawDog cannot install D32, compilation fails and leaves the previous
 implementation in place.
@@ -146,7 +154,7 @@ On ARM64, `PhOnlineJitMaxIsaAuto` selects NEON for CompactPilot. Request
 `PhOnlineJitMaxIsaSve2` to enable SVE2 gathers when the CPU and OS support
 them. The same cap permits NEON when SVE2 is unavailable.
 
-`PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH` requests prefetch for
+`Flags.PrefetchBatch` requests prefetch for
 `PhOnlineJitIndex32Batch` and `PhOnlineJitIndex64Batch`. These calls also
 request it automatically when the pilot and remap arrays together occupy
 at least 256 KiB. `PhOnlineJitIndex32BatchPrefetch` and
@@ -156,8 +164,8 @@ For 32-bit and 64-bit index calls that request prefetch, the SDK switches
 to the portable loop at 64 keys per call if the installed producer lacks
 prefetch instructions. When an SVE2 producer prefetches just one vector
 ahead, `SplitMix64` also switches to the portable loop at 64 keys, while
-[`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`](#sec-online-pilot-aes) keeps its
-native SVE2 probe. Direct 128-bit `PILOT_AES` tables always use their
+[`Flags.PilotAes`](#sec-online-pilot-aes) keeps its
+native SVE2 probe. Direct 128-bit `PilotAes` tables always use their
 installed native probe when present. Without a prefetch request, indexing
 keeps the installed producer.
 
@@ -196,11 +204,11 @@ PERFECT_HASH_PILOT_CUDA=0 ./build/sparse/sparse-bench pipeline 262145 8193 50
 Only `pilot-packed-2` calls `PhOnlineJitLookupExact64`. The other three
 controls call `PhOnlineJitIndex64Batch` and verify slots themselves.
 
-## CPU-only CompactPilot AES hashing (`PILOT_AES`) {#sec-online-pilot-aes}
+## CPU-only CompactPilot AES hashing (`PilotAes`) {#sec-online-pilot-aes}
 
-By default, `CompactPilot` hashes keys with `SplitMix64` and looks up pilot multipliers from a 256-entry table so the same solved image runs across CPU, CUDA, WebAssembly, and [`PhDict`](../../api/c-dict-and-string/index.qmd#sec-phdict). For tables that stay on the CPU, combine `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` with [`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`]{.ph-term-tip data-ph-tip="pilot-aes"} (`1u << 16`).
+By default, `CompactPilot` hashes keys with `SplitMix64` and looks up pilot multipliers from a 256-entry table so the same solved image runs across CPU, CUDA, WebAssembly, and [`PhDict`](../../api/c-dict-and-string/index.qmd#sec-phdict). For tables that stay on the CPU, combine `Flags.CompactPilot` with [`Flags.PilotAes`]{.ph-term-tip data-ph-tip="pilot-aes"} (`1u << 16`).
 
-`PILOT_AES` replaces `SplitMix64` with two pre-whitened AES rounds per key (`AESENC` / `VAESENC` on x86-64, `AESE` + `AESMC` on ARM64, or a bit-identical portable C fallback when uncompiled) and computes odd pilot multipliers arithmetically as `((Pilot + 1) * 0x9E3779B97F4A7C15ULL) | 1ULL`. On 128-bit keys (`PhOnlineJitCreateTable128Ex`), it loads both 64-bit limbs directly into one 128-bit AES state, skipping the initial `O(N log N)` sort and [`PhDownsizeKeys128`](../key-widths/index.qmd#sec-pilot-aes-128) projection search unless two distinct build keys collide in their 64-bit folded hash.
+`PilotAes` replaces `SplitMix64` with two pre-whitened AES rounds per key (`AESENC` / `VAESENC` on x86-64, `AESE` + `AESMC` on ARM64, or a bit-identical portable C fallback when uncompiled) and computes odd pilot multipliers arithmetically as `((Pilot + 1) * 0x9E3779B97F4A7C15ULL) | 1ULL`. On 128-bit keys (`PhOnlineJitCreateTable128Ex`), it loads both 64-bit limbs directly into one 128-bit AES state, skipping the initial `O(N log N)` sort and [`PhDownsizeKeys128`](../key-widths/index.qmd#sec-pilot-aes-128) projection search unless two distinct build keys collide in their 64-bit folded hash.
 
 ::: {.panel-tabset}
 
@@ -211,26 +219,32 @@ PH_ONLINE_JIT_TABLE *Table = NULL;
 PH_ONLINE_JIT_BACKEND Backend = PhOnlineJitBackendAuto;
 uint32_t Width = 0;
 
-int32_t Hr = PhOnlineJitCreateTable128Ex(
+PH_ONLINE_JIT_CREATE_FLAGS Create = {0};
+PH_ONLINE_JIT_COMPILE_FLAGS Compile = {0};
+int32_t Hr;
+
+Create.CompactPilot = 1;
+Create.PilotAes = 1;
+Hr = PhOnlineJitCreateTable128Ex(
     Ctx,
     PhOnlineJitHashMultiplyShiftR,
     Keys128,
     KeyCount,
-    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
-        PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES,
+    &Create,
     &Table
 );
 if (Hr != 0) {
     return Hr;
 }
 
+Compile.DeepPrefetchBatch = 1;
 Hr = PhOnlineJitCompileTableEx(
     Ctx,
     Table,
     PhOnlineJitBackendRawDogJit,
     16,
     PhOnlineJitMaxIsaAuto,
-    PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH,
+    &Compile,
     &Backend,
     &Width
 );
@@ -264,14 +278,14 @@ with build_table(
 
 :::
 
-Keep four boundaries in mind when enabling `PILOT_AES`:
+Keep four boundaries in mind when enabling `PilotAes`:
 
 | Constraint | Behavior |
 |---|---|
-| Slot order | Changing between `SplitMix64` and `PILOT_AES` changes the solved `[0, N)` slot permutation. Rebuild any slot-ordered `OrderedKeys` or `SlotToRowId` arrays with the table. |
-| Create flags | Requires `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` (`algorithm="pilot_mphf"` in Python) and returns `E_INVALIDARG` if combined with `PILOT_TRY_LOW64` or `PILOT_TRY_FOLD`. On a direct 128-bit `PILOT_AES` table, `PhOnlineJitGetDownsizePlan128` returns `PH_E_NOT_IMPLEMENTED` unless a hash collision required a lossless projection. |
-| Target scope | `PhOnlineJitGetCudaTableDescriptor`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx`, and `PhOnlineJitGetCudaPtxEx` return `PH_E_NOT_IMPLEMENTED`. Omit `PILOT_AES` when exporting to CUDA, `.phwasm1`, or `PhDict`. |
-| Hardware AES | Compiling a RawDog JIT kernel for `PILOT_AES` requires host hardware AES (`AES-NI` on x86-64 or `FEAT_AES` on ARM64). Without hardware AES, uncompiled lookups and `PhOnlineJitBackendAuto` (without `STRICT_VECTOR_WIDTH` above `1` or `DEEP_PREFETCH_BATCH`) execute the bit-identical software reference. |
+| Slot order | Changing between `SplitMix64` and `PilotAes` changes the solved `[0, N)` slot permutation. Rebuild any slot-ordered `OrderedKeys` or `SlotToRowId` arrays with the table. |
+| Create flags | Requires `Flags.CompactPilot` (`algorithm="pilot_mphf"` in Python) and returns `E_INVALIDARG` if combined with `PilotTryLow64` or `PilotTryFold`. On a direct 128-bit `PilotAes` table, `PhOnlineJitGetDownsizePlan128` returns `PH_E_NOT_IMPLEMENTED` unless a hash collision required a lossless projection. |
+| Target scope | `PhOnlineJitGetCudaTableDescriptor`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx`, and `PhOnlineJitGetCudaPtxEx` return `PH_E_NOT_IMPLEMENTED`. Omit `PilotAes` when exporting to CUDA, `.phwasm1`, or `PhDict`. |
+| Hardware AES | Compiling a RawDog JIT kernel for `PilotAes` requires host hardware AES (`AES-NI` on x86-64 or `FEAT_AES` on ARM64). Without hardware AES, uncompiled lookups and `PhOnlineJitBackendAuto` (without `StrictVectorWidth` above `1` or `DeepPrefetchBatch`) execute the bit-identical software reference. |
 
 See [When & When Not to Use](../when-to-use/index.qmd#sec-when-to-use-cpu-aes) for cross-CPU crossover measurements.
 
@@ -284,8 +298,8 @@ Random lookups across multi-MiB tables can spend a large fraction of query laten
 | Create-flag policy | Retained lookup buffer behavior | FastRange bank geometry |
 |---|---|---|
 | *(default: neither flag set)* | Automatically tries `2 MiB` large-page or Linux THP backing once the final lookup buffer (`Assigned[]` or packed `Remap[] + Pilots[]`, including `PhOnlineJitImportCompactPilot`) reaches the OS large-page minimum | Unchanged (preserves the `4 KiB`-DTLB `8 MiB` Bank-2 cap and serialized table bytes) |
-| `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` (`1u << 12`) | Also requests large-page backing on tables smaller than the OS large-page minimum | Permits FastRange's sizing probe to lift the `8 MiB` Bank-2 cap when a large-page probe succeeds (can change bank sizes) |
-| `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` (`1u << 13`) | Allocates ordinary base pages and advises `MADV_NOHUGEPAGE` on Linux | Unchanged (`4 KiB` base-page sizing) |
+| `Flags.LargePages` (`1u << 12`) | Also requests large-page backing on tables smaller than the OS large-page minimum | Permits FastRange's sizing probe to lift the `8 MiB` Bank-2 cap when a large-page probe succeeds (can change bank sizes) |
+| `Flags.DisableLargePages` (`1u << 13`) | Allocates ordinary base pages and advises `MADV_NOHUGEPAGE` on Linux | Unchanged (`4 KiB` base-page sizing) |
 
 : Online lookup table large-page policies in `PerfectHashOnlineJit.h`. {#tbl-online-large-pages}
 
@@ -295,12 +309,16 @@ PH_ONLINE_JIT_TABLE *Table = NULL;
 // Default automatic mode: uses 2 MiB HugeTLB/THP (Linux) or MEM_LARGE_PAGES
 // (Windows) when the retained table payload is >= GetLargePageMinimum(),
 // while keeping default FastRange bank counts deterministic.
-int32_t Hr = PhOnlineJitCreateTable32Ex(
+PH_ONLINE_JIT_CREATE_FLAGS Flags = {0};
+int32_t Hr;
+
+Flags.FastRange = 1;
+Hr = PhOnlineJitCreateTable32Ex(
     Ctx,
     PhOnlineJitHashXorShiftMultiplyRX,
     Keys,
     KeyCount,
-    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+    &Flags,
     &Table
 );
 ```
@@ -314,7 +332,7 @@ Linux may still promote the mapping.
 
 On Linux, the allocator tries explicit `MAP_HUGETLB` pages first. When no `HugeTLB` pool is pre-reserved, it maps an over-aligned anonymous region, trims the leading and trailing `2 MiB` alignment slop, and calls `madvise(..., MADV_HUGEPAGE)` so Transparent Huge Pages can back the table without administrator setup. Because THP promotion depends on kernel compaction and memory pressure, inspect `AnonHugePages` in `/proc/self/smaps` to confirm physical `2 MiB` residency. Hosts with restrictive `HugeTLB` quotas can still fault on first touch after a mapping succeeds. On Windows, the allocator checks `SeLockMemoryPrivilege` (`Lock pages in memory`) for `MEM_LARGE_PAGES` and falls back to standard `VirtualAlloc` pages when that privilege or contiguous physical memory is unavailable.
 
-Passing both `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` and `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` returns `E_INVALIDARG` across all key widths. 128-bit `CompactPilot` (`PhOnlineJitCreateTable128Ex` with `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`) uses automatic mode and rejects explicit page-flag overrides with `E_INVALIDARG`. `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` manages its own retained `Chm02` buffer and rejects `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` with `E_INVALIDARG`. On 16-bit `Chm01` tables (`Assigned16`), RawDog JIT allocates a separate padded heap copy that keeps its standard heap allocator even when custom bank ratios push that copy above `2 MiB`.
+Passing both `Flags.LargePages` and `Flags.DisableLargePages` returns `E_INVALIDARG` across all key widths. 128-bit `CompactPilot` (`PhOnlineJitCreateTable128Ex` with `Flags.CompactPilot`) uses automatic mode and rejects explicit page-flag overrides with `E_INVALIDARG`. `Flags.CudaSolve` manages its own retained `Chm02` buffer and rejects `Flags.DisableLargePages` with `E_INVALIDARG`. On 16-bit `Chm01` tables (`Assigned16`), RawDog JIT allocates a separate padded heap copy that keeps its standard heap allocator even when custom bank ratios push that copy above `2 MiB`.
 
 ### Measured Linux THP impact (zero reserved `HugeTLB` pages)
 
@@ -330,7 +348,7 @@ On a Linux AMD Ryzen Threadripper PRO 7975WX (`32 MiB` L3 per CCD, no pre-alloca
 | `Chm01` `10,000,000` (`80.1 MiB`) | `×16` | `4.657 -> 3.698` | `1.32×` | `1.37×` | `1.707365 -> 0.000006` |
 | `CompactPilot` `8,000,000` (`~2.6 MiB`) | `×16` | `2.541 -> 2.421` | `1.05×` | `1.05×` | `0.000241 -> 0.000221` |
 
-: Linux Transparent Huge Page (`MADV_HUGEPAGE`) lookup latency and dTLB miss reduction vs. `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES`. {#tbl-thp-dtlb-results}
+: Linux Transparent Huge Page (`MADV_HUGEPAGE`) lookup latency and dTLB miss reduction vs. `Flags.DisableLargePages`. {#tbl-thp-dtlb-results}
 
 ## Switch the active scalar function {#sec-online-scalar-swap}
 

@@ -67,27 +67,6 @@ VOID
     );
 typedef PH_ONLINE_JIT_BATCH32_FN *PPH_ONLINE_JIT_BATCH32_FN;
 
-#define PH_ONLINE_JIT_PAGE_FLAGS (                \
-    PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES |       \
-    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES \
-)
-
-#define PH_ONLINE_JIT_VALID_CREATE_FLAGS (         \
-    PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |          \
-    PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER | \
-    PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |    \
-    PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |      \
-    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |          \
-    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |          \
-    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |      \
-    PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES |          \
-    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS |  \
-    PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |         \
-    PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW |         \
-    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW | \
-    PH_ONLINE_JIT_PAGE_FLAGS                       \
-)
-
 static
 _When_(Result != 0, _Post_satisfies_(return < 0))
 int32_t
@@ -121,7 +100,7 @@ PhNormalizeOnlineJitResult(
 typedef struct _PH_ONLINE_JIT_BEST_GRAPH {
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type;
     ULONG Budget;
-    ULONG Flags;
+    PH_ONLINE_JIT_BEST_GRAPH_FLAGS Flags;
     ULONG Count;
     ULONG Width;
     ULONG Reserved;
@@ -168,7 +147,7 @@ static
 HRESULT
 PhResolveOnlineJitCreateFlags(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
-    _In_ uint32_t Flags,
+    _In_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     _Out_ PPERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags,
     _Out_ PPERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags
     )
@@ -178,14 +157,10 @@ PhResolveOnlineJitCreateFlags(
         return E_POINTER;
     }
 
-    if ((Flags & PH_ONLINE_JIT_PAGE_FLAGS) == PH_ONLINE_JIT_PAGE_FLAGS) {
-        return E_INVALIDARG;
-    }
-
     KeysLoadFlags->AsULong = 0;
-    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER) != 0) {
+    if (Flags->PreserveKeyOrder) {
         KeysLoadFlags->PreserveKeyOrder = TRUE;
-    } else if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) != 0) {
+    } else if (Flags->KeysAreSorted) {
         KeysLoadFlags->KeysAreSorted = TRUE;
     } else {
         KeysLoadFlags->SortKeys = TRUE;
@@ -195,21 +170,16 @@ PhResolveOnlineJitCreateFlags(
     TableCreateFlags->NoFileIo = TRUE;
     TableCreateFlags->Quiet = TRUE;
     TableCreateFlags->HashAllKeysFirst = TRUE;
-    TableCreateFlags->TryLargePagesForTableData =
-        !!(Flags & PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES);
+    TableCreateFlags->TryLargePagesForTableData = Flags->LargePages;
 #if (defined(_M_AMD64) || defined(_M_X64) || defined(__x86_64__)) && !defined(PH_MAC)
     TableCreateFlags->TryUseAvx2HashFunction = TRUE;
     TableCreateFlags->TryUseAvx512HashFunction = TRUE;
 #endif
-    TableCreateFlags->DoNotTryUseHash16Impl =
-        ((Flags & PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16) != 0) ? TRUE : FALSE;
+    TableCreateFlags->DoNotTryUseHash16Impl = Flags->NoAssigned16;
+    TableCreateFlags->UseCacheSkew = Flags->CacheSkew;
+    TableCreateFlags->DisableCacheSkew = Flags->DisableCacheSkew;
 
-    TableCreateFlags->UseCacheSkew =
-        !!(Flags & PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW);
-    TableCreateFlags->DisableCacheSkew =
-        !!(Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW);
-
-    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) ||
+    if (Flags->FastRange ||
         PhOnlineJitBanks(Context) ||
         TableCreateFlags->UseCacheSkew ||
         TableCreateFlags->DisableCacheSkew) {
@@ -218,14 +188,11 @@ PhResolveOnlineJitCreateFlags(
         if (PhOnlineJitBanks(Context)) {
             TableCreateFlags->UseCacheSkew = !TableCreateFlags->DisableCacheSkew;
         }
-    } else if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) != 0) {
+    } else if (Flags->Bipartite) {
         TableCreateFlags->UseBipartiteGraph = TRUE;
     }
 
-    TableCreateFlags->DisableOddSeeds =
-        ((Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS) != 0)
-            ? TRUE
-            : FALSE;
+    TableCreateFlags->DisableOddSeeds = Flags->DisableOddSeeds;
 
     return S_OK;
 }
@@ -245,7 +212,7 @@ PhResolveOnlineJitCreateFlags(
 
 typedef struct _PH_ONLINE_JIT_CREATE_PARAMETERS {
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Base;
-    ULONG Flags;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags;
     BOOL MatchSearchPages;
     const uint64_t *Keys64;
     PKEYS_SUBSET Projection;
@@ -383,8 +350,7 @@ PhAllocateChm01TableData(
             (PPH_ONLINE_JIT_CREATE_PARAMETERS)Base;
 
         if (Base->Params == Create->Params) {
-            Disable = !!(Create->Flags &
-                         PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES);
+            Disable = Create->Flags.DisableLargePages;
             if (!Create->MatchSearchPages && Minimum && Size >= Minimum) {
                 *LargePages = !Disable;
             }
@@ -411,7 +377,7 @@ VOID
 PhPopulateOnlineJitCreateParameters(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ BOOLEAN CudaSolve,
-    _In_ ULONG Flags,
+    _In_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     _Inout_ PPERFECT_HASH_TABLE_CREATE_FLAGS TableFlags,
     _Out_ PPH_ONLINE_JIT_CREATE_PARAMETERS Create
     )
@@ -422,7 +388,7 @@ PhPopulateOnlineJitCreateParameters(
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Params = Create->Params;
 
     memset(Create, 0, sizeof(*Create));
-    Create->Flags = Flags;
+    Create->Flags = *Flags;
 
     if (CudaSolve || Context->HasDeterministicRngSeed != 0) {
         Params[ParamCount].Id = TableCreateParameterRngId;
@@ -443,17 +409,15 @@ PhPopulateOnlineJitCreateParameters(
     }
 
     if (Best) {
-        ULONG Options = Best->Flags;
+        PCPH_ONLINE_JIT_BEST_GRAPH_FLAGS Options = &Best->Flags;
 
         TableFlags->FindBestGraph = TRUE;
-        TableFlags->TuneBestGraph =
-            !!(Options & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH);
-        TableFlags->TuneBestGraphWithScore =
-            !!(Options & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_WITH_SCORE);
+        TableFlags->TuneBestGraph = Options->TuneBestGraph;
+        TableFlags->TuneBestGraphWithScore = Options->TuneWithScore;
 
         //
         // Keep the solver's page request for the retained buffer.
-        // Only an explicit DISABLE_LARGE_PAGES asks Linux to opt out
+        // Only an explicit DisableLargePages asks Linux to opt out
         // of transparent huge pages on this mapping.
         //
 
@@ -475,7 +439,7 @@ PhPopulateOnlineJitCreateParameters(
         // MaxSolveAttempts is only valid in first-graph-wins mode.
         //
 
-        if (Options & PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS) {
+        if (Options->FixedAttempts) {
             Params[ParamCount].Id = TableCreateParameterFixedAttemptsId;
         } else {
             if (!TableFlags->TuneBestGraph) {
@@ -487,7 +451,7 @@ PhPopulateOnlineJitCreateParameters(
         }
         Params[ParamCount++].AsULong = Best->Budget;
 
-        if (Options & PH_ONLINE_JIT_BEST_GRAPH_FLAG_SHORTLIST_5) {
+        if (Options->Shortlist5) {
             Params[ParamCount].Id =
                 TableCreateParameterBestGraphShortlistCountId;
             Params[ParamCount++].AsULong = 5;
@@ -561,7 +525,7 @@ HRESULT
 PhOnlineJitCheckProjectedSize(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ ULONG NumberOfKeys,
-    _In_ uint32_t Flags
+    _In_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags
     )
 {
     PRTL Rtl = Context->Online->Rtl;
@@ -733,12 +697,11 @@ HRESULT
 PhValidateOnlineJitCreateFlags(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
-    _In_ uint32_t Flags,
+    _In_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     _Out_ PPERFECT_HASH_HASH_FUNCTION_ID HashFunctionId
     )
 {
     HRESULT Result;
-    uint32_t OrderFlags;
     PPH_ONLINE_JIT_BEST_GRAPH Best = PhOnlineJitBestGraph(Context);
 
     Result = PhMapOnlineJitHashFunction(HashFunction, HashFunctionId);
@@ -746,52 +709,21 @@ PhValidateOnlineJitCreateFlags(
         return Result;
     }
 
-    if ((Flags & ~PH_ONLINE_JIT_VALID_CREATE_FLAGS) != 0 ||
-        (Flags & PH_ONLINE_JIT_PAGE_FLAGS) == PH_ONLINE_JIT_PAGE_FLAGS) {
+    if (!IsValidPhOnlineJitCreateFlags(Flags) ||
+        Flags->PilotTryLow64 || Flags->PilotTryFold ||
+        (Flags->CompactPilot && (PhOnlineJitBanks(Context) || Best))) {
         return E_INVALIDARG;
     }
 
-    OrderFlags = Flags & (
-        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
-        PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |
-        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
-    );
-
-    if ((OrderFlags & (OrderFlags - 1u)) != 0) {
-        return E_INVALIDARG;
-    }
-
-    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW) &&
-        (Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW)) {
-        return E_INVALIDARG;
-    }
-
-    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES) &&
-        !(Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT)) {
-        return E_INVALIDARG;
-    }
-
-    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) &&
-        (PhOnlineJitBanks(Context) || Best ||
-         (Flags & ~(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
-                    PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES |
-                    PH_ONLINE_JIT_PAGE_FLAGS |
-                    PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
-                    PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED)))) {
-        return E_INVALIDARG;
-    }
-
-    if (Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) {
-        if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES) ||
-            !IsGoodPerfectHashHashFunctionId(*HashFunctionId) ||
+    if (Flags->CudaSolve) {
+        if (!IsGoodPerfectHashHashFunctionId(*HashFunctionId) ||
             (Context->MaxConcurrency &&
              Context->CuConcurrency > Context->MaxConcurrency)) {
             return E_INVALIDARG;
         }
 
 #ifdef PH_USE_CUDA
-        if (Best &&
-            (Best->Flags & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH)) {
+        if (Best && Best->Flags.TuneBestGraph) {
             return PH_E_NOT_IMPLEMENTED;
         }
 #else
@@ -812,7 +744,7 @@ HRESULT
 PhValidateOnlineJitCreate(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
-    _In_ uint32_t Flags,
+    _In_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     _Out_ PPERFECT_HASH_HASH_FUNCTION_ID HashFunctionId
     )
 {
@@ -821,8 +753,7 @@ PhValidateOnlineJitCreate(
     if (Best && Best->Count) {
         return E_INVALIDARG;
     }
-    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) &&
-        (Flags & PH_ONLINE_JIT_PAGE_FLAGS)) {
+    if (Flags->CompactPilot && (Flags->LargePages || Flags->DisableLargePages)) {
         return E_INVALIDARG;
     }
     return PhValidateOnlineJitCreateFlags(Context,
@@ -955,7 +886,7 @@ static
 HRESULT
 PhEstimateCudaSourceBytes(
     _In_ PPERFECT_HASH_TABLE Table,
-    _In_ ULONG Flags,
+    _In_ PCPH_ONLINE_JIT_CUDA_SOURCE_FLAGS Flags,
     _Out_ PULONGLONG AllocationSizePointer
     )
 {
@@ -981,7 +912,7 @@ PhEstimateCudaSourceBytes(
     BaseSize = (Table->Context && Table->Context->SystemAllocationGranularity)
         ? Table->Context->SystemAllocationGranularity
         : 65536;
-    if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0) {
+    if (Flags->OmitTableData) {
         TableElementBytes = 0;
     } else {
         if (TableInfo->AssignedElementSizeInBytes == sizeof(USHORT)) {
@@ -1027,7 +958,7 @@ Arguments:
 
     Pilot - Supplies a pointer to the solved `PH_PILOT_MPHF_TABLE`.
 
-    Flags - Supplies `PH_ONLINE_JIT_CUDA_SOURCE_FLAG_*` emission flags.
+    Flags - Supplies `PH_ONLINE_JIT_CUDA_SOURCE_FLAGS` emission flags.
 
     AllocationSizePointer - Receives the aligned allocation byte count.
 
@@ -1041,7 +972,7 @@ static
 HRESULT
 PhEstimatePilotCudaSourceBytes(
     _In_ const PH_PILOT_MPHF_TABLE *Pilot,
-    _In_ ULONG Flags,
+    _In_ PCPH_ONLINE_JIT_CUDA_SOURCE_FLAGS Flags,
     _Out_ PULONGLONG AllocationSizePointer
     )
 {
@@ -1071,7 +1002,7 @@ PhEstimatePilotCudaSourceBytes(
     BaseSize = 65536ULL;
     OverheadBytes = BaseSize + (256ULL * 1024ULL);
 
-    if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0) {
+    if (Flags->OmitTableData) {
         TableElementBytes = 0ULL;
     } else {
         ValuesPerLine = 12ULL;
@@ -1111,7 +1042,7 @@ Arguments:
 
     Name - Supplies the generated C++ namespace identifier.
 
-    Flags - Supplies `PH_ONLINE_JIT_CUDA_SOURCE_FLAG_*` emission flags.
+    Flags - Supplies `PH_ONLINE_JIT_CUDA_SOURCE_FLAGS` emission flags.
 
     Capacity - Supplies the size of the zeroed output buffer in bytes.
 
@@ -1129,7 +1060,7 @@ HRESULT
 PhEmitOnlinePilotCudaSource(
     _In_ const PH_ONLINE_JIT_TABLE *Wrapper,
     _In_ PCSTRING Name,
-    _In_ ULONG Flags,
+    _In_ PCPH_ONLINE_JIT_CUDA_SOURCE_FLAGS Flags,
     _In_ ULONGLONG Capacity,
     _Inout_updates_bytes_(Capacity) PCHAR Base,
     _Out_ PULONGLONG NumberOfBytesWrittenPointer
@@ -1169,8 +1100,7 @@ PhEmitOnlinePilotCudaSource(
     if (TotalTableBytes == 0ULL) {
         return E_INVALIDARG;
     }
-    OmitTableData =
-        ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0);
+    OmitTableData = Flags->OmitTableData;
 
     UNREFERENCED_PARAMETER(Capacity);
     Output = Base;
@@ -1625,7 +1555,7 @@ PhEmitOnlinePilotCudaSource(
     OUTPUT_RAW("    return index_from_key(key, smem_table);\n");
     OUTPUT_RAW("}\n\n");
 
-    if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS) == 0) {
+    if (!Flags->OmitKernels) {
         if (OmitTableData) {
             OUTPUT_RAW("__global__ void "
                        "PERFECTHASH_ONLINE_JIT_INDEX_KERNEL_NAME(\n"
@@ -1881,7 +1811,7 @@ HRESULT
 PhEmitOnlineCudaSource(
     _In_ PPERFECT_HASH_TABLE Table,
     _In_ PCSTRING Name,
-    _In_ ULONG Flags,
+    _In_ PCPH_ONLINE_JIT_CUDA_SOURCE_FLAGS Flags,
     _In_ ULONGLONG Capacity,
     _Inout_updates_bytes_(Capacity) PCHAR Base,
     _Out_ PULONGLONG NumberOfBytesWrittenPointer
@@ -2072,7 +2002,7 @@ PhEmitOnlineCudaSource(
     OUTPUT_RAW("inline constexpr size_t required_smem_bytes =\n"
                "    (table_data_bytes + 7u) & ~static_cast<size_t>(7u);\n\n");
 
-    if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0) {
+    if (Flags->OmitTableData) {
         OUTPUT_RAW("inline constexpr bool has_embedded_table_data = false;\n\n");
     } else {
         OUTPUT_RAW("inline constexpr bool has_embedded_table_data = true;\n\n");
@@ -2106,7 +2036,7 @@ PhEmitOnlineCudaSource(
     OUTPUT_INT(Seed3Byte4);
     OUTPUT_RAW("u;\n\n");
 
-    if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) == 0) {
+    if (!Flags->OmitTableData) {
         OUTPUT_RAW("PERFECTHASH_CUDA_TABLE_STORAGE table_data_type "
                    "table_data[number_of_table_elements] = {\n");
         if (UsingAssigned16) {
@@ -2396,8 +2326,8 @@ PhEmitOnlineCudaSource(
     OUTPUT_RAW("    return index_from_key(key, smem_table);\n");
     OUTPUT_RAW("}\n\n");
 
-    if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS) == 0) {
-        if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0) {
+    if (!Flags->OmitKernels) {
+        if (Flags->OmitTableData) {
             OUTPUT_RAW("__global__ void "
                        "PERFECTHASH_ONLINE_JIT_INDEX_KERNEL_NAME(\n"
                        "    const original_key_type* query_keys,\n"
@@ -2517,7 +2447,7 @@ PhEmitOnlineCudaSource(
 
         OUTPUT_RAW("// Launch with at least `required_smem_bytes` of dynamic "
                    "shared memory.\n");
-        if ((Flags & PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA) != 0) {
+        if (Flags->OmitTableData) {
             OUTPUT_RAW("__global__ void "
                        "PERFECTHASH_ONLINE_JIT_INDEX_SMEM_KERNEL_NAME(\n"
                        "    const original_key_type* query_keys,\n"
@@ -2842,7 +2772,7 @@ PhSetOnlineJitBestGraphOptions(
     _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ ULONG BestCoverageType,
     _In_ ULONG AttemptBudget,
-    _In_ ULONG Flags,
+    _In_opt_ PCPH_ONLINE_JIT_BEST_GRAPH_FLAGS BestGraphFlags,
     _In_reads_bytes_opt_(Count * Width) const VOID *Keys,
     _In_ ULONGLONG Count,
     _In_ ULONG Width
@@ -2870,6 +2800,7 @@ PhSetOnlineJitBestGraphOptions(
     };
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type;
     PPH_ONLINE_JIT_BEST_GRAPH Best;
+    PH_ONLINE_JIT_BEST_GRAPH_FLAGS Flags = {0};
     PVOID Copy = NULL;
     ULONG Index;
     SIZE_T Bytes;
@@ -2879,18 +2810,21 @@ PhSetOnlineJitBestGraphOptions(
     C_ASSERT(ARRAYSIZE(Types) ==
              PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset + 1);
 
-    if (!BestCoverageType && !Flags && !Count) {
+    if (BestGraphFlags) {
+        if (!IsValidPhOnlineJitBestGraphFlags(BestGraphFlags)) {
+            return E_INVALIDARG;
+        }
+        Flags = *BestGraphFlags;
+    }
+
+    if (!BestCoverageType && !Flags.AsULong && !Count) {
         return PhOnlineJitClearBestGraphOptions(Context);
     }
 
     if (!Context || Context->Reserved != sizeof(PH_ONLINE_JIT_CONTEXT_EX) ||
         !BestCoverageType || BestCoverageType >= ARRAYSIZE(Types) ||
         !AttemptBudget || Count > PH_MAXIMUM_CHM_KEYS ||
-        Count > SIZE_MAX / Width || (Count && !Keys) ||
-        (Flags & ~(PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS |
-                   PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH |
-                   PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_WITH_SCORE |
-                   PH_ONLINE_JIT_BEST_GRAPH_FLAG_SHORTLIST_5))) {
+        Count > SIZE_MAX / Width || (Count && !Keys)) {
         return E_INVALIDARG;
     }
 
@@ -2899,17 +2833,11 @@ PhSetOnlineJitBestGraphOptions(
         return E_INVALIDARG;
     }
 
-    if (Flags & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_WITH_SCORE) {
-        if (Type != BestCoverageTypeLowestWindowedEndpointCacheLinesId ||
-            (Flags & PH_ONLINE_JIT_BEST_GRAPH_FLAG_SHORTLIST_5)) {
+    if (Flags.TuneWithScore) {
+        if (Type != BestCoverageTypeLowestWindowedEndpointCacheLinesId) {
             return E_INVALIDARG;
         }
-        Flags |= PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH;
-    }
-
-    if ((Flags & PH_ONLINE_JIT_BEST_GRAPH_FLAG_SHORTLIST_5) &&
-        !(Flags & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH)) {
-        return E_INVALIDARG;
+        Flags.TuneBestGraph = TRUE;
     }
 
     if (Count) {
@@ -2948,7 +2876,7 @@ PhOnlineJitSetBestGraphOptions32(
     _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ uint32_t BestCoverageType,
     _In_ uint32_t AttemptBudget,
-    _In_ uint32_t BestGraphFlags,
+    _In_opt_ PCPH_ONLINE_JIT_BEST_GRAPH_FLAGS BestGraphFlags,
     _In_reads_opt_(KeysSubsetCount) const uint32_t *KeysSubset,
     _In_ uint64_t KeysSubsetCount
     )
@@ -2968,7 +2896,7 @@ PhOnlineJitSetBestGraphOptions64(
     _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ uint32_t BestCoverageType,
     _In_ uint32_t AttemptBudget,
-    _In_ uint32_t BestGraphFlags,
+    _In_opt_ PCPH_ONLINE_JIT_BEST_GRAPH_FLAGS BestGraphFlags,
     _In_reads_opt_(KeysSubsetCount) const uint64_t *KeysSubset,
     _In_ uint64_t KeysSubsetCount
     )
@@ -3081,7 +3009,7 @@ PhOnlineJitCreateTable32(
                                       HashFunction,
                                       Keys,
                                       NumberOfKeys,
-                                      0,
+                                      NULL,
                                       TablePointer);
 }
 
@@ -3094,7 +3022,7 @@ PhCreateOnlineJitTableInternal(
     _In_reads_bytes_(NumberOfKeys * KeySizeInBytes) const VOID *Keys,
     _In_ ULONG KeySizeInBytes,
     _In_ uint64_t NumberOfKeys,
-    _In_ uint32_t Flags,
+    _In_opt_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     _In_reads_opt_(NumberOfKeys) const uint32_t *Values,
     _Outptr_ PH_ONLINE_JIT_TABLE **TablePointer
     )
@@ -3106,6 +3034,7 @@ PhCreateOnlineJitTableInternal(
     BOOLEAN CudaSolve;
     ULONG MaximumConcurrency;
     PERFECT_HASH_ALGORITHM_ID AlgorithmId;
+    PH_ONLINE_JIT_CREATE_FLAGS Defaults = {0};
     PH_ONLINE_JIT_CREATE_PARAMETERS CreateParams;
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
     PPERFECT_HASH_TABLE Table = NULL;
@@ -3123,11 +3052,14 @@ PhCreateOnlineJitTableInternal(
         return E_INVALIDARG;
     }
 
+    if (!Flags) {
+        Flags = &Defaults;
+    }
     Best = PhOnlineJitBestGraph(Context);
     if (Values && (Context->MaxConcurrency != 1 || Best ||
-                   !(Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) ||
-                   !(Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) ||
-                   (Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE))) {
+                   !Flags->KeysAreSorted ||
+                   !Flags->FastRange ||
+                   Flags->CudaSolve)) {
         return E_INVALIDARG;
     }
 
@@ -3143,15 +3075,15 @@ PhCreateOnlineJitTableInternal(
         return E_INVALIDARG;
     }
 
-    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) != 0) {
+    if (Flags->CompactPilot) {
         PPH_PILOT_MPHF_TABLE PilotTable = NULL;
         PH_PILOT_PAGE_POLICY Policy = PhPilotPagesAuto;
-        BOOLEAN UseAes = (Flags & PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES) != 0;
+        BOOLEAN UseAes = Flags->PilotAes;
         ULONGLONG Seed;
 
-        if (Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES) {
+        if (Flags->DisableLargePages) {
             Policy = PhPilotPagesDisabled;
-        } else if (Flags & PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES) {
+        } else if (Flags->LargePages) {
             Policy = PhPilotPagesLarge;
         }
 #ifdef PH_WINDOWS
@@ -3194,7 +3126,7 @@ PhCreateOnlineJitTableInternal(
 
     MaximumConcurrency = Context->MaxConcurrency;
     AlgorithmId = PerfectHashChm01AlgorithmId;
-    CudaSolve = ((Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) != 0);
+    CudaSolve = Flags->CudaSolve;
 #ifdef PH_USE_CUDA
     if (CudaSolve) {
 
@@ -3282,7 +3214,7 @@ PhCreateOnlineJitTable(
     _In_reads_bytes_(NumberOfKeys * KeySizeInBytes) const VOID *Keys,
     _In_ ULONG KeySizeInBytes,
     _In_ uint64_t NumberOfKeys,
-    _In_ uint32_t Flags,
+    _In_opt_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     _Outptr_ PH_ONLINE_JIT_TABLE **TablePointer
     )
 {
@@ -3303,7 +3235,7 @@ PhOnlineJitCreateTable32Ex(
     PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
     const uint32_t *Keys,
     uint64_t NumberOfKeys,
-    uint32_t Flags,
+    _In_opt_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     PH_ONLINE_JIT_TABLE **TablePointer
     )
 {
@@ -3330,7 +3262,7 @@ PhOnlineJitCreateTable64(
                                       HashFunction,
                                       Keys,
                                       NumberOfKeys,
-                                      0,
+                                      NULL,
                                       TablePointer);
 }
 
@@ -3341,7 +3273,7 @@ PhOnlineJitCreateTable64Ex(
     PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
     const uint64_t *Keys,
     uint64_t NumberOfKeys,
-    uint32_t Flags,
+    _In_opt_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     PH_ONLINE_JIT_TABLE **TablePointer
     )
 {
@@ -3416,7 +3348,7 @@ PhOnlineJitCompileTable(
                                      Backend,
                                      VectorWidth,
                                      JitMaxIsa,
-                                     0,
+                                     NULL,
                                      NULL,
                                      NULL);
 }
@@ -3429,7 +3361,7 @@ PhOnlineJitCompileTableEx(
     PH_ONLINE_JIT_BACKEND Backend,
     uint32_t VectorWidth,
     PH_ONLINE_JIT_MAX_ISA JitMaxIsa,
-    uint32_t Flags,
+    _In_opt_ PCPH_ONLINE_JIT_COMPILE_FLAGS Flags,
     PH_ONLINE_JIT_BACKEND *EffectiveBackend,
     uint32_t *EffectiveVectorWidth
     )
@@ -3447,6 +3379,7 @@ PhOnlineJitCompileTableEx(
     ULONG Index;
     BOOLEAN StrictVectorWidth;
     BOOLEAN DeepPrefetch;
+    PH_ONLINE_JIT_COMPILE_FLAGS Defaults = {0};
 
     if (!ARGUMENT_PRESENT(Context) ||
         !ARGUMENT_PRESENT(Context->Online) ||
@@ -3455,11 +3388,11 @@ PhOnlineJitCompileTableEx(
         return E_INVALIDARG;
     }
 
-    DeepPrefetch =
-        (Flags & PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH) != 0;
-    if ((Flags & ~(PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH |
-                   PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH |
-                   PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH)) != 0 ||
+    if (!Flags) {
+        Flags = &Defaults;
+    }
+    DeepPrefetch = Flags->DeepPrefetchBatch;
+    if (!IsValidPhOnlineJitCompileFlags(Flags) ||
         (DeepPrefetch && (!Table->PilotTable ||
                           (VectorWidth != 0 && VectorWidth != 16)))) {
         return E_INVALIDARG;
@@ -3508,10 +3441,8 @@ PhOnlineJitCompileTableEx(
             return PH_E_TABLE_LOCKED;
         }
         Width = VectorWidth ? VectorWidth : 16;
-        StrictVectorWidth =
-            (Flags & PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH) != 0;
-        Prefetch = DeepPrefetch ||
-            (Flags & PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH) != 0;
+        StrictVectorWidth = Flags->StrictVectorWidth;
+        Prefetch = DeepPrefetch || Flags->PrefetchBatch;
 #if defined(PH_HAS_RAWDOG_JIT)
         Isa = RawDogPilotIsa(Context->Online->Rtl,
                              (PERFECT_HASH_JIT_MAX_ISA_ID)JitMaxIsa);
@@ -3593,7 +3524,7 @@ PhOnlineJitCompileTableEx(
         return S_OK;
     }
 
-    StrictVectorWidth = ((Flags & PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH) != 0);
+    StrictVectorWidth = Flags->StrictVectorWidth;
 
     if (ARGUMENT_PRESENT(EffectiveBackend)) {
         *EffectiveBackend = Backend;
@@ -3652,8 +3583,7 @@ PhOnlineJitCompileTableEx(
                                                CandidateWidths[Index],
                                                JitMaxIsa);
             if (SUCCEEDED(Result)) {
-                Table->UsePrefetchBatch =
-                    ((Flags & PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH) != 0);
+                Table->UsePrefetchBatch = Flags->PrefetchBatch;
                 Table->CompiledVectorWidth =
                     (CandidateWidths[Index] == 0) ? 1 : CandidateWidths[Index];
                 if (ARGUMENT_PRESENT(EffectiveBackend)) {
@@ -3698,14 +3628,14 @@ PhOnlineJitGetCudaSource(
     size_t *SourceSize
     )
 {
-    return PhOnlineJitGetCudaSourceEx(Table, 0, SourceText, SourceSize);
+    return PhOnlineJitGetCudaSourceEx(Table, NULL, SourceText, SourceSize);
 }
 
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitGetCudaSourceEx(
     PH_ONLINE_JIT_TABLE *Table,
-    uint32_t Flags,
+    _In_opt_ PCPH_ONLINE_JIT_CUDA_SOURCE_FLAGS Flags,
     char **SourceText,
     size_t *SourceSize
     )
@@ -3716,6 +3646,7 @@ PhOnlineJitGetCudaSourceEx(
     ULONGLONG NumberOfBytesWritten = 0;
     STRING Name = {0};
     CHAR NameBuffer[] = "online_jit_table";
+    PH_ONLINE_JIT_CUDA_SOURCE_FLAGS Defaults = {0};
 
     if (!ARGUMENT_PRESENT(Table) ||
         (!ARGUMENT_PRESENT(Table->Table) &&
@@ -3723,8 +3654,10 @@ PhOnlineJitGetCudaSourceEx(
         !ARGUMENT_PRESENT(SourceText)) {
         return E_INVALIDARG;
     }
-    if ((Flags & ~(PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS |
-                   PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA)) != 0) {
+    if (!Flags) {
+        Flags = &Defaults;
+    }
+    if (!IsValidPhOnlineJitCudaSourceFlags(Flags)) {
         return E_INVALIDARG;
     }
 
@@ -3801,12 +3734,23 @@ PhOnlineJitFreeCudaSource(
 }
 
 PH_ONLINE_JIT_API
-uint32_t
+int32_t
 PhOnlineJitGetCudaPtxSupportedFlags(
-    void
+    _Out_ PPH_ONLINE_JIT_CUDA_PTX_FLAGS SupportedFlags
     )
 {
-    return PH_CUDA_PTX_SUPPORTED_FLAGS;
+    if (!SupportedFlags) {
+        return E_POINTER;
+    }
+
+    SupportedFlags->AsULong = 0;
+    SupportedFlags->OmitKernels = TRUE;
+    SupportedFlags->BakeDevicePointers = TRUE;
+    SupportedFlags->StreamIo = TRUE;
+    SupportedFlags->CheckMembership = TRUE;
+    SupportedFlags->Parameterized = TRUE;
+    SupportedFlags->DirectOnly = TRUE;
+    return S_OK;
 }
 
 PH_ONLINE_JIT_API
@@ -4027,13 +3971,15 @@ PhOnlineJitImportCompactPilot(
     uint64_t Slots;
     uint64_t RemapBytes;
     uint32_t Index;
+    PH_ONLINE_JIT_CREATE_FLAGS Expected = {0};
 
     if (!TablePointer) {
         return E_INVALIDARG;
     }
     *TablePointer = NULL;
+    Expected.CompactPilot = TRUE;
     if (!Descriptor || Descriptor->SizeOfStruct != sizeof(*Descriptor) ||
-        Descriptor->Flags != PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT ||
+        Descriptor->Flags.AsULong != Expected.AsULong ||
         Descriptor->HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
         Descriptor->DownsizeMode != PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE ||
         !TableData || Descriptor->TableDataSizeInBytes != TableDataSize) {
@@ -4223,7 +4169,7 @@ PhOnlineJitGetCudaTableDescriptor(
     Descriptor->TableDataSizeInBytes =
         Info->NumberOfTableElements * ElementSize;
     if (Table->PilotTable) {
-        Descriptor->Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+        Descriptor->Flags.CompactPilot = TRUE;
         Descriptor->NumParts = Table->PilotTable->NumParts;
         Descriptor->SlotsPerPart = Table->PilotTable->SlotsPerPart;
         Descriptor->RemapCount = Table->PilotTable->RemapCount;
@@ -4231,11 +4177,11 @@ PhOnlineJitGetCudaTableDescriptor(
     }
 
     if (Table->Table->State.UsingBipartite) {
-        Descriptor->Flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
+        Descriptor->Flags.Bipartite = TRUE;
         Descriptor->SecondOffset = Table->Table->Bank1Elements;
     }
     if (Table->Table->State.UsingFastRange) {
-        Descriptor->Flags |= PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+        Descriptor->Flags.FastRange = TRUE;
     }
     if (Info->OriginalKeySizeInBytes == sizeof(ULONG)) {
         return S_OK;
@@ -4298,7 +4244,9 @@ PhOnlineGetRawTableMetrics(
     Metrics->HashFunctionId = (uint32_t)InnerTable->HashFunctionId;
     Metrics->MaskFunctionId = (uint32_t)InnerTable->MaskFunctionId;
     Metrics->AssignedElementSizeInBytes = Info->AssignedElementSizeInBytes;
-    Metrics->Flags = Info->Flags.AsULong;
+    Metrics->Flags.Bipartite = Info->Flags.UsingBipartite;
+    Metrics->Flags.FastRange = Info->Flags.UsingFastRange;
+    Metrics->Flags.CacheSkew = Info->Flags.UsingCacheSkew;
     Metrics->NumberOfKeys = Info->NumberOfKeys.QuadPart;
     Metrics->NumberOfTableElements = Info->NumberOfTableElements.QuadPart;
     Metrics->TableDataSizeInBytes = (InnerTable->TableDataSizeInBytes > 0)
@@ -4336,9 +4284,9 @@ PhOnlineJitGetTableMetrics(
         Metrics->HashFunctionId = (uint32_t)Table->HashFunction;
         Metrics->MaskFunctionId = 0u;
         Metrics->AssignedElementSizeInBytes = sizeof(uint8_t);
-        Metrics->Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+        Metrics->Flags.CompactPilot = TRUE;
         if (Pilot->Flags.UseAes) {
-            Metrics->Flags |= PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES;
+            Metrics->Flags.PilotAes = TRUE;
         }
         Metrics->NumberOfKeys = Pilot->NumberOfKeys;
         Metrics->NumberOfTableElements = Pilot->TotalBuckets;
@@ -4386,7 +4334,7 @@ PhOnlineJitQueryRecommendedCpuAffinityForSize(
     )
 {
     RTL_RECOMMENDED_CPU_AFFINITY Affinity;
-    uint32_t Flags = 0;
+    PH_ONLINE_JIT_CPU_AFFINITY_FLAGS Flags = {0};
 
     if (!ARGUMENT_PRESENT(AffinityInfo)) {
         return E_INVALIDARG;
@@ -4400,13 +4348,13 @@ PhOnlineJitQueryRecommendedCpuAffinityForSize(
                                      &Affinity);
 
     if (Affinity.HasRecommendation) {
-        Flags |= PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION;
+        Flags.HasRecommendation = TRUE;
     }
     if (Affinity.AsymmetricL3) {
-        Flags |= PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3;
+        Flags.AsymmetricL3 = TRUE;
     }
     if (Affinity.PreferLargeL3) {
-        Flags |= PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3;
+        Flags.PreferLargeL3 = TRUE;
     }
 
     memset(AffinityInfo, 0, sizeof(*AffinityInfo));
@@ -7005,7 +6953,7 @@ PhOnlineJitCreateTable32WithOutputs32(
     PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
     const uint32_t *Keys,
     uint64_t NumberOfKeys,
-    uint32_t Flags,
+    _In_opt_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     const uint32_t *Values,
     PH_ONLINE_JIT_TABLE **TablePointer
     )
@@ -7034,7 +6982,7 @@ PhOnlineJitCreateTable64WithOutputs32(
     PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
     const uint64_t *Keys,
     uint64_t NumberOfKeys,
-    uint32_t Flags,
+    _In_opt_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     const uint32_t *Values,
     PH_ONLINE_JIT_TABLE **TablePointer
     )

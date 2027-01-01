@@ -284,4 +284,4 @@ before hashing.
 3. After 64 attempts, every fourth attempt uses raw draws with safety
    checks. This lets the solvers try even multipliers and zero rotations.
 
-You only need `--DisableOddSeeds` (`--UseRawSeeds` / `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS`) when reproducing historical pre-2026 seed streams or running A/B solver experiments.
+You only need `--DisableOddSeeds` (`--UseRawSeeds` / `Flags.DisableOddSeeds`) when reproducing historical pre-2026 seed streams or running A/B solver experiments.

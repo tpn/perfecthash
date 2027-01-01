@@ -79,41 +79,46 @@ Table::Table(const std::vector<uint32_t>& keys, const std::string& method,
         throw std::invalid_argument("Unknown method " + method);
     }
 
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+        throw std::runtime_error("PerfectHash OnlineJit ABI mismatch");
+    }
     PH_ONLINE_JIT_CONTEXT* ctx = nullptr;
     check(PhOnlineJitOpen(&ctx), "Open");
     context.reset(ctx);
     check(PhOnlineJitSetMaxConcurrency(ctx, 1), "Concurrency");
     check(PhOnlineJitSetDeterministicRngSeed(ctx, 50903, 1), "Seed");
-    uint32_t flags = preserve ? PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER
-                              : PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
+    PH_ONLINE_JIT_CREATE_FLAGS flags{};
+    flags.PreserveKeyOrder = preserve;
+    flags.KeysAreSorted = !preserve;
     if (gpu) {
-        flags |= PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
+        flags.CudaSolve = 1;
         check(PhOnlineJitSetCudaSolveOptions(ctx, 0, 1, attempts), "CUDA options");
     } else {
         // Isolate explicit page advice from the automatic 2 MiB policy.
-        flags |= large ? PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES
-                       : PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES;
+        flags.LargePages = large;
+        flags.DisableLargePages = !large;
     }
     if (l1 || l2) {
         check(PhOnlineJitSetFastRangeOptions(ctx, 0, 0, l1 ?
               PhOnlineJitFastRangePresetL1 : PhOnlineJitFastRangePresetL2),
               "FastRange preset");
     } else {
-        flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
+        flags.Bipartite = 1;
     }
     if (weighted || global) {
+        PH_ONLINE_JIT_BEST_GRAPH_FLAGS best{};
+        best.FixedAttempts = 1;
         check(PhOnlineJitSetBestGraphOptions32(
                   ctx, weighted ? PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset
                                 : PhOnlineJitBestCoverageLowestEndpointUsedCacheLines,
-                  attempts, PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS,
-                  subset.data(), subset.size()), "Best graph");
+                  attempts, &best, subset.data(), subset.size()), "Best graph");
     }
 
     using Clock = std::chrono::steady_clock;
     PH_ONLINE_JIT_TABLE* raw = nullptr;
     auto start = Clock::now();
     check(PhOnlineJitCreateTable32Ex(ctx, PhOnlineJitHashXorShiftMultiplyRX,
-          keys.data(), keys.size(), flags, &raw), "Create table");
+          keys.data(), keys.size(), &flags, &raw), "Create table");
     solveMs = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
     table.reset(raw);
     check(PhOnlineJitGetTableInfo(raw, &info), "Table info");
@@ -124,12 +129,13 @@ Table::Table(const std::vector<uint32_t>& keys, const std::string& method,
 
     // Logical x16 can span multiple vectors (NEON or AVX2). Only
     // automatic mode tries a smaller batch. Never retry at width one.
+    PH_ONLINE_JIT_COMPILE_FLAGS compile{};
+    compile.StrictVectorWidth = 1;
     lanes = batch ? 16 : 1;
     for (;;) {
         uint32_t width = 0;
         auto status = PhOnlineJitCompileTableEx(ctx, raw, PhOnlineJitBackendRawDogJit,
-            lanes, PhOnlineJitMaxIsaAuto, PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
-            nullptr, &width);
+            lanes, PhOnlineJitMaxIsaAuto, &compile, nullptr, &width);
         constexpr uint32_t unimplemented = 0xE0040230u;
         if (automatic && static_cast<uint32_t>(status) == unimplemented && lanes > 4) {
             lanes /= 2;

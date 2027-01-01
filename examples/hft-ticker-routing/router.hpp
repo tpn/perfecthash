@@ -27,6 +27,9 @@ public:
     Solved(const Keys& keys, bool options, bool pilot)
         : mask(options && !pilot ? option_mask : UINT64_MAX) {
         PH_ONLINE_JIT_CONTEXT* ctx = nullptr;
+        if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+            throw std::runtime_error("OnlineJit ABI mismatch");
+        }
         check(PhOnlineJitOpen(&ctx), "open");
         context.reset(ctx);
         check(PhOnlineJitSetMaxConcurrency(ctx, 1), "concurrency");
@@ -38,12 +41,13 @@ public:
         }
         const auto hash = options && !pilot ?
             PhOnlineJitHashMultiplyXorShiftMultiplyRX : PhOnlineJitHashMultiplyShiftR;
-        const auto flags = pilot ? PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT :
-            PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
+        PH_ONLINE_JIT_CREATE_FLAGS flags{};
+        flags.CompactPilot = pilot;
+        flags.Bipartite = !pilot;
         PH_ONLINE_JIT_TABLE* t = nullptr;
         check(PhOnlineJitCreateTable64Ex(ctx, hash,
               projected.empty() ? keys.data() : projected.data(),
-              keys.size(), flags, &t), "solve");
+              keys.size(), &flags, &t), "solve");
         table.reset(t);
     }
 

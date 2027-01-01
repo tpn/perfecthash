@@ -3,6 +3,7 @@
 
 #include "router.hpp"
 #include <algorithm>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 
@@ -14,6 +15,9 @@ static PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR
 emit(std::ostream& out, const Keys& keys, const Keys& queries,
      PH_ONLINE_JIT_HASH_FUNCTION hash, bool wide, double first, double second) {
     PH_ONLINE_JIT_CONTEXT* ctx = nullptr;
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+        throw std::runtime_error("OnlineJit ABI mismatch");
+    }
     check(PhOnlineJitOpen(&ctx), "open");
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
         context(ctx, PhOnlineJitClose);
@@ -21,11 +25,12 @@ emit(std::ostream& out, const Keys& keys, const Keys& queries,
     check(PhOnlineJitSetDeterministicRngSeed(ctx, wide ? 903 : 123, 1), "seed");
     check(PhOnlineJitSetFastRangeOptions(ctx, first, second, 0), "banks");
     const bool fast = first != 0;
-    const auto flags = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
-        (wide ? PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 : 0u);
+    PH_ONLINE_JIT_CREATE_FLAGS flags{};
+    flags.Bipartite = 1;
+    flags.NoAssigned16 = wide;
     PH_ONLINE_JIT_TABLE* t = nullptr;
     check(PhOnlineJitCreateTable64Ex(ctx, hash, keys.data(), keys.size(),
-                                    flags, &t), "solve");
+                                    &flags, &t), "solve");
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
         table(t, PhOnlineJitReleaseTable);
 
@@ -35,9 +40,11 @@ emit(std::ostream& out, const Keys& keys, const Keys& queries,
     const auto& info = d.Info;
     const auto m1 = d.SecondOffset;
     const auto m2 = info.HashMask + (fast ? 0u : 1u);
+    PH_ONLINE_JIT_CREATE_FLAGS expected{};
+    expected.Bipartite = 1;
+    expected.FastRange = fast;
     if (d.HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
-        d.Flags != (PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
-                    (fast ? PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE : 0u)) ||
+        std::memcmp(&d.Flags, &expected, sizeof(expected)) != 0 ||
         info.HashFunctionId != hash || info.NumberOfKeys != keys.size() ||
         info.OriginalKeySizeInBytes != 8 || !info.DownsizeBitmap ||
         std::uint64_t(m1) + m2 != info.NumberOfTableElements ||

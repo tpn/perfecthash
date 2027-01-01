@@ -107,9 +107,11 @@ with build_table([0, 7, 42], algorithm="chm01", fast_range=True) as table:
 ## C
 
 ```c
+PH_ONLINE_JIT_CREATE_FLAGS Flags = {0};
+Flags.FastRange = 1;
 Hr = PhOnlineJitCreateTable32Ex(
     Context, PhOnlineJitHashMultiplyShiftRX, Keys, Count,
-    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);
+    &Flags, &Table);
 ```
 
 :::
@@ -327,7 +329,7 @@ The cap has a narrow scope. It applies to the `Auto`, `L1`, `L2` and `L3` preset
 [Huge pages]{.ph-term-tip data-ph-tip="huge-pages"} remove the reason for the cap, so a request for them lifts it after a successful probe:
 
 - CLI: `--TryLargePagesForTableData`
-- C: `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES`
+- C: `Flags.LargePages`
 
 Online tables of 2 MiB and up try huge pages by default. That automatic attempt leaves bank sizes alone, so the same keys give the same geometry on every host. See [large pages](../user-guide/online-jit/index.qmd#sec-online-large-pages).
 
@@ -718,7 +720,7 @@ Yes, both ways. A table is a set of parameters and one or two arrays, and nothin
 | CPU | CUDA, precompiled kernel | `perfecthash::cuda::Prepare` and `Launch` |
 | CPU | CUDA, your kernel | [`static_mphf_ref`]{.ph-term-tip data-ph-tip="static-mphf-ref"} (`CompactPilot` only) |
 | CPU | CUDA, runtime codegen | `PhOnlineJitGetCudaSourceEx` with [NVRTC]{.ph-term-tip data-ph-tip="nvrtc"}, or `PhOnlineJitGetCudaPtxEx` for direct PTX |
-| CUDA, CHM | CPU | `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`. The result is an ordinary host table |
+| CUDA, CHM | CPU | `Flags.CudaSolve`. The result is an ordinary host table |
 | CUDA, `CompactPilot` | CPU | Copy the table bytes to the host and call `PhOnlineJitImportCompactPilot` |
 
 `PhOnlineJitGetCudaTableDescriptor` and `PhOnlineJitGetCudaTableData` return the raw pieces if you want to upload them yourself. The PTX emitter needs neither a CUDA toolkit nor a driver, so a build machine without a GPU can run it. See [CUDA Solving & Lookup](../user-guide/cuda-gpu/index.qmd) and the [C++ & CUDA API](../api/cpp-and-cuda/index.qmd).

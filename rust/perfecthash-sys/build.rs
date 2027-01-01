@@ -868,23 +868,23 @@ fn emit_capabilities(header: Option<&str>, external: bool) -> Vec<(&'static str,
         (
             "perfecthash_pilot_projection",
             !external
-                || (declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64")
-                    && declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD")
+                || (declarations.contains("uint32_t PilotTryLow64:1;")
+                    && declarations.contains("uint32_t PilotTryFold:1;")
                     && declarations.contains("PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER")),
         ),
         (
             "perfecthash_pilot_aes",
-            declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES"),
+            declarations.contains("uint32_t PilotAes:1;"),
         ),
         (
             "perfecthash_cache_skew",
-            declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW")
-                && declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW"),
+            declarations.contains("uint32_t CacheSkew:1;")
+                && declarations.contains("uint32_t DisableCacheSkew:1;"),
         ),
         (
             "perfecthash_large_pages",
-            declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES")
-                && declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES"),
+            declarations.contains("uint32_t LargePages:1;")
+                && declarations.contains("uint32_t DisableLargePages:1;"),
         ),
         (
             "perfecthash_fast_range_options",
@@ -944,10 +944,19 @@ fn main() {
     watch(&header);
     let declarations = std::fs::read_to_string(&header)
         .unwrap_or_else(|error| panic!("Cannot read {}: {error}", header.display()));
+    let abi = declarations.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        if words.next()? == "#define" && words.next()? == "PH_ONLINE_JIT_HASH_ABI_VERSION" {
+            words.next()
+        } else {
+            None
+        }
+    });
+    assert_eq!(abi, Some("4u"), "PerfectHash SDK requires OnlineJit ABI 4");
     assert!(
         declarations.contains("PhOnlineJitLookupExact32")
             && declarations.contains("PhOnlineJitLookupExact64")
-            && declarations.contains("PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH"),
+            && declarations.contains("uint32_t DeepPrefetchBatch:1;"),
         "PerfectHash SDK lacks D32 or exact lookup support"
     );
     let capabilities = emit_capabilities(Some(&declarations), external);

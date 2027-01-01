@@ -107,8 +107,8 @@ Table::Table(std::size_t count, bool random) : impl(std::make_unique<Impl>())
     PH_ONLINE_JIT_CUDA_BUILD_OPTIONS options{};
     options.SizeOfStruct = sizeof(options);
     options.BaseSeed = 2026;
-    options.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
-                    PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+    options.Flags.OrderedKeys = 1;
+    options.Flags.SlotToRowId = 1;
     checkTable(PhOnlineJitCreateTableFromDeviceKeys64Ex(
         keys, count, &options, &solver.handle));
 

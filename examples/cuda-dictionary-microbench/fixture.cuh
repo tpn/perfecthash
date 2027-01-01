@@ -82,15 +82,19 @@ struct Fixture {
         if (solver && std::string(solver) == "1") {
             throw std::runtime_error("CPU fixture requires PERFECT_HASH_PILOT_CUDA=0");
         }
+        if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+            throw std::runtime_error("PerfectHash OnlineJit ABI mismatch");
+        }
         PH_ONLINE_JIT_CONTEXT* ctx = nullptr;
         require_ok(PhOnlineJitOpen(&ctx), "open");
         context.reset(ctx);
         require_ok(PhOnlineJitSetMaxConcurrency(ctx, 1), "concurrency");
         require_ok(PhOnlineJitSetDeterministicRngSeed(ctx, 123, 1), "seed");
         PH_ONLINE_JIT_TABLE* t = nullptr;
+        PH_ONLINE_JIT_CREATE_FLAGS flags{};
+        flags.CompactPilot = 1;
         require_ok(PhOnlineJitCreateTable64Ex(ctx, PhOnlineJitHashMultiplyShiftR,
-            keys.data(), keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
-            &t), "solve");
+            keys.data(), keys.size(), &flags, &t), "solve");
         table.reset(t);
         descriptor.SizeOfStruct = sizeof(descriptor);
         require_ok(PhOnlineJitGetCudaTableDescriptor(t, &descriptor), "descriptor");

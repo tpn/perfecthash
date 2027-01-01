@@ -343,7 +343,7 @@ PhOnlineJitCreateTable128(
                                        HashFunction,
                                        Keys,
                                        NumberOfKeys,
-                                       0,
+                                       NULL,
                                        TablePointer);
 }
 
@@ -355,17 +355,17 @@ PhOnlineJitCreateTable128Ex(
     _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
     _In_reads_(NumberOfKeys) const PH_KEY128 *Keys,
     _In_ uint64_t NumberOfKeys,
-    _In_ uint32_t Flags,
+    _In_opt_ PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     _Outptr_ PH_ONLINE_JIT_TABLE **TablePointer
     )
 {
     PH_DOWNSIZE_PLAN128 Plan = { 0 };
     PH_ONLINE_JIT_TABLE *Table = NULL;
-    const uint32_t Pilot = Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
-    const uint32_t Aes = Flags & PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES;
-    const uint32_t Bits = Pilot ? 64 : 32;
-    uint32_t TryFlags = Flags & (PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64 |
-                                 PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD);
+    PH_ONLINE_JIT_CREATE_FLAGS Inner = {0};
+    BOOLEAN Pilot;
+    BOOLEAN Aes;
+    BOOLEAN TryProjection;
+    uint32_t Bits;
     SIZE_T Index;
     uint32_t Slot;
     HRESULT Result;
@@ -384,11 +384,19 @@ PhOnlineJitCreateTable128Ex(
         return E_INVALIDARG;
     }
 
-    if (TryFlags && (!Pilot || Aes || (TryFlags & (TryFlags - 1)))) {
-        return E_INVALIDARG;
+    if (Flags) {
+        if (!IsValidPhOnlineJitCreateFlags(Flags)) {
+            return E_INVALIDARG;
+        }
+        Inner = *Flags;
     }
-    Flags &= ~TryFlags;
-    Result = PhValidateOnlineJitCreate(Context, HashFunction, Flags, &HashId);
+    Pilot = Inner.CompactPilot;
+    Aes = Inner.PilotAes;
+    Bits = Pilot ? 64 : 32;
+    TryProjection = Inner.PilotTryLow64 || Inner.PilotTryFold;
+    Inner.PilotTryLow64 = FALSE;
+    Inner.PilotTryFold = FALSE;
+    Result = PhValidateOnlineJitCreate(Context, HashFunction, &Inner, &HashId);
     if (FAILED(Result)) {
         return Result;
     }
@@ -396,17 +404,16 @@ PhOnlineJitCreateTable128Ex(
     if (!Pilot) {
         Result = PhOnlineJitCheckProjectedSize(Context,
                                                 (ULONG)NumberOfKeys,
-                                                Flags);
+                                                &Inner);
         if (FAILED(Result)) {
             return Result;
         }
     }
 
-    CheckSorted = ((Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) != 0);
-    SortPairs = (!Pilot &&
-                 !(Flags & PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER));
+    CheckSorted = Inner.KeysAreSorted;
+    SortPairs = !Pilot && !Inner.PreserveKeyOrder;
 
-    if ((Aes || TryFlags) && CheckSorted &&
+    if ((Aes || TryProjection) && CheckSorted &&
         !PhKeys128AreSorted(Keys, (SIZE_T)NumberOfKeys)) {
         return PH_E_KEYS_NOT_SORTED;
     }
@@ -422,7 +429,7 @@ PhOnlineJitCreateTable128Ex(
                                         Keys,
                                         sizeof(*Keys),
                                         NumberOfKeys,
-                                        Flags,
+                                        &Inner,
                                         &Table);
         if (Result == S_OK) {
             goto Scatter;
@@ -434,11 +441,11 @@ PhOnlineJitCreateTable128Ex(
     }
 
 PlanKeys:
-    if (TryFlags) {
+    if (TryProjection) {
         Plan.Mask.Low = UINT64_MAX;
         Plan.LowBits = 64;
         Plan.OutputBits = 64;
-        if (TryFlags & PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD) {
+        if (Flags->PilotTryFold) {
             Plan.Seed = PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER;
         }
     } else {
@@ -469,8 +476,8 @@ PlanKeys:
                      Projected);
 
     if (SortPairs) {
-        Flags &= ~PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS;
-        Flags |= PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
+        Inner.SortKeys = FALSE;
+        Inner.KeysAreSorted = TRUE;
         if (Plan.Seed || Plan.LowBits == 32) {
             const uint32_t *Values = (const uint32_t *)Projected;
 
@@ -481,8 +488,8 @@ PlanKeys:
 
             for (Index = 1; Index < NumberOfKeys; Index++) {
                 if (Values[Index - 1] > Values[Index]) {
-                    Flags &= ~PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
-                    Flags |= PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER;
+                    Inner.KeysAreSorted = FALSE;
+                    Inner.PreserveKeyOrder = TRUE;
                     break;
                 }
             }
@@ -494,23 +501,25 @@ PlanKeys:
         // may reorder them and Pilot assigns its own slots.
         //
 
+        Inner.SortKeys = FALSE;
+        Inner.KeysAreSorted = FALSE;
         Result = PhOnlineJitCreateTable64Ex(Context, HashFunction, Projected,
-                                            NumberOfKeys, Pilot | Aes, &Table);
-        if (TryFlags && Result == PH_E_DUPLICATE_KEYS_DETECTED) {
+                                            NumberOfKeys, &Inner, &Table);
+        if (TryProjection && Result == PH_E_DUPLICATE_KEYS_DETECTED) {
             //
             // A repeated word can also mean two distinct original keys.
             // Let the normal planner distinguish these cases exactly once.
             //
 
-            TryFlags = 0;
+            TryProjection = FALSE;
             free(Projected);
             Projected = NULL;
             goto PlanKeys;
         }
     } else {
-        Flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
+        Inner.Bipartite = TRUE;
         Result = PhOnlineJitCreateTable32Ex(Context, HashFunction, Projected,
-                                            NumberOfKeys, Flags, &Table);
+                                            NumberOfKeys, &Inner, &Table);
     }
     if (FAILED(Result)) {
         goto End;

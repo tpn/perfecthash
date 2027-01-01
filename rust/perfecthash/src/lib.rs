@@ -251,35 +251,44 @@ pub enum VectorWidth {
 /// Optional table creation flags. Combine compatible flags with `|`.
 /// Each constant requires support in the selected SDK header.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CreateFlags(u32);
+pub struct CreateFlags(sys::PH_ONLINE_JIT_CREATE_FLAGS);
 
 impl CreateFlags {
     /// Use FastRange for Chm01 (the default).
-    pub const FAST_RANGE: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE);
+    pub const FAST_RANGE: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAGS::FAST_RANGE);
     /// Assign Chm01 slots in input order instead of sorting keys.
-    pub const PRESERVE_KEY_ORDER: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER);
+    pub const PRESERVE_KEY_ORDER: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAGS::PRESERVE_KEY_ORDER);
     /// The supplied keys are already in ascending order.
-    pub const KEYS_ARE_SORTED: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED);
+    pub const KEYS_ARE_SORTED: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAGS::KEYS_ARE_SORTED);
     /// Disable 16-bit Chm01 assignments even for small tables.
-    pub const NO_ASSIGNED16: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16);
+    pub const NO_ASSIGNED16: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAGS::NO_ASSIGNED16);
     /// Allow even seeds in the Chm01 solver.
-    pub const DISABLE_ODD_SEEDS: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS);
+    pub const DISABLE_ODD_SEEDS: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAGS::DISABLE_ODD_SEEDS);
     /// Use the CPU AES mapping for CompactPilot. Choose [`Backend::Auto`]
     /// to allow portable lookup on a CPU without hardware AES.
     #[cfg(perfecthash_pilot_aes)]
-    pub const PILOT_AES: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES);
+    pub const PILOT_AES: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAGS::PILOT_AES);
     /// Request skew between Chm01 banks. Implies FastRange.
     #[cfg(perfecthash_cache_skew)]
-    pub const CACHE_SKEW: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW);
+    pub const CACHE_SKEW: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAGS::CACHE_SKEW);
     /// Disable Chm01 bank skew. Implies FastRange.
     #[cfg(perfecthash_cache_skew)]
-    pub const DISABLE_CACHE_SKEW: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW);
+    pub const DISABLE_CACHE_SKEW: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAGS::DISABLE_CACHE_SKEW);
     /// Request large pages even for small tables. Allocation is best effort.
     #[cfg(perfecthash_large_pages)]
-    pub const LARGE_PAGES: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES);
+    pub const LARGE_PAGES: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAGS::LARGE_PAGES);
     /// Request ordinary pages for the lookup buffer.
     #[cfg(perfecthash_large_pages)]
-    pub const DISABLE_LARGE_PAGES: Self = Self(sys::PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES);
+    pub const DISABLE_LARGE_PAGES: Self =
+        Self(sys::PH_ONLINE_JIT_CREATE_FLAGS::DISABLE_LARGE_PAGES);
+
+    fn intersects(self, other: Self) -> bool {
+        self.0.AsULong & other.0.AsULong != 0
+    }
+
+    fn remove(&mut self, other: Self) {
+        self.0.AsULong &= !other.0.AsULong;
+    }
 }
 
 impl std::ops::BitOr for CreateFlags {
@@ -291,15 +300,17 @@ impl std::ops::BitOr for CreateFlags {
 
 /// Combine flags with `|`. The default is empty.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CompileFlags(u32);
+pub struct CompileFlags(sys::PH_ONLINE_JIT_COMPILE_FLAGS);
 
 impl CompileFlags {
     /// Reject an unsupported logical width instead of accepting a narrower one.
-    pub const STRICT_VECTOR_WIDTH: Self = Self(sys::PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH);
+    pub const STRICT_VECTOR_WIDTH: Self =
+        Self(sys::PH_ONLINE_JIT_COMPILE_FLAGS::STRICT_VECTOR_WIDTH);
     /// Request software prefetch for batches.
-    pub const PREFETCH_BATCH: Self = Self(sys::PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH);
+    pub const PREFETCH_BATCH: Self = Self(sys::PH_ONLINE_JIT_COMPILE_FLAGS::PREFETCH_BATCH);
     /// Require the CompactPilot D32 ring (Auto or X16, AVX2/AVX-512 or NEON).
-    pub const DEEP_PREFETCH_BATCH: Self = Self(sys::PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH);
+    pub const DEEP_PREFETCH_BATCH: Self =
+        Self(sys::PH_ONLINE_JIT_COMPILE_FLAGS::DEEP_PREFETCH_BATCH);
 }
 
 impl std::ops::BitOr for CompileFlags {
@@ -433,7 +444,7 @@ impl TableBuilder<'_> {
     /// Enable FastRange (default) or use power-of-two bipartite Chm01.
     pub fn fast_range(mut self, enabled: bool) -> Self {
         // An explicit layout overrides a previously supplied flag.
-        self.create_flags.0 &= !CreateFlags::FAST_RANGE.0;
+        self.create_flags.remove(CreateFlags::FAST_RANGE);
         self.fast_range = enabled;
         self
     }
@@ -545,19 +556,22 @@ impl TableBuilder<'_> {
 
     fn create<K: PerfectHashKey>(&self, keys: &[K]) -> Result<Table<K>, Error> {
         let fast_range = self.mode == TableMode::Chm01
-            && (self.fast_range || self.create_flags.0 & CreateFlags::FAST_RANGE.0 != 0);
+            && (self.fast_range || self.create_flags.intersects(CreateFlags::FAST_RANGE));
         let layout = match self.mode {
-            TableMode::Chm01 if fast_range => sys::PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
-            TableMode::Chm01 => sys::PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
-            TableMode::CompactPilot => sys::PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+            TableMode::Chm01 if fast_range => sys::PH_ONLINE_JIT_CREATE_FLAGS::FAST_RANGE,
+            TableMode::Chm01 => sys::PH_ONLINE_JIT_CREATE_FLAGS::BIPARTITE,
+            TableMode::CompactPilot => sys::PH_ONLINE_JIT_CREATE_FLAGS::COMPACT_PILOT,
         };
-        let flags = (self.create_flags.0 & !CreateFlags::FAST_RANGE.0) | layout;
+        let mut flags = self.create_flags;
+        flags.remove(CreateFlags::FAST_RANGE);
         #[cfg(perfecthash_cache_skew)]
-        if !fast_range && flags & (CreateFlags::CACHE_SKEW | CreateFlags::DISABLE_CACHE_SKEW).0 != 0
+        if !fast_range
+            && flags.intersects(CreateFlags::CACHE_SKEW | CreateFlags::DISABLE_CACHE_SKEW)
         {
             // Both skew flags would force FastRange even with a Pow2 request.
             return Err(Error::HResult(0x80070057u32 as i32));
         }
+        let flags = flags.0 | layout;
         let concurrency = self.mode.solver_concurrency(self.max_concurrency);
         let lock = lifecycle();
         let context = self.context.0.as_ptr();
@@ -590,7 +604,7 @@ impl TableBuilder<'_> {
                 self.hash as u32,
                 keys.as_ptr().cast(),
                 keys.len() as u64,
-                flags,
+                &flags,
                 &mut raw,
             ))?;
         }
@@ -611,7 +625,7 @@ impl TableBuilder<'_> {
                 self.backend as u32,
                 self.width as u32,
                 sys::PhOnlineJitMaxIsaAuto,
-                self.flags.0,
+                &self.flags.0,
                 &mut backend,
                 &mut width,
             )

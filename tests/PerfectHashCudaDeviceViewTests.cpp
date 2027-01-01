@@ -96,7 +96,7 @@ TEST(CudaDeviceView, ValidateBorrowedBuffers)
     Table.TableData = Bytes;
     D.SizeOfStruct = sizeof(D);
     D.HashAbiVersion = PH_ONLINE_JIT_HASH_ABI_VERSION;
-    D.Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    D.Flags.CompactPilot = 1;
     D.Info.KeySizeInBytes = D.Info.OriginalKeySizeInBytes = sizeof(Key);
     D.Info.AssignedElementSizeInBytes = 1;
     D.Info.NumberOfKeys = D.Info.HashMask = D.NumParts = 1;
@@ -128,7 +128,9 @@ TEST(CudaDeviceView, ValidateBorrowedBuffers)
     Reject([](auto &T) { T.Reserved = 1; });
     Reject([](auto &T) { T.Descriptor.SizeOfStruct = 0; });
     Reject([](auto &T) { T.Descriptor.HashAbiVersion = 0; });
-    Reject([](auto &T) { T.Descriptor.Flags = 0; });
+    Reject([](auto &T) { T.Descriptor.Flags = {}; });
+    Reject([](auto &T) { T.Descriptor.Flags.Reserved = 1; });
+    Reject([](auto &T) { T.Descriptor.Flags.Unused = 1; });
     Reject([](auto &T) { T.Descriptor.RemapCount = UINT32_MAX; });
     Reject([](auto &T) { T.Descriptor.TableDataSizeInBytes++; });
     Reject([](auto &T) { T.Descriptor.Info.KeySizeInBytes = 4; });

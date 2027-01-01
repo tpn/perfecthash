@@ -60,7 +60,7 @@ In classic CHM (`And` without bipartite partitioning), $v_1$ and $v_2$ both draw
 1. **Literal key `0`**: Purely multiplicative/shift/rotate hashes map `0` to `(0, 0)`, creating an immediate self-loop ($v_1 == v_2$).
 2. **Entry width** depends on the output. With default sizing, the runtime And array uses 16-bit entries through 32,767 keys and 32-bit entries above that count. Generated C uses 8-bit entries through 128 keys, 16-bit entries through 65,536 keys and 32-bit entries above 65,536. The same widths apply to bipartite And.
 
-Adding **`--UseBipartiteGraph`** (`--Bipartite`, or `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`) splits the vertex array into two disjoint halves:
+Adding **`--UseBipartiteGraph`** (`--Bipartite`, or `Flags.Bipartite`) splits the vertex array into two disjoint halves:
 
 $$
 v_1(x) \in [0, V/2), \qquad v_2(x) \in [V/2, V)
@@ -73,7 +73,7 @@ Self-loops ($v_1 == v_2$) and odd-length cycles become structurally impossible, 
 Consider the generated C index arrays for $N = 65,537 = 2^{16} + 1$ keys at the default vertex count.
 
 - Classic `And` rounds up to $2^{17} = 131,072$ edges and doubles that to $V = 262,144$ vertices. The entry width also doubles. Adding one key increases the array from **256 KiB** to **1,024 KiB**.
-- **`--UseFastRange`** (`--FastRange`, or `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE`) replaces power-of-two bitmasks with Lemire's `FastRange32` high-multiply range reduction:
+- **`--UseFastRange`** (`--FastRange`, or `Flags.FastRange`) replaces power-of-two bitmasks with Lemire's `FastRange32` high-multiply range reduction:
   $$
   v_1(x) = \left\lfloor \frac{h_1(x) \cdot (V/2)}{2^{32}} \right\rfloor, \qquad v_2(x) = \frac{V}{2} + \left\lfloor \frac{h_2(x) \cdot (V/2)}{2^{32}} \right\rfloor
   $$
@@ -93,7 +93,7 @@ $$
 
 Configure unequal banks via `--FastRangeAsymmetryPreset=Auto|L1|L2|L3` (or explicit `--FastRangeBank1Ratio` / `--FastRangeBank2Ratio` / `--FastRangeBank1Elements` / `--FastRangeBank2Elements` on the CLI, and `PhOnlineJitSetFastRangeOptions` in C/C++):
 
-1. **DTLB-aware Bank-2 cap**: On `4 KiB`-page hosts, if a symmetric bank fits within `8 MiB`, active presets cap Bank 2 at `8 MiB` (`2,048` 4 KiB pages) so page-table walks on Bank 2 do not erase Bank 1's cache savings. Online callers passing `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` allow FastRange to lift this `8 MiB` cap when a `2 MiB` large-page or Linux THP probe succeeds, whereas default automatic `>= 2 MiB` large-page backing leaves `4 KiB` FastRange bank sizes unchanged ([Online Large-Page Backing](../online-jit/index.qmd#sec-online-large-pages)). Once symmetric tables exceed L3/DTLB reach (for example, `10M` keys with `--FastRangeAsymmetryPreset=L3`, $\alpha_1 = 0.44, \alpha_2 = 2.50$), pinning the `16.8 MiB` Bank 1 inside CPU L3 or GPU L2 speeds up random lookups across C++, RawDog JIT, and CUDA (`+15.3%` on RTX 5080, or `+33.0%` with an L2 persisting access window).
+1. **DTLB-aware Bank-2 cap**: On `4 KiB`-page hosts, if a symmetric bank fits within `8 MiB`, active presets cap Bank 2 at `8 MiB` (`2,048` 4 KiB pages) so page-table walks on Bank 2 do not erase Bank 1's cache savings. Online callers passing `Flags.LargePages` allow FastRange to lift this `8 MiB` cap when a `2 MiB` large-page or Linux THP probe succeeds, whereas default automatic `>= 2 MiB` large-page backing leaves `4 KiB` FastRange bank sizes unchanged ([Online Large-Page Backing](../online-jit/index.qmd#sec-online-large-pages)). Once symmetric tables exceed L3/DTLB reach (for example, `10M` keys with `--FastRangeAsymmetryPreset=L3`, $\alpha_1 = 0.44, \alpha_2 = 2.50$), pinning the `16.8 MiB` Bank 1 inside CPU L3 or GPU L2 speeds up random lookups across C++, RawDog JIT, and CUDA (`+15.3%` on RTX 5080, or `+33.0%` with an L2 persisting access window).
 2. **`+33` cache-line inter-bank skew (`--UseCacheSkew`)**: Enabled automatically on FastRange tables, active presets, and explicit bank sizes whenever Bank 1 exceeds `32 KiB` (unless `--DisableCacheSkew` or `--TableElements` is passed), padding Bank 1 so Bank 2 starts at byte offset **`2,112 mod 4,096`** (`+33` cache lines). This rotates Bank 2 across L1d sets and linear-address micro-tag (`uTag`) way predictors at **zero ALU instruction cost** across both Zen 4 (`32 KiB` 8-way L1d) and Zen 5 (`48 KiB` 12-way L1d, preserving the same `64`-set `4,096 B` way stride).
 3. **Cold-leg-first loads and RawDog `Assigned2Base`**: RawDog JIT hoists `Assigned2Base = Assigned + M1` into a dedicated register (removing `+ M1` from address generation) and issues the colder Bank 2 read before Bank 1; generated C, C++17, and Rust likewise place the Bank 2 read first in source order using compile-time constant bank offsets (`BANK1_ELEMENTS` / `bank2_base`), while SystemVerilog instantiates independent Bank 1 and Bank 2 ROMs read in parallel (mapping a small Bank 1 to LUTRAM when `<= LUTRAM_MAX_ELEMENTS`).
 
@@ -101,7 +101,7 @@ See [Cache-Locality Search](../cache-locality/index.qmd#sec-quarter-table-vs-asy
 
 ## Minimal bucket-pilot hashing (`CompactPilot` / `PilotMphf`)
 
-When your table exceeds L2/L3 cache—or your keys are full-entropy 64-bit integers whose separating bits cannot fit into a 32-bit CHM projection—select **`CompactPilot`** (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` in C/C++, `algorithm="pilot_mphf"` in Python, or `PhOnlineJitCreateTableFromDeviceKeys*Ex` on CUDA):
+When your table exceeds L2/L3 cache—or your keys are full-entropy 64-bit integers whose separating bits cannot fit into a 32-bit CHM projection—select **`CompactPilot`** (`Flags.CompactPilot` in C/C++, `algorithm="pilot_mphf"` in Python, or `PhOnlineJitCreateTableFromDeviceKeys*Ex` on CUDA):
 
 1. Keys partition across shards and hash into small variable-density buckets sorted from largest to smallest.
 2. For each bucket $b$, the solver finds an 8-bit **`uint8_t Pilot`** value (`Pilots[b]`) that mixes with the key hash to land every key in $b$ on an unclaimed slot in $[0, S)$ ($S \approx 1.01 N$).
@@ -110,4 +110,4 @@ When your table exceeds L2/L3 cache—or your keys are full-entropy 64-bit integ
 The resulting packed table (`Remap[]` followed immediately by `Pilots[]`) consumes only **~2.65–2.68 bits/key**:
 
 - **1,000,000 keys** take **~327 KiB** (~335 KB; comfortably inside a single CPU core's L2 cache or a GPU's L2 cache, vs. 8–16 MiB for a CHM `uint32_t` array).
-- **Slot ordinals** are a dense permutation of $[0, N)$. Note that `CompactPilot` slots are determined by pilot placement rather than input array order; if you need original row IDs, store a dense `SlotToRowId[Slot]` column (built automatically on GPU with `PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID`, or supplied in `PH_ONLINE_JIT_VERIFY.Rows` on CPU; see [Exact Membership](../checked-lookups/index.qmd)).
+- **Slot ordinals** are a dense permutation of $[0, N)$. Note that `CompactPilot` slots are determined by pilot placement rather than input array order; if you need original row IDs, store a dense `SlotToRowId[Slot]` column (built automatically on GPU with `Flags.SlotToRowId`, or supplied in `PH_ONLINE_JIT_VERIFY.Rows` on CPU; see [Exact Membership](../checked-lookups/index.qmd)).

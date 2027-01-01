@@ -34,7 +34,7 @@ If you only need zero-dependency RawDog JIT (no LLVM install), configure with `-
 
 When both the distinct `uint64_t` dimension keys and the fact probe column already reside in GPU memory, `examples/cpp-cuda-device-view-join-remap` builds a `CompactPilot` index **directly on the GPU** (`PhOnlineJitCreateTableFromDeviceKeys64Ex`) and executes a single fused probe kernel via `PerfectHashCudaDeviceView.cuh`:
 
-- Requests `PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS | PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID` so the device builder materializes slot-ordered verification keys and `Slot -> OriginalRowId` directly on the stream.
+- Requests `Flags.OrderedKeys` and `Flags.SlotToRowId` so the device builder materializes slot-ordered verification keys and `Slot -> OriginalRowId` directly on the stream.
 - Inside the probe kernel, `perfecthash::cuda::static_mphf_ref<uint64_t>` maps each fact key straight to its original dimension row (or `UINT32_MAX` on miss) and gathers the payload—eliminating intermediate slot buffers.
 - Supports dynamic shared-memory staging (`--stage table`, `--stage pilots`, or `--stage global`) to keep ~2.68 bits/key pilot metadata in SMEM or L2.
 

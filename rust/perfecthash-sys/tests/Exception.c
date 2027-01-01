@@ -115,6 +115,7 @@ main(
 {
     PH_ONLINE_JIT_CONTEXT *Context = NULL;
     PH_ONLINE_JIT_TABLE *Table = NULL;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = { 0 };
     uint32_t Keys[128];
     ULONG Index;
     BOOL Before;
@@ -137,12 +138,13 @@ main(
         for (Index = 0; Index < ARRAYSIZE(Keys); Index++) {
             Keys[Index] = Index * 2654435761UL;
         }
+        Flags.Bipartite = 1;
         if (PhOnlineJitSetMaxConcurrency(Context, 4) < 0 ||
             PhOnlineJitCreateTable32Ex(Context,
                                        PhOnlineJitHashMultiplyShiftRX,
                                        Keys,
                                        ARRAYSIZE(Keys),
-                                       PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+                                       &Flags,
                                        &Table) < 0 || !Table) {
             PhOnlineJitClose(Context);
             return 5;

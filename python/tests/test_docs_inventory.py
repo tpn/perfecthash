@@ -135,7 +135,36 @@ def test_cutler_declarations_and_abi(catalog: dict[str, Any]) -> None:
     jit = headers["PerfectHashOnlineJit.h"]
     lookup = _named(jit["functions"])["PhOnlineJitLookupExact32"]
     assert lookup["parameters"][-1]["sal"] == ["_Out_writes_opt_(NumberOfKeys)"]
-    assert "PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS" in _named(jit["macros"])
+    jit_flags = _named(jit["unions"])
+    for group, count in (
+        ("CREATE", 17),
+        ("COMPILE", 3),
+        ("CUDA_SOURCE", 2),
+        ("BEST_GRAPH", 4),
+        ("CUDA_PTX", 6),
+        ("CUDA_BUILD", 2),
+        ("CPU_AFFINITY", 3),
+    ):
+        flags = jit_flags[f"PH_ONLINE_JIT_{group}_FLAGS"]
+        bits = [field for field in flags["fields"] if "bit_width" in field]
+        assert [field["bit_width"] for field in bits] == [1] * count + [32 - count]
+        assert all(field["comment"] for field in bits)
+    create_flags = jit_flags["PH_ONLINE_JIT_CREATE_FLAGS"]
+    assert _named(create_flags["fields"])["SortKeys"]["bit_width"] == 1
+    create_jit = _named(jit["functions"])["PhOnlineJitCreateTable32Ex"]
+    assert create_jit["parameters"][4] == {
+        "name": "Flags",
+        "type": "PCPH_ONLINE_JIT_CREATE_FLAGS",
+        "sal": ["_In_opt_"],
+    }
+    ptx = _named(jit["functions"])["PhOnlineJitGetCudaPtxSupportedFlags"]
+    assert ptx["parameters"] == [
+        {
+            "name": "SupportedFlags",
+            "type": "PPH_ONLINE_JIT_CUDA_PTX_FLAGS",
+            "sal": ["_Out_"],
+        }
+    ]
     assert "PH_ONLINE_JIT_HASH_FUNCTION" in _named(jit["enums"])
     assert (
         _named(headers["PhString.hpp"]["classes"])["PhPrefix"]["alias_of"] == "PhString"

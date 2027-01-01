@@ -208,7 +208,7 @@ Those measurements cannot attribute the packed result to the hash function.
 
 The `pipeline` command compares four verification strategies with the same
 CompactPilot D32 producer. It requests
-`PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` at automatic width and
+`PH_ONLINE_JIT_COMPILE_FLAGS.DeepPrefetchBatch` at automatic width and
 checks that RawDog returns width 16. D32 supports AVX2, AVX-512, NEON and
 SVE2. On supported ARM64 systems the example's explicit SVE2 cap enables
 gather prefetch. On ARM64, `PhOnlineJitMaxIsaAuto` selects NEON.

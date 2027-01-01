@@ -5,6 +5,8 @@ SPDX-License-Identifier: Apache-2.0
 
 --*/
 
+#include "OnlineJitFlagWord.hpp"
+
 #include <PerfectHash/PerfectHashOnlineJit.h>
 
 #include <cuda.h>
@@ -197,6 +199,39 @@ void CheckNvrtc(nvrtcResult res, const char *what) {
     std::exit(1);
   }
 }
+
+#ifdef PH_TEST_CCCL_INCLUDE
+void CheckNvrtcHeaders() {
+  const char *source = R"cuda(
+#include <PerfectHash/PerfectHashOnlineJit.h>
+#include <PerfectHash/PerfectHashCudaDeviceView.cuh>
+#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>
+
+extern "C" __global__ void CheckFlags(
+    const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR *Descriptor,
+    int *Result)
+{
+    *Result = IsValidPhOnlineJitCreateFlags(&Descriptor->Flags) &&
+              perfecthash::cuda::static_mphf_ref<uint32_t>::valid(*Descriptor);
+}
+)cuda";
+  const char *options[] = {"--std=c++17", "-I" PH_TEST_INCLUDE,
+                           "-I" PH_TEST_CCCL_INCLUDE};
+  nvrtcProgram program = nullptr;
+  CheckNvrtc(nvrtcCreateProgram(&program, source, "flags.cu", 0, nullptr, nullptr),
+             "nvrtcCreateProgram(headers)");
+  const auto result = nvrtcCompileProgram(program, 3, options);
+  if (result != NVRTC_SUCCESS) {
+    size_t size = 0;
+    CheckNvrtc(nvrtcGetProgramLogSize(program, &size), "header log size");
+    std::string log(size, '\0');
+    CheckNvrtc(nvrtcGetProgramLog(program, log.data()), "header log");
+    std::fprintf(stderr, "%s\n", log.c_str());
+  }
+  CheckNvrtc(nvrtcDestroyProgram(&program), "nvrtcDestroyProgram(headers)");
+  CheckNvrtc(result, "nvrtcCompileProgram(headers)");
+}
+#endif
 
 int SelectDefaultHeadlessNvrtcArch() {
 #if defined(PH_NVRTC_HAS_ARCH_QUERY)
@@ -427,9 +462,11 @@ void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table,
     // to verify host C++ `index_from_key` matches `PhOnlineJitIndex*Batch`!
     char *raw_src = nullptr;
     size_t src_size = 0;
+    PH_ONLINE_JIT_CUDA_SOURCE_FLAGS source_flags{};
+    source_flags.OmitKernels = 1;
     if (PhOnlineJitGetCudaSourceEx(
             table,
-            PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS,
+            &source_flags,
             &raw_src,
             &src_size) < 0 ||
         raw_src == nullptr) {
@@ -495,17 +532,17 @@ void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table,
       std::exit(1);
     }
 
-    // Also verify `OMIT_KERNELS | OMIT_TABLE_DATA` external-table fragment
+    // Also verify `OmitKernels and OmitTableData` external-table fragment
     // compiles under `-std=c++17 -pedantic-errors -Wall -Wextra` AND executes
     // `index_from_key` against exported `PhOnlineJitGetCudaTableData` (placed
     // at an intentionally 1-byte-unaligned offset for byte-addressed PilotMphf
     // tables).
     char *raw_ext_src = nullptr;
     size_t ext_src_size = 0;
+    source_flags.OmitTableData = 1;
     if (PhOnlineJitGetCudaSourceEx(
             table,
-            PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS |
-                PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA,
+            &source_flags,
             &raw_ext_src,
             &ext_src_size) < 0 ||
         raw_ext_src == nullptr) {
@@ -615,7 +652,7 @@ void RunCompilerSmokeChecks(PH_ONLINE_JIT_TABLE *table,
   if (fs::exists(PH_TEST_NVCC_COMPILER)) {
     char *raw_src = nullptr;
     size_t src_size = 0;
-    if (PhOnlineJitGetCudaSourceEx(table, 0u, &raw_src, &src_size) < 0 ||
+    if (PhOnlineJitGetCudaSourceEx(table, nullptr, &raw_src, &src_size) < 0 ||
         raw_src == nullptr) {
       std::fprintf(stderr, "PhOnlineJitGetCudaSourceEx(nvcc smoke) failed\n");
       fs::remove_all(temp_dir);
@@ -710,11 +747,11 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
                       const char *case_label,
                       bool probes_are_build_keys = false) {
   std::fprintf(stderr, "Testing %s\n", case_label);
-  const uint32_t src_flags =
-      omit_table_data ? PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA : 0u;
+  PH_ONLINE_JIT_CUDA_SOURCE_FLAGS src_flags{};
+  src_flags.OmitTableData = omit_table_data;
   char *raw_src = nullptr;
   size_t src_size = 0;
-  if (PhOnlineJitGetCudaSourceEx(table, src_flags, &raw_src, &src_size) < 0 ||
+  if (PhOnlineJitGetCudaSourceEx(table, &src_flags, &raw_src, &src_size) < 0 ||
       raw_src == nullptr) {
     std::fprintf(stderr,
                  "PhOnlineJitGetCudaSourceEx failed for %s\n",
@@ -1220,6 +1257,9 @@ void VerifyTableOnGpu(const CudaDriverApi &cu,
 }  // namespace
 
 int main() {
+#ifdef PH_TEST_CCCL_INCLUDE
+  CheckNvrtcHeaders();
+#endif
   PH_ONLINE_JIT_CONTEXT *raw_ph_ctx = nullptr;
   if (PhOnlineJitOpen(&raw_ph_ctx) < 0 || raw_ph_ctx == nullptr) {
     std::fprintf(stderr, "PhOnlineJitOpen failed\n");
@@ -1227,6 +1267,17 @@ int main() {
   }
   std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)> ph_ctx(
       raw_ph_ctx, &PhOnlineJitClose);
+
+  PH_ONLINE_JIT_CREATE_FLAGS pilot{};
+  pilot.CompactPilot = 1;
+  PH_ONLINE_JIT_CREATE_FLAGS sorted{};
+  sorted.SortKeys = 1;
+  auto split = sorted;
+  split.Bipartite = 1;
+  auto fast = sorted;
+  fast.FastRange = 1;
+  auto wide = fast;
+  wide.NoAssigned16 = 1;
 
   // Always run headless NVRTC PTX, NVCC embedded-table, and plain C++17
   // compile checks first so toolkit-only build hosts get compile coverage
@@ -1241,7 +1292,7 @@ int main() {
                                    PhOnlineJitHashMulshrolate4RX,
                                    smoke_keys.data(),
                                    smoke_keys.size(),
-                                   PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS,
+                                   &sorted,
                                    &raw_smoke) < 0) {
       std::fprintf(stderr, "PhOnlineJitCreateTable32Ex(smoke) failed\n");
       return 1;
@@ -1251,7 +1302,7 @@ int main() {
 
     char *raw_src = nullptr;
     size_t src_size = 0;
-    if (PhOnlineJitGetCudaSourceEx(smoke_tbl.get(), 0u, &raw_src, &src_size) <
+    if (PhOnlineJitGetCudaSourceEx(smoke_tbl.get(), nullptr, &raw_src, &src_size) <
             0 ||
         raw_src == nullptr) {
       std::fprintf(stderr, "PhOnlineJitGetCudaSourceEx(smoke) failed\n");
@@ -1293,7 +1344,7 @@ int main() {
                                    PhOnlineJitHashMulshrolate4RX,
                                    pilot_smoke_keys.data(),
                                    pilot_smoke_keys.size(),
-                                   PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                   &pilot,
                                    &raw_pilot_smoke) < 0) {
       std::fprintf(stderr, "PhOnlineJitCreateTable64Ex(pilot smoke) failed\n");
       return 1;
@@ -1304,7 +1355,7 @@ int main() {
     char *raw_pilot_src = nullptr;
     size_t pilot_src_size = 0;
     if (PhOnlineJitGetCudaSourceEx(
-            pilot_smoke_tbl.get(), 0u, &raw_pilot_src, &pilot_src_size) < 0 ||
+            pilot_smoke_tbl.get(), nullptr, &raw_pilot_src, &pilot_src_size) < 0 ||
         raw_pilot_src == nullptr) {
       std::fprintf(stderr, "PhOnlineJitGetCudaSourceEx(pilot smoke) failed\n");
       return 1;
@@ -1486,21 +1537,14 @@ int main() {
       probes32.push_back(keys32[(i * 37u) % keys32.size()]);
     }
 
-    const uint32_t kModes[] = {
-        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS,
-        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
-        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
-        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
-            PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
-            PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16,
-    };
+    const PH_ONLINE_JIT_CREATE_FLAGS kModes[] = {sorted, split, fast, wide};
     for (size_t m = 0; m < 4; ++m) {
       PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
       if (PhOnlineJitCreateTable32Ex(ph_ctx.get(),
                                      PhOnlineJitHashMulshrolate4RX,
                                      keys32.data(),
                                      keys32.size(),
-                                     kModes[m],
+                                     &kModes[m],
                                      &raw_tbl) < 0) {
         std::fprintf(stderr, "PhOnlineJitCreateTable32Ex failed mode=%zu\n", m);
         return 1;
@@ -1545,10 +1589,7 @@ int main() {
         PhOnlineJitHashXorShiftMultiplyRX,
         PhOnlineJitHashMultiplyXorShiftMultiplyRX,
     };
-    const uint32_t kNewHashModes[] = {
-        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS,
-        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
-    };
+    const PH_ONLINE_JIT_CREATE_FLAGS kNewHashModes[] = {sorted, fast};
     for (size_t h = 0; h < 2; ++h) {
       for (size_t m = 0; m < 2; ++m) {
         PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
@@ -1556,7 +1597,7 @@ int main() {
                                        kNewHashes[h],
                                        keys32.data(),
                                        keys32.size(),
-                                       kNewHashModes[m],
+                                       &kNewHashModes[m],
                                        &raw_tbl) < 0) {
           std::fprintf(stderr,
                        "PhOnlineJitCreateTable32Ex(new_hash=%zu,m=%zu) failed\n",
@@ -1623,12 +1664,14 @@ int main() {
         return 1;
       }
       PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
+      PH_ONLINE_JIT_CREATE_FLAGS keys_sorted{};
+      keys_sorted.KeysAreSorted = 1;
+      keys_sorted.FastRange = 1;
       if (PhOnlineJitCreateTable64Ex(ph_ctx.get(),
                                      cfg.hash,
                                      keys64_runs.data(),
                                      keys64_runs.size(),
-                                     PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
-                                         PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+                                     &keys_sorted,
                                      &raw_tbl) < 0) {
         std::fprintf(stderr, "PhOnlineJitCreateTable64Ex(runs) failed\n");
         return 1;
@@ -1714,12 +1757,14 @@ int main() {
                       keys64_pext.end());
 
     PH_ONLINE_JIT_TABLE *raw_tbl = nullptr;
+    PH_ONLINE_JIT_CREATE_FLAGS keys_sorted{};
+    keys_sorted.KeysAreSorted = 1;
+    keys_sorted.Bipartite = 1;
     if (PhOnlineJitCreateTable64Ex(ph_ctx.get(),
                                    PhOnlineJitHashMulshrolate4RX,
                                    keys64_pext.data(),
                                    keys64_pext.size(),
-                                   PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
-                                       PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+                                   &keys_sorted,
                                    &raw_tbl) < 0) {
       std::fprintf(stderr, "PhOnlineJitCreateTable64Ex(pext) failed\n");
       return 1;
@@ -1786,7 +1831,7 @@ int main() {
                                    PhOnlineJitHashMulshrolate4RX,
                                    pilot32_keys.data(),
                                    pilot32_keys.size(),
-                                   PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                   &pilot,
                                    &raw_tbl) < 0) {
       std::fprintf(stderr, "PhOnlineJitCreateTable32Ex(pilot32) failed\n");
       return 1;
@@ -1859,7 +1904,7 @@ int main() {
                                      PhOnlineJitHashMulshrolate4RX,
                                      master64.data(),
                                      2048,
-                                     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                     &pilot,
                                      &raw_t2k) < 0) {
         std::fprintf(stderr, "PhOnlineJitCreateTable64Ex(pilot64_2k) failed\n");
         return 1;
@@ -1909,7 +1954,7 @@ int main() {
                                      PhOnlineJitHashMulshrolate4RX,
                                      master64.data(),
                                      master64.size(),
-                                     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                     &pilot,
                                      &raw_t256k) < 0) {
         std::fprintf(stderr, "PhOnlineJitCreateTable64Ex(pilot64_256k) failed\n");
         return 1;
@@ -1966,26 +2011,26 @@ int main() {
     }
 
     auto verify = [&](const auto &keys, PH_ONLINE_JIT_HASH_FUNCTION hash,
-                      uint32_t flags, uint32_t downsize,
+                      const PH_ONLINE_JIT_CREATE_FLAGS &flags, uint32_t downsize,
                       uint32_t run_count = 0,
                       const std::vector<PH_KEY128> *pairs = nullptr) {
       using Key = typename std::decay_t<decltype(keys)>::value_type;
       PH_ONLINE_JIT_TABLE *raw = nullptr;
       const auto label = "hash=" + std::to_string(hash) +
-                         " flags=" + std::to_string(flags) +
+                         " flags=" + std::to_string(FlagWord(flags)) +
                          " width=" + std::to_string(sizeof(Key)) +
                          " downsize=" + std::to_string(downsize) +
                          " runs=" + std::to_string(run_count);
       int32_t hr;
       if (pairs) {
         hr = PhOnlineJitCreateTable128Ex(ph_ctx.get(), hash, pairs->data(),
-                                         pairs->size(), flags, &raw);
+                                         pairs->size(), &flags, &raw);
       } else if constexpr (sizeof(Key) == 4) {
         hr = PhOnlineJitCreateTable32Ex(ph_ctx.get(), hash, keys.data(),
-                                        keys.size(), flags, &raw);
+                                        keys.size(), &flags, &raw);
       } else {
         hr = PhOnlineJitCreateTable64Ex(ph_ctx.get(), hash, keys.data(),
-                                        keys.size(), flags, &raw);
+                                        keys.size(), &flags, &raw);
       }
       std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
           table(raw, &PhOnlineJitReleaseTable);
@@ -2031,11 +2076,9 @@ int main() {
     // Zero is a self-loop in the non-bipartite graph.
     auto nonzero = keys32;
     nonzero[0] = 1;
-    constexpr auto pilot = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
-    constexpr auto sorted = PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS;
     // The single zero key has no bits to extract, even at 64-bit width.
     verify(std::vector<uint64_t>{0}, PhOnlineJitHashMulshrolate4RX,
-           sorted | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+           split,
            PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS, 0);
     // Separate the 31 source bits into contiguous runs with gaps of
     // eight bits. The two-run fixture below covers every hash.
@@ -2068,29 +2111,32 @@ int main() {
                       PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashMulshrolate4RX,
                       PhOnlineJitHashXorShiftMultiplyRX,
                       PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
-      for (auto solve : {0u, PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE}) {
+      for (auto solve : {false, true}) {
         if (solve && !can_solve) {
           continue;
         }
-        verify(nonzero, hash, sorted | solve, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
-        verify(runs, hash, sorted | solve | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
-               PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS, 2);
+        auto mode = sorted;
+        mode.CudaSolve = solve;
+        verify(nonzero, hash, mode, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
+        mode.Bipartite = 1;
+        verify(runs, hash, mode, PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS, 2);
+        mode.Bipartite = 0;
+        mode.FastRange = 1;
         if (solve) {
-          verify(keys32, hash,
-                 sorted | solve | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
-                 PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
+          verify(keys32, hash, mode, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
         }
-        verify(scattered, hash, sorted | solve | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
-                   PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16,
-               PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX, 31);
+        mode.NoAssigned16 = 1;
+        verify(scattered, hash, mode, PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX, 31);
       }
       if (PhOnlineJitSetFastRangeOptions(ph_ctx.get(), 0.5, 2.5, 0) < 0) {
         return 1;
       }
-      for (auto width : {0u, PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16}) {
-        verify(keys32, hash, sorted | width, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
-        verify(runs, hash, sorted | width, PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS, 2);
-        verify(projected, hash, sorted | width, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE,
+      for (bool width : {false, true}) {
+        auto mode = sorted;
+        mode.NoAssigned16 = width;
+        verify(keys32, hash, mode, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
+        verify(runs, hash, mode, PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS, 2);
+        verify(projected, hash, mode, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE,
                0, &pairs);
       }
       if (PhOnlineJitSetFastRangeOptions(ph_ctx.get(), 0, 0, 0) < 0) {

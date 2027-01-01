@@ -156,10 +156,8 @@ struct Pilot {
     {
         PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Options{};
         Options.SizeOfStruct = sizeof(Options);
-        Options.Flags = PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
-        if (Ordered) {
-            Options.Flags |= PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS;
-        }
+        Options.Flags.SlotToRowId = 1;
+        Options.Flags.OrderedKeys = Ordered;
         const int Status = PhOnlineJitCreateTableFromDeviceKeys64Ex(
             Keys.Data, Keys.Size, &Options, &Owner);
         if (Status) {

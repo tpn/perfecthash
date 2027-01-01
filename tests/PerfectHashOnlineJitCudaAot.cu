@@ -407,7 +407,7 @@ VerifyBatches(
         }
     }
     if (FitsShared && sizeof(Key) == 8 && Descriptor.NumParts == 1 &&
-        Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) {
+        Descriptor.Flags.CompactPilot) {
         Ph::PLAN Normal{}, Stream{};
 
         Check(Ph::Prepare(Normal, Descriptor, Large, true, false),
@@ -529,9 +529,9 @@ VerifyAot(
         }
         Corrupt = Descriptor;
     };
-    if (Descriptor.Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) {
+    if (Descriptor.Flags.FastRange) {
         const auto Total = uint32_t(Descriptor.Info.NumberOfTableElements);
-        Corrupt.Flags &= ~PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
+        Corrupt.Flags.Bipartite = 0;
         Reject("FastRange without bipartite flag");
         ++Corrupt.SecondOffset;
         Reject("FastRange bank sum does not match table");
@@ -544,12 +544,12 @@ VerifyAot(
         Corrupt.SecondOffset = UINT32_MAX;
         Corrupt.Info.HashMask = Total + 1;
         Reject("FastRange bank sum wrapping at 32 bits");
-    } else if (Descriptor.Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) {
+    } else if (Descriptor.Flags.Bipartite) {
         --Corrupt.SecondOffset;
         ++Corrupt.Info.HashMask;
         Reject("unequal power-of-two banks");
     }
-    if (Descriptor.Flags != PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+    if (!Descriptor.Flags.CompactPilot &&
         Descriptor.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE) {
         Corrupt.DownsizeMode = PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS;
         Reject("downsized mode on 32-bit CHM table");
@@ -655,10 +655,10 @@ VerifyAot(
         std::exit(1);
     }
 
-    if (Descriptor.Flags != PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+    if (!Descriptor.Flags.CompactPilot &&
         (OrderedKeys || AllMembers)) {
         const bool Fast =
-            (Descriptor.Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) != 0;
+            Descriptor.Flags.FastRange != 0;
         const bool Wide = Descriptor.Info.AssignedElementSizeInBytes == 4;
         Check(cudaMemset(Out, 0xA5, Bytes), "clear legacy helper results");
         auto DispatchLegacy = [&](auto KeyTag, auto ElemTag) {
@@ -722,7 +722,7 @@ VerifyAot(
     }
 
     if (OrderedKeys &&
-        Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) {
+        Descriptor.Flags.CompactPilot) {
         const PH_ONLINE_JIT_CUDA_DEVICE_TABLE DeviceTable{
             sizeof(PH_ONLINE_JIT_CUDA_DEVICE_TABLE), 0, Descriptor, Table,
             OrderedKeys, nullptr};
@@ -878,7 +878,7 @@ VerifyAot(
                 std::fprintf(stderr, "[%s] accepted corrupt replacement\n", Label);
                 std::exit(1);
             }
-            if (Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+            if (Descriptor.Flags.CompactPilot &&
                 Ph::Launch(Plan, static_cast<const uint8_t *>(Table) + 1,
                            Keys, Out, OrderedKeys) != cudaErrorInvalidValue) {
                 std::fprintf(stderr, "[%s] accepted misaligned pilot image\n",

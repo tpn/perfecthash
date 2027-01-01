@@ -19,6 +19,11 @@ Abstract:
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
 #endif
+//
+// The adapter reuses the library's compiler flags but imports its JIT API.
+//
+
+#undef PERFECT_HASH_ONLINE_JIT_BUILD
 #include "stdafx.h"
 #include <dlfcn.h>
 #include <PerfectHash/PerfectHashOnlineJit.h>
@@ -78,12 +83,15 @@ BenchLoad(
     PTABLE_INFO_ON_DISK Saved;
     PTABLE_INFO_ON_DISK Actual;
     PH_ONLINE_JIT_HASH_FUNCTION Hash;
-    ULONG Flags;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = {0};
     ULONG Seeds[8];
     WCHAR Buffer[4096];
     UNICODE_STRING Name;
     SIZE_T Length;
 
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+        return NULL;
+    }
     Length = mbstowcs(Buffer, Path, ARRAYSIZE(Buffer));
     if (Length >= ARRAYSIZE(Buffer)) {
         return NULL;
@@ -152,19 +160,16 @@ BenchLoad(
         goto Error;
     }
 
-    Flags = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
-            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
-    if (!Disk->State.UsingAssigned16) {
-        Flags |= PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16;
-    }
-    Flags |= Disk->State.UsingCacheSkew ?
-             PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW :
-             PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW;
+    Flags.FastRange = TRUE;
+    Flags.KeysAreSorted = TRUE;
+    Flags.NoAssigned16 = !Disk->State.UsingAssigned16;
+    Flags.CacheSkew = Disk->State.UsingCacheSkew;
+    Flags.DisableCacheSkew = !Disk->State.UsingCacheSkew;
     Result = PhOnlineJitCreateTable32Ex(Handle->Context,
                                         Hash,
                                         Keys,
                                         Count,
-                                        Flags,
+                                        &Flags,
                                         &Handle->Online);
     if (Result != S_OK) {
         goto Error;
@@ -237,17 +242,19 @@ BenchCompile(
 {
     HRESULT Result;
     PH_ONLINE_JIT_BACKEND Backend;
+    PH_ONLINE_JIT_COMPILE_FLAGS Flags = {0};
     ULONG Effective;
     PPERFECT_HASH_TABLE_JIT Jit;
 
     Handle->Compiled = FALSE;
+    Flags.StrictVectorWidth = TRUE;
     Result = PhOnlineJitCompileTableEx(
         Handle->Context,
         Handle->Online,
         PhOnlineJitBackendRawDogJit,
         Width,
         PhOnlineJitMaxIsaAuto,
-        PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+        &Flags,
         &Backend,
         &Effective
     );

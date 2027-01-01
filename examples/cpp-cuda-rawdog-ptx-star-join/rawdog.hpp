@@ -50,9 +50,9 @@ std::string rawdog_ptx(const Table* tables, bool stage,
         const auto name = "dim" + std::to_string(i);
         PH_ONLINE_JIT_CUDA_PTX_OPTIONS opts{};
         opts.SizeOfStruct = sizeof(opts);
-        opts.Flags = PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS |
-                     PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS |
-                     PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP;
+        opts.Flags.OmitKernels = 1;
+        opts.Flags.BakeDevicePointers = 1;
+        opts.Flags.CheckMembership = 1;
         opts.TargetSmMajor = target / 10;
         opts.TargetSmMinor = target % 10;
         opts.SymbolPrefix = name.c_str();

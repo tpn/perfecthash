@@ -20,7 +20,8 @@ extern "C" int32_t PhOnlineJitIndex64Batch(PH_ONLINE_JIT_TABLE *,
 #elif defined(GAME_OVERRIDE_PhOnlineJitCompileTableEx)
 extern "C" int32_t PhOnlineJitCompileTableEx(
     PH_ONLINE_JIT_CONTEXT *, PH_ONLINE_JIT_TABLE *, PH_ONLINE_JIT_BACKEND,
-    uint32_t, PH_ONLINE_JIT_MAX_ISA, uint32_t, PH_ONLINE_JIT_BACKEND *, uint32_t *)
+    uint32_t, PH_ONLINE_JIT_MAX_ISA, PCPH_ONLINE_JIT_COMPILE_FLAGS,
+    PH_ONLINE_JIT_BACKEND *, uint32_t *)
 {
     std::abort();
 }

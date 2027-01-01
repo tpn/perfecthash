@@ -759,7 +759,7 @@ def advise_configuration(
                 )
                 if effective_count >= 250_000 or probe_pattern == "vector-batch":
                     rationale.append(
-                        "Enable PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH "
+                        "Enable CompileFlags.DeepPrefetchBatch "
                         "on x64/ARM64 to pipeline a 32-key RawDog lookahead "
                         "ring across DRAM-bound batches."
                     )
@@ -1071,7 +1071,7 @@ def advise_configuration(
                     code="pilot-aes",
                     message=(
                         "For CPU-only online tables, benchmark "
-                        "PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES (pilot_aes=True). "
+                        "CreateFlags.PilotAes (pilot_aes=True). "
                         "128-bit D32 lookups ran about 1.2x to 2.8x faster on "
                         "x86 AES-NI/VAES and Arm64 FEAT_AES. Keep the default "
                         "mapping for export."
@@ -1083,9 +1083,9 @@ def advise_configuration(
                     severity="info",
                     code="pilot-first-projection",
                     message=(
-                        "Without AES, try PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64 "
+                        "Without AES, try CreateFlags.PilotTryLow64 "
                         "(pilot_try_low64=True) or "
-                        "PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD "
+                        "CreateFlags.PilotTryFold "
                         "(pilot_try_fold=True), never both. "
                         "A collision triggers the normal projection planner. "
                         "Trying the low word first built one million unsorted "
@@ -1615,7 +1615,7 @@ def _build_snippets(
     elif algorithm == "Chm02" and lifecycle == "online-jit":
         python_cli = (
             "# Note: GPU Chm02 solving runs via PerfectHashCreate or "
-            "PerfectHashOnlineJit.h (CUDA_SOLVE).\n"
+            "PerfectHashOnlineJit.h (CreateFlags.CudaSolve).\n"
             f"# CPU chm01 equivalent:\n{python_cli}"
         )
 
@@ -1653,25 +1653,40 @@ def _build_snippets(
 
     create_flags: list[str] = []
     if compact_pilot:
-        create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT")
+        create_flags.append("CompactPilot")
         if native_wide:
             create_flags.append(
-                "PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64"
-                if platform == "portable"
-                else "PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES"
+                "PilotTryLow64" if platform == "portable" else "PilotAes"
             )
     elif fast_range:
-        create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE")
+        create_flags.append("FastRange")
     elif bipartite:
-        create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE")
+        create_flags.append("Bipartite")
     if algorithm == "Chm02":
-        create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE")
-    flag_expr = " | ".join(create_flags) if create_flags else "0u"
+        create_flags.append("CudaSolve")
+    create_decl = "PH_ONLINE_JIT_CREATE_FLAGS CreateFlags = {0};\n"
+    create_setup = (
+        "if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {\n"
+        "    return -1;\n"
+        "}\n"
+    ) + "".join(f"CreateFlags.{field} = 1;\n" for field in create_flags)
+    open_context = "Status = PhOnlineJitOpen(&Ctx);\n"
     solve_options = ""
     if algorithm == "Chm01":
-        solve_options = "PhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\n"
+        solve_options = "PhOnlineJitSetMaxSolveAttempts(Ctx, 4096)"
     elif algorithm == "Chm02":
-        solve_options = "PhOnlineJitSetCudaSolveOptions(Ctx, 0, 1, 4096);\n"
+        solve_options = "PhOnlineJitSetCudaSolveOptions(Ctx, 0, 1, 4096)"
+    if solve_options:
+        solve_options = f"if (Status == 0) {{\n    Status = {solve_options};\n}}\n"
+    compile_call = (
+        ""
+        if platform == "portable"
+        else "if (Status == 0) {\n"
+        "    Status = PhOnlineJitCompileTable(\n"
+        "        Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n"
+        "}\n"
+    )
+    cleanup = "PhOnlineJitReleaseTable(Table);\nPhOnlineJitClose(Ctx);\nreturn Status;"
 
     if algorithm in {"PhString", "PhPrefix"}:
         query_fn = "PhPrefixLongest" if algorithm == "PhPrefix" else "PhStringFind"
@@ -1686,68 +1701,61 @@ def _build_snippets(
         )
     elif native_wide:
         lookup = "PhOnlineJitFind128Batch" if checked else "PhOnlineJitIndex128Batch"
-        compile_call = (
-            ""
-            if platform == "portable"
-            else "if (Status == 0) {\n"
-            "    Status = PhOnlineJitCompileTable(\n"
-            "        Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n"
-            "}\n"
-        )
         c_cpp = (
             "#include <PerfectHash/PerfectHashOnlineJit.h>\n\n"
             "PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n"
             "PH_ONLINE_JIT_TABLE *Table = NULL;\n"
-            "int32_t Status = PhOnlineJitOpen(&Ctx);\n"
+            "int32_t Status;\n"
+            f"{create_decl}{create_setup}{open_context}"
             "if (Status == 0) {\n"
             "    Status = PhOnlineJitCreateTable128Ex(\n"
             f"        Ctx, PhOnlineJitHash{hash_function}, Keys128, Count,\n"
-            f"        {flag_expr}, &Table);\n"
+            "        &CreateFlags, &Table);\n"
             "}\n"
             f"{compile_call}"
             "if (Status == 0) {\n"
             f"    Status = {lookup}(Table, ProbeKeys128, ProbeCount, OutSlots);\n"
             "}\n"
-            "PhOnlineJitReleaseTable(Table);\n"
-            "PhOnlineJitClose(Ctx);\n"
-            "return Status;"
+            f"{cleanup}"
         )
     elif key_domain == "u128-wide":
         proj_bits = "64" if compact_pilot else "32"
-        compile_call = (
-            ""
-            if platform == "portable"
-            else "PhOnlineJitCompileTable("
-            "Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n"
-        )
         c_cpp = (
             "#include <PerfectHash/PerfectHashOnlineJit.h>\n\n"
             "PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n"
             "PH_ONLINE_JIT_TABLE *Table = NULL;\n"
-            "PH_DOWNSIZE_PLAN128 Plan = {0};\n"
-            f"PhOnlineJitOpen(&Ctx);\n{solve_options}"
-            f"int32_t Status = PhDownsizeKeys128(Ctx, Keys128, Count, {proj_bits}, "
-            "&Plan, ProjectedKeys);\n"
-            "if (Status != 0) {\n"
-            "    PhOnlineJitClose(Ctx);\n"
-            "    return Status;\n"
+            "PH_DOWNSIZE_PLAN128 Plan;\n"
+            "int32_t Status;\n"
+            f"{create_decl}{create_setup}{open_context}{solve_options}"
+            "if (Status == 0) {\n"
+            "    Status = PhDownsizeKeys128(\n"
+            f"        Ctx, Keys128, Count, {proj_bits}, &Plan, ProjectedKeys);\n"
             "}\n"
-            f"PhOnlineJitCreateTable{proj_bits}Ex(\n"
-            f"    Ctx, PhOnlineJitHash{hash_function}, ProjectedKeys, Count,\n"
-            f"    {flag_expr}, &Table);\n"
+            "if (Status == 0) {\n"
+            f"    Status = PhOnlineJitCreateTable{proj_bits}Ex(\n"
+            f"        Ctx, PhOnlineJitHash{hash_function}, ProjectedKeys, Count,\n"
+            "        &CreateFlags, &Table);\n"
+            "}\n"
             f"{compile_call}"
-            "// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 "
-            "for exact membership."
+            "if (Status == 0) {\n"
+            "    // Probe the first member. For arbitrary probes, verify the\n"
+            "    // original 128-bit key against the key stored at the slot.\n"
+            f"    Status = PhOnlineJitIndex{proj_bits}("
+            "Table, ProjectedKeys[0], OutSlots);\n"
+            "}\n"
+            f"{cleanup}"
         )
     else:
         width = "64" if is_64 else "32"
 
         is_big_batch = probe_pattern == "vector-batch" or key_count >= 250_000
-        compile_flags = "0u"
-        if compact_pilot and is_big_batch:
-            compile_flags = "PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH"
-        elif is_big_batch:
-            compile_flags = "PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH"
+        compile_decl = compile_setup = ""
+        compile_arg = "NULL"
+        if is_big_batch and platform != "portable":
+            field = "DeepPrefetchBatch" if compact_pilot else "PrefetchBatch"
+            compile_decl = "PH_ONLINE_JIT_COMPILE_FLAGS CompileFlags = {0};\n"
+            compile_setup = f"CompileFlags.{field} = 1;\n"
+            compile_arg = "&CompileFlags"
 
         isa_cap = (
             "PhOnlineJitMaxIsaNeon" if platform == "arm64" else "PhOnlineJitMaxIsaAuto"
@@ -1755,38 +1763,51 @@ def _build_snippets(
         compile_call = (
             ""
             if platform == "portable"
-            else "PhOnlineJitCompileTableEx(\n"
-            f"    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, {isa_cap},\n"
-            f"    {compile_flags}, NULL, NULL);\n"
+            else "if (Status == 0) {\n"
+            "    // Propagate JIT failures. Omit this block for portable lookup.\n"
+            "    Status = PhOnlineJitCompileTableEx(\n"
+            f"        Ctx, Table, PhOnlineJitBackendRawDogJit, 16, {isa_cap},\n"
+            f"        {compile_arg}, NULL, NULL);\n"
+            "}\n"
         )
+        lookup_decl = ""
         if checked:
-            lookup_tail = (
+            lookup_decl = (
                 "PH_ONLINE_JIT_VERIFY Verify = "
                 f"{{sizeof(Verify), 0, Count, OrderedKeys{width}, "
                 "SlotToRowId, NULL, NULL};\n"
-                f"PhOnlineJitLookupExact{width}("
-                "Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n"
-                "// Non-members write UINT32_MAX to OutRows[i]."
+            )
+            lookup_tail = (
+                "    // Non-members write UINT32_MAX to OutRows[i].\n"
+                f"    Status = PhOnlineJitLookupExact{width}(\n"
+                "        Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n"
             )
         elif probe_pattern == "vector-batch":
             lookup_tail = (
-                f"PhOnlineJitIndex{width}Batch("
-                "Table, ProbeKeys, ProbeCount, OutSlots);"
+                f"    Status = PhOnlineJitIndex{width}Batch(\n"
+                "        Table, ProbeKeys, ProbeCount, OutSlots);\n"
             )
         else:
             lookup_tail = (
-                f"uint32_t Slot = 0;\n"
-                f"PhOnlineJitIndex{width}(Table, ProbeKey, &Slot);"
+                f"    Status = PhOnlineJitIndex{width}(Table, ProbeKey, OutSlots);\n"
             )
         c_cpp = (
             "#include <PerfectHash/PerfectHashOnlineJit.h>\n\n"
             "PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n"
             "PH_ONLINE_JIT_TABLE *Table = NULL;\n"
-            f"PhOnlineJitOpen(&Ctx);\n{solve_options}"
-            f"PhOnlineJitCreateTable{width}Ex(\n"
-            f"    Ctx, PhOnlineJitHash{hash_function}, Keys, Count,\n"
-            f"    {flag_expr}, &Table);\n"
-            f"{compile_call}{lookup_tail}"
+            "int32_t Status;\n"
+            f"{create_decl}{compile_decl}{lookup_decl}"
+            f"{create_setup}{compile_setup}{open_context}{solve_options}"
+            "if (Status == 0) {\n"
+            f"    Status = PhOnlineJitCreateTable{width}Ex(\n"
+            f"        Ctx, PhOnlineJitHash{hash_function}, Keys, Count,\n"
+            "        &CreateFlags, &Table);\n"
+            "}\n"
+            f"{compile_call}"
+            "if (Status == 0) {\n"
+            f"{lookup_tail}"
+            "}\n"
+            f"{cleanup}"
         )
 
     if platform == "portable":
@@ -1847,7 +1868,7 @@ def _build_snippets(
     elif algorithm == "Chm02":
         python_api = (
             "# Note: Python build_table() solves on CPU (Chm01 / CompactPilot).\n"
-            "# Use PerfectHashOnlineJit.h (CUDA_SOLVE) for GPU Chm02 solving:\n"
+            "# Use CreateFlags.CudaSolve in PerfectHashOnlineJit.h for GPU Chm02.\n"
             f"{python_api}"
         )
 
@@ -1855,10 +1876,12 @@ def _build_snippets(
         cuda_cpp = (
             "#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n\n"
             "// Use the verified host Plan for these PH_KEY128 keys (64-bit output).\n"
-            "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {sizeof(Opts)};\n"
-            "Opts.Flags = PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;\n"
+            "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts{};\n"
+            "Opts.SizeOfStruct = sizeof(Opts);\n"
+            "Opts.Flags.SlotToRowId = 1;\n"
             "PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n"
-            "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap = {sizeof(Snap)};\n"
+            "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap{};\n"
+            "Snap.SizeOfStruct = sizeof(Snap);\n"
             "perfecthash::cuda::device_view128 View{};\n"
             "if (PhOnlineJitCreateTableFromDeviceKeys128Ex(\n"
             "        d_keys, count, &Plan, &Opts, &GpuTable) == 0) {\n"
@@ -1882,19 +1905,20 @@ def _build_snippets(
             )
         )
         build_flags = (
-            "PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS | "
-            "PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID"
+            "Opts.Flags.OrderedKeys = 1;\nOpts.Flags.SlotToRowId = 1;\n"
             if checked
-            else "0u"
+            else ""
         )
         cuda_cpp = (
             "#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n\n"
-            "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {sizeof(Opts)};\n"
-            f"Opts.Flags = {build_flags};\n"
+            "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts{};\n"
+            "Opts.SizeOfStruct = sizeof(Opts);\n"
+            f"{build_flags}"
             "PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n"
             f"PhOnlineJitCreateTableFromDeviceKeys{cuda_width}Ex("
             "d_keys, count, &Opts, &GpuTable);\n"
-            "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap = {sizeof(Snap)};\n"
+            "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap{};\n"
+            "Snap.SizeOfStruct = sizeof(Snap);\n"
             "PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap);\n"
             f"perfecthash::cuda::static_mphf_ref<{cuda_type}> View{{}};\n"
             f"perfecthash::cuda::static_mphf_ref<{cuda_type}>::make("
@@ -1906,7 +1930,8 @@ def _build_snippets(
         ordered_arg = "d_ordered_build_keys" if checked else "nullptr"
         cuda_cpp = (
             "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\n"
-            "PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\n"
+            "PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc{};\n"
+            "Desc.SizeOfStruct = sizeof(Desc);\n"
             "PhOnlineJitGetCudaTableDescriptor(Table, &Desc);\n"
             "perfecthash::cuda::PLAN Plan{};\n"
             "perfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\n"
