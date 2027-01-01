@@ -15,6 +15,68 @@ fn linked_hash_abi_version() {
     );
 }
 
+#[cfg(perfecthash_bundled)]
+#[test]
+fn flag_pointers_across_host_calls() {
+    use std::ptr::{null, null_mut};
+    use PH_ONLINE_JIT_CREATE_FLAGS as Create;
+
+    let keys = [1u32, 3, 5, 7];
+    let values = [0u32, 42, u32::MAX, 42];
+    let flags = Create::FAST_RANGE | Create::KEYS_ARE_SORTED;
+    let mut context = null_mut();
+    let mut table = null_mut();
+    let mut value = 0;
+    let mut source = null_mut();
+
+    // SAFETY: One thread owns the context, all inputs live through their
+    // calls and each output has writable storage of the declared type.
+    unsafe {
+        assert_eq!(
+            PhOnlineJitGetHashAbiVersion(),
+            PH_ONLINE_JIT_HASH_ABI_VERSION
+        );
+        assert_eq!(PhOnlineJitOpen(&mut context), 0);
+        assert_eq!(PhOnlineJitSetMaxConcurrency(context, 1), 0);
+        let fixed = PH_ONLINE_JIT_BEST_GRAPH_FLAGS::FIXED_ATTEMPTS;
+        assert_eq!(
+            PhOnlineJitSetBestGraphOptions32(context, 1, 32, &fixed, null(), 0),
+            0
+        );
+        assert_eq!(
+            PhOnlineJitSetBestGraphOptions64(context, 0, 0, null(), null(), 0),
+            0
+        );
+        assert_eq!(
+            PhOnlineJitCreateTable32WithOutputs32(
+                context,
+                PhOnlineJitHashMultiplyShiftRX,
+                keys.as_ptr(),
+                keys.len() as u64,
+                &flags,
+                values.as_ptr(),
+                &mut table,
+            ),
+            0
+        );
+        assert_eq!(PhOnlineJitGetOutput32(table, keys[2].into(), &mut value), 0);
+        assert_eq!(value, values[2]);
+        assert_eq!(
+            PhOnlineJitGetCudaSourceEx(
+                table,
+                &PH_ONLINE_JIT_CUDA_SOURCE_FLAGS::OMIT_KERNELS,
+                &mut source,
+                null_mut(),
+            ),
+            0
+        );
+        assert!(!source.is_null());
+        PhOnlineJitFreeCudaSource(source);
+        PhOnlineJitReleaseTable(table);
+        PhOnlineJitClose(context);
+    }
+}
+
 #[test]
 fn fold_matches_native_vectors() {
     // Same pair and seed as tests/PilotDeviceBuildTests.cu.
@@ -30,6 +92,7 @@ fn header_matches_bindings() {
     let mut source = String::from(
         r#"/*++ Generated OnlineJit ABI checks. --*/
 #include <PerfectHash/PerfectHashOnlineJit.h>
+#include <stdio.h>
 #define CHECK(Expr, Value) _Static_assert((Expr) == (Value), #Expr)
 "#,
     );
@@ -57,6 +120,13 @@ fn header_matches_bindings() {
         };
     }
 
+    layout!(PH_ONLINE_JIT_CREATE_FLAGS, AsULong);
+    layout!(PH_ONLINE_JIT_COMPILE_FLAGS, AsULong);
+    layout!(PH_ONLINE_JIT_CUDA_SOURCE_FLAGS, AsULong);
+    layout!(PH_ONLINE_JIT_BEST_GRAPH_FLAGS, AsULong);
+    layout!(PH_ONLINE_JIT_CUDA_PTX_FLAGS, AsULong);
+    layout!(PH_ONLINE_JIT_CUDA_BUILD_FLAGS, AsULong);
+    layout!(PH_ONLINE_JIT_CPU_AFFINITY_FLAGS, AsULong);
     layout!(PH_ONLINE_JIT_HASH_FUNCTION);
     layout!(PH_ONLINE_JIT_BACKEND);
     layout!(PH_ONLINE_JIT_MAX_ISA);
@@ -124,6 +194,36 @@ fn header_matches_bindings() {
         NumberOfFailedAttempts,
         NumberOfSolutionsFound,
     );
+    layout!(
+        PH_ONLINE_JIT_CUDA_BUILD_OPTIONS,
+        SizeOfStruct,
+        Flags,
+        BaseSeed,
+        Stream,
+        Resource,
+        HostControl,
+        OrderedKeys,
+        SlotToRowId,
+    );
+    layout!(
+        PH_ONLINE_JIT_CPU_AFFINITY_INFO,
+        SizeOfStruct,
+        Flags,
+        WorkingSetSizeInBytes,
+        RecommendedGroupMask,
+        RecommendedCpuId,
+        RecommendedProcessorGroup,
+        RecommendedGroupProcessorIndex,
+        Reserved,
+        PermittedCpuCount,
+        RecommendedMatchingCpuCount,
+        L1DataCacheSizeInBytes,
+        L2MaxCoreSizeInBytes,
+        L3MinSliceSizeInBytes,
+        L3MaxSliceSizeInBytes,
+        RecommendedL3SizeInBytes,
+        Reserved2,
+    );
     layout!(PH_ONLINE_JIT_ENTRY32, Key, Row);
     layout!(PH_ONLINE_JIT_ENTRY64, Key, Row, Reserved);
     layout!(
@@ -153,26 +253,6 @@ fn header_matches_bindings() {
         PhOnlineJitMaxIsaNeon,
         PhOnlineJitMaxIsaSve,
         PhOnlineJitMaxIsaSve2,
-        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS,
-        PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER,
-        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
-        PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16,
-        PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
-        PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
-        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
-        PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS,
-        PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE,
-        PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
-        PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
-        PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH,
-        PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS,
-        PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA,
-        PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS,
-        PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS,
-        PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO,
-        PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP,
-        PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED,
-        PH_ONLINE_JIT_CUDA_PTX_FLAG_DIRECT_ONLY,
         PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF,
         PH_ONLINE_JIT_HASH_ABI_VERSION,
         PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS,
@@ -185,39 +265,112 @@ fn header_matches_bindings() {
         PH_ONLINE_JIT_CUDA_DOWNSIZE_WIDE,
     );
 
-    #[cfg(perfecthash_cache_skew)]
-    constants!(
-        PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW,
-        PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW,
-    );
-    #[cfg(perfecthash_large_pages)]
-    constants!(
-        PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES,
-        PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES,
-    );
-    #[cfg(perfecthash_pilot_aes)]
-    constants!(PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES);
     #[cfg(perfecthash_pilot_projection)]
-    {
-        constants!(
-            PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64,
-            PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD,
-        );
-        check!(
-            "PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER",
-            format_args!("{PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER}ULL")
-        );
-    }
+    check!(
+        "PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER",
+        format_args!("{PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER}ULL")
+    );
     check!(
         "PH_ONLINE_JIT_TAG8(UINT64_MAX)",
         PH_ONLINE_JIT_TAG8(u64::MAX)
     );
 
+    // Bitfield reads are not constant expressions in C. Run the checks
+    // in a standalone C program built by this test, never by build.rs.
+    source.push_str("int\nmain(\n    void\n    )\n{\n");
+    macro_rules! bits {
+        ($ty:ident, $($(#[$attr:meta])* $field:ident => $flag:ident),+ $(,)?) => {
+            $(
+                $(#[$attr])*
+                writeln!(
+                    source,
+                    r#"    {{
+        {0} Flags = {{ 0 }};
+        Flags.{1} = 1;
+        if (Flags.AsULong != {2}) {{
+            fprintf(stderr, "{0}.{1} mismatch\n");
+            return 1;
+        }}
+    }}"#,
+                    stringify!($ty),
+                    stringify!($field),
+                    $ty::$flag.AsULong,
+                ).unwrap();
+            )+
+        };
+    }
+    bits!(
+        PH_ONLINE_JIT_CREATE_FLAGS,
+        SortKeys => SORT_KEYS,
+        PreserveKeyOrder => PRESERVE_KEY_ORDER,
+        KeysAreSorted => KEYS_ARE_SORTED,
+        NoAssigned16 => NO_ASSIGNED16,
+        Bipartite => BIPARTITE,
+        FastRange => FAST_RANGE,
+        CompactPilot => COMPACT_PILOT,
+        DisableOddSeeds => DISABLE_ODD_SEEDS,
+        CudaSolve => CUDA_SOLVE,
+        #[cfg(perfecthash_cache_skew)]
+        CacheSkew => CACHE_SKEW,
+        #[cfg(perfecthash_cache_skew)]
+        DisableCacheSkew => DISABLE_CACHE_SKEW,
+        #[cfg(perfecthash_large_pages)]
+        LargePages => LARGE_PAGES,
+        #[cfg(perfecthash_large_pages)]
+        DisableLargePages => DISABLE_LARGE_PAGES,
+        #[cfg(perfecthash_pilot_projection)]
+        PilotTryLow64 => PILOT_TRY_LOW64,
+        #[cfg(perfecthash_pilot_projection)]
+        PilotTryFold => PILOT_TRY_FOLD,
+        #[cfg(perfecthash_pilot_aes)]
+        PilotAes => PILOT_AES,
+    );
+    bits!(
+        PH_ONLINE_JIT_COMPILE_FLAGS,
+        StrictVectorWidth => STRICT_VECTOR_WIDTH,
+        PrefetchBatch => PREFETCH_BATCH,
+        DeepPrefetchBatch => DEEP_PREFETCH_BATCH,
+    );
+    bits!(
+        PH_ONLINE_JIT_CUDA_SOURCE_FLAGS,
+        OmitKernels => OMIT_KERNELS,
+        OmitTableData => OMIT_TABLE_DATA,
+    );
+    bits!(
+        PH_ONLINE_JIT_BEST_GRAPH_FLAGS,
+        FixedAttempts => FIXED_ATTEMPTS,
+        TuneBestGraph => TUNE_BEST_GRAPH,
+        TuneWithScore => TUNE_WITH_SCORE,
+        Shortlist5 => SHORTLIST_5,
+    );
+    bits!(
+        PH_ONLINE_JIT_CUDA_PTX_FLAGS,
+        OmitKernels => OMIT_KERNELS,
+        BakeDevicePointers => BAKE_DEVICE_POINTERS,
+        StreamIo => STREAM_IO,
+        CheckMembership => CHECK_MEMBERSHIP,
+        Parameterized => PARAMETERIZED,
+        DirectOnly => DIRECT_ONLY,
+    );
+    bits!(
+        PH_ONLINE_JIT_CUDA_BUILD_FLAGS,
+        OrderedKeys => ORDERED_KEYS,
+        SlotToRowId => SLOT_TO_ROW_ID,
+    );
+    bits!(
+        PH_ONLINE_JIT_CPU_AFFINITY_FLAGS,
+        HasRecommendation => HAS_RECOMMENDATION,
+        AsymmetricL3 => ASYMMETRIC_L3,
+        PreferLargeL3 => PREFER_LARGE_L3,
+    );
+    source.push_str("    return 0;\n}\n");
+
     let out = Path::new(env!("OUT_DIR"));
     let path = out.join("abi.c");
+    let exe = out.join(format!("abi-check{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&path, source).unwrap();
     let target = env!("PERFECTHASH_TARGET");
-    cc::Build::new()
+    let compiler = cc::Build::new()
         .cargo_metadata(false)
         .host(target)
         .target(target)
@@ -225,7 +378,17 @@ fn header_matches_bindings() {
         .opt_level(0)
         .std("c11")
         .include(env!("PERFECTHASH_HEADER_DIR"))
-        .file(path)
-        .try_compile_intermediates()
-        .expect("OnlineJit ABI mismatch or C compiler error");
+        .get_compiler();
+    let mut build = compiler.to_command();
+    build.current_dir(out).arg(&path);
+    if compiler.is_like_msvc() {
+        build.arg(format!("/Fe{}", exe.display()));
+    } else {
+        build.arg("-o").arg(&exe);
+    }
+    assert!(
+        build.status().unwrap().success(),
+        "OnlineJit ABI mismatch or C compiler error"
+    );
+    assert!(std::process::Command::new(&exe).status().unwrap().success());
 }

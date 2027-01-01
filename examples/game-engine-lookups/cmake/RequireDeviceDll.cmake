@@ -8,6 +8,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/GameRuntime.cmake")
 # actually be staged. Check every API used by either core client.
 function(require_core_exports dll)
     ph_check_exports("${dll}" valid
+        PhOnlineJitGetHashAbiVersion
         PhOnlineJitOpen PhOnlineJitClose PhOnlineJitCreateTable64Ex
         PhOnlineJitIndex64 PhOnlineJitGetTableMetrics PhOnlineJitCompileTable
         PhOnlineJitReleaseTable PhDownsizeKeys128 PhOnlineJitCreateTable128Ex

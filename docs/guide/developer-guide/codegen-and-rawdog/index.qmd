@@ -235,8 +235,8 @@ Each helper appends the opcode, ModRM and immediate bytes. The branches on `Spec
 
 `PhOnlineJitCompileTableEx` tries vector widths 16, 8, 4 and then scalar unless the caller asks for strict width. Batch calls route as follows:
 
-- `PhOnlineJitIndex32Batch` on a CHM table calls the native batch kernel, or the portable prefetch pipeline when the table was compiled with `PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH`. The portable pipeline prefetches 32 keys ahead (`PH_CHM_PREFETCH_DISTANCE`) and applies to batches of at least 64 keys.
-- On a CompactPilot table it calls the pilot kernel. `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` selects the [D32]{.ph-term-tip data-ph-tip="d32-prefetch"} variant, which keeps a 32-key ring of hashes in flight at vector width 16.
+- `PhOnlineJitIndex32Batch` on a CHM table calls the native batch kernel, or the portable prefetch pipeline when the table was compiled with `Flags.PrefetchBatch`. The portable pipeline prefetches 32 keys ahead (`PH_CHM_PREFETCH_DISTANCE`) and applies to batches of at least 64 keys.
+- On a CompactPilot table it calls the pilot kernel. `Flags.DeepPrefetchBatch` selects the [D32]{.ph-term-tip data-ph-tip="d32-prefetch"} variant, which keeps a 32-key ring of hashes in flight at vector width 16.
 
 ### Instruction-set selection {#sec-rawdog-isa}
 
@@ -318,7 +318,11 @@ The public entry point is `PhOnlineJitGetCudaPtxEx`. There is no variant without
 | `.visible .entry <prefix>_index_kernel` | Kernel over an array of keys. |
 | `.visible .entry <prefix>_index_smem_kernel` | Kernel that stages the table in shared memory first. |
 
-The default prefix is `ph`. Targets from `sm_50` to `sm_121` are supported. Flags (`PH_ONLINE_JIT_CUDA_PTX_FLAG_*`) control the output: `OMIT_KERNELS`, `BAKE_DEVICE_POINTERS`, `STREAM_IO`, `CHECK_MEMBERSHIP`, `PARAMETERIZED`, `DIRECT_ONLY`. `PhOnlineJitGetCudaPtxSupportedFlags` reports which a table accepts.
+The default prefix is `ph`. Targets from `sm_50` to `sm_121` are supported. Six fields in `PH_ONLINE_JIT_CUDA_PTX_FLAGS` control the output.
+They are `OmitKernels`, `BakeDevicePointers`, `StreamIo`, `CheckMembership`, `Parameterized` and `DirectOnly`.
+Pass a pointer to this union to `PhOnlineJitGetCudaPtxSupportedFlags` to query the library's capabilities.
+It sets all six fields on success and returns `E_POINTER` for a null pointer.
+`PhOnlineJitGetCudaPtxEx` checks the selected combination against the table.
 
 `PhOnlineJitGetCudaSourceEx` returns CUDA C++ source for the same table, for callers who compile with NVRTC. The [trade-off]{.ph-term-tip data-ph-tip="nvrtc-vs-ptx"} is compile time against the optimizer's freedom.
 

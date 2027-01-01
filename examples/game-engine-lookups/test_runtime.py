@@ -107,6 +107,7 @@ function(execute_process)
         "Dump of file [cudart64_11.dll/plugin.dll
          DLL Name: cudart64_12.dll
          Export Table:
+         PhOnlineJitGetHashAbiVersion
          PhOnlineJitOpen PhOnlineJitClose PhOnlineJitCreateTable64Ex
          PhOnlineJitIndex64 PhOnlineJitGetTableMetrics PhOnlineJitCompileTable
          PhOnlineJitReleaseTable PhDownsizeKeys128 PhOnlineJitCreateTable128Ex

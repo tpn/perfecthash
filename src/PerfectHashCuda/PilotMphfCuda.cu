@@ -1855,10 +1855,8 @@ BuildFromDevice(
     auto &Descriptor = Owner.Descriptor;
     auto &Info = Descriptor.Info;
     PH_PILOT_CUDA_BUILD Build = {};
-    const bool ExportKeys =
-        (Options.Flags & PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS) != 0;
-    const bool ExportRows =
-        (Options.Flags & PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID) != 0;
+    const bool ExportKeys = Options.Flags.OrderedKeys != 0;
+    const bool ExportRows = Options.Flags.SlotToRowId != 0;
     size_t KeyBytes;
     size_t RowBytes;
     size_t Offset;
@@ -1961,7 +1959,7 @@ BuildFromDevice(
 
     Descriptor.SizeOfStruct = sizeof(Descriptor);
     Descriptor.HashAbiVersion = PH_ONLINE_JIT_HASH_ABI_VERSION;
-    Descriptor.Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    Descriptor.Flags.CompactPilot = 1;
     Descriptor.NumParts = Build.NumParts;
     Descriptor.SlotsPerPart = Build.SlotsPerPart;
     Descriptor.RemapCount = (uint32_t)(
@@ -1999,7 +1997,7 @@ CreateDeviceTable(
     _In_ PROJECT_KEY<KeyType> Project = {}
     )
 {
-    PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Defaults = {};
+    PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Local = {};
     PH_ONLINE_JIT_CUDA_TABLE *Owner;
     DEVICE_BUILD Direct = {};
     WORKSPACE Workspace;
@@ -2009,25 +2007,44 @@ CreateDeviceTable(
         return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
     }
     *TablePointer = nullptr;
-    if (!Options) {
-        Defaults.SizeOfStruct = sizeof(Defaults);
-        Options = &Defaults;
-    }
-    if (!Keys || Options->SizeOfStruct < sizeof(*Options) ||
-        (Options->Flags & ~(PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
-                            PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID)) ||
-        (Options->Resource &&
-         (Options->Resource->SizeOfStruct < sizeof(*Options->Resource) ||
-          Options->Resource->Reserved || !Options->Resource->AllocAsync ||
-          !Options->Resource->FreeAsync))) {
+    if (!Keys || (Options && Options->SizeOfStruct < sizeof(*Options))) {
         return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
     }
+
+    //
+    // Activate the bit fields before copying a caller's whole word.
+    //
+
+    Local.SizeOfStruct = sizeof(Local);
+    Local.Flags.OrderedKeys = 0;
+    if (Options) {
+        memcpy(&Local, Options, sizeof(Local));
+    }
+    if (!IsValidPhOnlineJitCudaBuildFlags(&Local.Flags) ||
+        (Local.Resource &&
+         (Local.Resource->SizeOfStruct < sizeof(*Local.Resource) ||
+          Local.Resource->Reserved || !Local.Resource->AllocAsync ||
+          !Local.Resource->FreeAsync))) {
+        return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
+    }
+
+    //
+    // Wide keys require exact verification. Request table-owned storage
+    // unless the caller supplied a destination and its matching flag.
+    //
+
+    if constexpr (sizeof(KeyType) == sizeof(PH_KEY128)) {
+        if (Local.OrderedKeys == nullptr) {
+            Local.Flags.OrderedKeys = 1;
+        }
+    }
+
     Owner = new (std::nothrow) PH_ONLINE_JIT_CUDA_TABLE{};
     if (!Owner) {
         return PH_ONLINE_JIT_CUDA_E_OUT_OF_MEMORY;
     }
     Direct.Owner = Owner;
-    Status = BuildFromDevice(Keys, NumberOfKeys, *Options, Direct, Workspace,
+    Status = BuildFromDevice(Keys, NumberOfKeys, Local, Direct, Workspace,
                              Project);
     if (Workspace.Base) {
         if (Status != PhPilotCudaSuccess) {
@@ -2042,7 +2059,7 @@ CreateDeviceTable(
             Status = PhPilotCudaRuntimeError;
         }
     }
-    if (Direct.Control && !Options->HostControl &&
+    if (Direct.Control && !Local.HostControl &&
         cudaFreeHost(Direct.Control) != cudaSuccess &&
         Status == PhPilotCudaSuccess) {
         Status = PhPilotCudaRuntimeError;
@@ -2098,33 +2115,16 @@ PhOnlineJitCreateTableFromDeviceKeys128Ex(
     _Outptr_ PH_ONLINE_JIT_CUDA_TABLE **TablePointer
     )
 {
-    PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Wide = {};
     PROJECT_KEY<PH_KEY128> Project = {};
 
     if (!TablePointer) {
         return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
     }
     *TablePointer = nullptr;
-    if (!Plan || !Project.Projection.prepare(*Plan) ||
-        (Options && Options->SizeOfStruct < sizeof(Wide))) {
+    if (!Plan || !Project.Projection.prepare(*Plan)) {
         return PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT;
     }
-    if (Options) {
-        Wide = *Options;
-    } else {
-        Wide.SizeOfStruct = sizeof(Wide);
-    }
-
-    //
-    // Request table-owned verification keys by default. Preserve the
-    // caller's flags for external buffers so BuildFromDevice rejects
-    // an OrderedKeys pointer supplied without its matching flag.
-    //
-
-    if (!Wide.OrderedKeys) {
-        Wide.Flags |= PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS;
-    }
-    return CreateDeviceTable(Keys, NumberOfKeys, &Wide, TablePointer, Project);
+    return CreateDeviceTable(Keys, NumberOfKeys, Options, TablePointer, Project);
 }
 
 extern "C"

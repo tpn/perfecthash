@@ -511,7 +511,7 @@ and recompile clients with matching headers and libraries. The
 [six-hash roster](../../user-guide/hash-functions/index.qmd) changed numeric IDs.
 The [V2 header check](https://github.com/tpn/perfecthash/blob/045bdaf655153351bf48e8f914cd6669ca29354b/src/PerfectHash/PerfectHashTableLoad.c#L383-L405)
 rejects the earlier layout to prevent an old ID from selecting a different
-function. OnlineJit uses Hash ABI **3**.
+function. OnlineJit originally used Hash ABI **3** here. [ABI 4](../../api/index.qmd#sec-api-abi) passes flags by pointer. Rebuild callers with the matching header and library.
 
 Remove the old resize controls and replace `Modulus` masking with `And`.
 For general CHM tables the 1.0 front ends start with `XorShiftMultiplyRX`

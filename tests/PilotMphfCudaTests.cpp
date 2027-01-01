@@ -96,13 +96,14 @@ CreateOnline(
     )
 {
     constexpr auto Hash = PhOnlineJitHashMulshrolate2RX;
-    constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags{};
+    Flags.CompactPilot = 1;
     if constexpr (sizeof(Key) == 4) {
         return PhOnlineJitCreateTable32Ex(Context, Hash, Keys.data(),
-                                          Keys.size(), Flags, Table);
+                                          Keys.size(), &Flags, Table);
     } else {
         return PhOnlineJitCreateTable64Ex(Context, Hash, Keys.data(),
-                                          Keys.size(), Flags, Table);
+                                          Keys.size(), &Flags, Table);
     }
 }
 

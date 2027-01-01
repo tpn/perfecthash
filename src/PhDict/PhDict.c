@@ -58,8 +58,8 @@ typedef char PH_DICT_CHECK_V2[
     offsetof(PH_DICT_HEADER, Checksum) == 120 &&
     sizeof(PH_DICT_HEADER) == 128 ? 1 : -1
 ];
-// ABI 3 changes creation options and metrics, not the stored Pilot layout.
-typedef char PH_DICT_CHECK_ABI[PH_ONLINE_JIT_HASH_ABI_VERSION == 3 ? 1 : -1];
+// ABI 4 retains the Pilot layout stored in dictionary images.
+typedef char PH_DICT_CHECK_ABI[PH_ONLINE_JIT_HASH_ABI_VERSION == 4 ? 1 : -1];
 
 static
 int
@@ -194,7 +194,7 @@ PhDictSetLayout(
     Dict->Version = Header->Version;
 
     Descriptor->SizeOfStruct = sizeof(*Descriptor);
-    Descriptor->Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    Descriptor->Flags.CompactPilot = 1;
     Descriptor->HashAbiVersion = PH_ONLINE_JIT_HASH_ABI_VERSION;
     Descriptor->TableDataSizeInBytes = RemapBytes + Buckets;
     Descriptor->NumParts = Header->Parts;
@@ -390,6 +390,7 @@ PhDictCompile(
 {
     PH_ONLINE_JIT_CONTEXT *Context = NULL;
     PH_ONLINE_JIT_TABLE *Table = NULL;
+    PH_ONLINE_JIT_COMPILE_FLAGS Flags = {0};
     int32_t Status;
 
     if (!Dict) {
@@ -397,6 +398,9 @@ PhDictCompile(
     }
     if (Dict->Compiled) {
         return PH_DICT_SUCCESS;
+    }
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+        return PH_DICT_JIT_UNAVAILABLE;
     }
     Status = PhOnlineJitImportCompactPilot(
         &Dict->Descriptor,
@@ -410,10 +414,10 @@ PhDictCompile(
     }
     Status = PhOnlineJitOpen(&Context);
     if (!Status) {
+        Flags.DeepPrefetchBatch = 1;
         Status = PhOnlineJitCompileTableEx(
             Context, Table, PhOnlineJitBackendRawDogJit, 16,
-            PhOnlineJitMaxIsaAuto, PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH,
-            NULL, NULL
+            PhOnlineJitMaxIsaAuto, &Flags, NULL, NULL
         );
         PhOnlineJitClose(Context);
     }
@@ -677,6 +681,7 @@ PhDictBuild(
     PH_ONLINE_JIT_CONTEXT *Context = NULL;
     PH_ONLINE_JIT_TABLE *Table = NULL;
     PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Snapshot = {0};
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = {0};
     PH_DICT_HEADER Header = {0};
     PPH_DICT Dict = NULL;
     void *Packed = NULL;
@@ -708,20 +713,24 @@ PhDictBuild(
     } else {
         MaxRow = (uint32_t)(Count - 1);
     }
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+        return PH_DICT_BUILD_FAILED;
+    }
     Status = PhOnlineJitOpen(&Context);
     if (Status) {
         return Status == PH_ONLINE_JIT_CUDA_E_OUT_OF_MEMORY ?
                PH_DICT_NO_MEMORY : Result;
     }
+    Flags.CompactPilot = 1;
     if (Width == 4) {
         Status = PhOnlineJitCreateTable32Ex(
             Context, PhOnlineJitHashMultiplyShiftR, (const uint32_t *)Keys,
-            Count, PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table
+            Count, &Flags, &Table
         );
     } else {
         Status = PhOnlineJitCreateTable64Ex(
             Context, PhOnlineJitHashMultiplyShiftR, (const uint64_t *)Keys,
-            Count, PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table
+            Count, &Flags, &Table
         );
     }
     if (Status) {
@@ -731,7 +740,7 @@ PhDictBuild(
     Status = PhOnlineJitGetCudaTableDescriptor(Table, &Snapshot);
     if (Status || Snapshot.SizeOfStruct != sizeof(Snapshot) ||
         Snapshot.HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
-        Snapshot.Flags != PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT ||
+        Snapshot.Flags.AsULong != Flags.AsULong ||
         Snapshot.DownsizeMode != PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE ||
         Snapshot.Info.KeySizeInBytes != Width ||
         Snapshot.Info.OriginalKeySizeInBytes != Width ||

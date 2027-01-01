@@ -89,7 +89,7 @@ CheckAssignmentFailures(
     const uint32_t Keys[] = {
         1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53
     };
-    const uint32_t Flags = PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = { 0 };
     const HRESULT Errors[] = {
         PH_E_CUDA_DRIVER_API_CALL_FAILED, E_OUTOFMEMORY
     };
@@ -105,6 +105,7 @@ CheckAssignmentFailures(
     // wrapper translates an out-of-memory solve outcome to its own HRESULT.
     //
 
+    Flags.CudaSolve = 1;
     Assign = GraphCuInterface.Assign;
     for (Index = 0; Index < ARRAYSIZE(Errors); Index++) {
         OperationCalls = 0;
@@ -116,7 +117,7 @@ CheckAssignmentFailures(
                                             PhOnlineJitHashMulshrolate4RX,
                                             Keys,
                                             ARRAYSIZE(Keys),
-                                            Flags,
+                                            &Flags,
                                             &Table);
         GraphCuInterface.Assign = Assign;
 
@@ -147,7 +148,7 @@ CheckAssignmentFailures(
                                             PhOnlineJitHashMulshrolate4RX,
                                             Keys,
                                             ARRAYSIZE(Keys),
-                                            Flags,
+                                            &Flags,
                                             &Table);
         GraphCuInterface.Verify = OriginalVerify;
         Error = cudaGetLastError();
@@ -179,7 +180,7 @@ CheckAssignmentFailures(
                                         PhOnlineJitHashMulshrolate4RX,
                                         Keys,
                                         ARRAYSIZE(Keys),
-                                        Flags,
+                                        &Flags,
                                         &Table);
     if (Result != S_OK || !Table || !Table->Table) {
         fprintf(stderr, "CUDA retry failed: 0x%08x\n", (unsigned)Result);
@@ -324,13 +325,14 @@ CheckBudget(
 {
     const uint32_t Keys[] = { 0, 1 };
     const uint32_t Seeds[] = { FirstSeed, SecondSeed, 0 };
-    const uint32_t Flags = (PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |
-                            PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE);
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = { 0 };
     HRESULT Result;
     PGRAPH_ASSIGN Assign;
     PH_ONLINE_JIT_TABLE *Table = NULL;
     PH_ONLINE_JIT_TABLE_METRICS Metrics = { 0 };
 
+    Flags.CudaSolve = 1;
+    Flags.FastRange = 1;
     Result = PhOnlineJitSetCudaSolveOptions(Online, Online->CuDeviceOrdinal, 2, 1);
     if (Result == S_OK) {
         Result = PhOnlineJitSetCreateSeeds(Online, Seeds, ARRAYSIZE(Seeds));
@@ -354,7 +356,7 @@ CheckBudget(
                                         PhOnlineJitHashMultiplyShiftRX,
                                         Keys,
                                         ARRAYSIZE(Keys),
-                                        Flags,
+                                        &Flags,
                                         &Table);
     GraphCuInterface.Reset = OriginalReset;
     GraphCuInterface.Assign = Assign;
@@ -505,7 +507,7 @@ typedef enum _BATCH_FAULT {
 typedef struct _BATCH_PROBE {
     BATCH_FAULT Fault;
     PERFECT_HASH_HASH_FUNCTION_ID Hash;
-    uint32_t Mode;
+    PH_ONLINE_JIT_CREATE_FLAGS Mode;
     volatile LONG Loads;
     PCU_MEM_ALLOC MemAlloc;
     PPH_CU_ALLOCATE_ASYNC AllocateAsync;
@@ -655,10 +657,10 @@ LaunchBatchWithFault(
     ULONG Mask = 1;
 
     if (Probe.Fault == ObserveHash) {
-        BOOLEAN Fast = (Probe.Mode == PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE);
+        BOOLEAN Fast = Probe.Mode.FastRange != 0;
 
         if (Batch->HashFunctionId != Probe.Hash || !Batch->Normalize ||
-            Batch->Bipartite != (Probe.Mode != 0) ||
+            Batch->Bipartite != (Probe.Mode.Bipartite || Fast) ||
             Batch->FastRange != Fast ||
             (Fast && (Batch->Bank1Vertices != Batch->Bank2Vertices) !=
                      Probe.Asymmetric)) {
@@ -1683,12 +1685,7 @@ CheckBatchHashes(
     _In_ BOOLEAN Wide
     )
 {
-    const uint32_t Flags = PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |
-        (Wide ? PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 : 0u);
-    const uint32_t Modes[] = {
-        0, PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
-        PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE
-    };
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = { 0 };
     uint32_t Keys[128];
     uint32_t Indexes[ARRAYSIZE(Keys)];
     ULONG Index;
@@ -1708,11 +1705,15 @@ CheckBatchHashes(
     qsort(Keys, ARRAYSIZE(Keys), sizeof(Keys[0]), CompareTestKeys);
 
     for (Index = 0; Index < ARRAYSIZE(BatchHashes); Index++) {
-        for (Mode = 0; Mode < ARRAYSIZE(Modes); Mode++) {
+        for (Mode = 0; Mode < 3; Mode++) {
             memset(&Probe, 0, sizeof(Probe));
             Probe.Fault = ObserveHash;
             Probe.Hash = BatchHashes[Index].Id;
-            Probe.Mode = Modes[Mode];
+            Probe.Mode.Bipartite = (Mode == 1);
+            Probe.Mode.FastRange = (Mode == 2);
+            Flags = Probe.Mode;
+            Flags.CudaSolve = 1;
+            Flags.NoAssigned16 = Wide;
             Probe.Wide = Wide;
             OriginalReset = GraphCuInterface.Reset;
             if (Support == S_OK) {
@@ -1720,7 +1721,7 @@ CheckBatchHashes(
             }
             Result = PhOnlineJitCreateTable32Ex(
                 Online, BatchHashes[Index].Jit, Keys, ARRAYSIZE(Keys),
-                Flags | Probe.Mode, &Table
+                &Flags, &Table
             );
             GraphCuInterface.Reset = OriginalReset;
             if (Result != S_OK || !Table || !Table->Table ||
@@ -1751,7 +1752,7 @@ CheckBatchHashes(
     if (Support == S_OK) {
         printf("CUDA %u-bit batch and scalar parity passed for %u hashes "
                "across %u layouts.\n", Wide ? 32u : 16u,
-               (unsigned)ARRAYSIZE(BatchHashes), (unsigned)ARRAYSIZE(Modes));
+               (unsigned)ARRAYSIZE(BatchHashes), (unsigned)Mode);
     } else {
         fprintf(stderr, "Skipping %u-bit batch checks: "
                         "cooperative launch unavailable or disabled.\n",
@@ -1762,7 +1763,7 @@ CheckBatchHashes(
 Error:
     fprintf(stderr, "CUDA hash %u mode %u width %u launch=%u winner=%u "
                     "fallback=%u: 0x%08x\n",
-            (unsigned)Probe.Hash, (unsigned)Probe.Mode, Wide ? 32u : 16u,
+            (unsigned)Probe.Hash, (unsigned)Probe.Mode.AsULong, Wide ? 32u : 16u,
             (unsigned)Probe.LaunchMask, (unsigned)Probe.Published,
             (unsigned)Probe.Fallback, (unsigned)Result);
     if (Table) {
@@ -2501,7 +2502,7 @@ CheckSeedOrder(
     memset(&Probe, 0, sizeof(Probe));
     Probe.Fault = ObserveHash;
     Probe.Hash = PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId;
-    Probe.Mode = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+    Probe.Mode.FastRange = 1;
     Probe.HighDegree = TRUE;
     OriginalReset = GraphCuInterface.Reset;
     GraphCuInterface.Reset = ResetWithBatchFault;
@@ -2544,7 +2545,7 @@ CheckSeedOrder(
             memset(&Probe, 0, sizeof(Probe));
             Probe.Fault = ObserveHash;
             Probe.Hash = BatchHashes[Index].Id;
-            Probe.Mode = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+            Probe.Mode.FastRange = 1;
             Probe.Asymmetric = TRUE;
             Probe.Wide = (Wide != 0);
             GraphCuInterface.Reset = ResetWithBatchFault;

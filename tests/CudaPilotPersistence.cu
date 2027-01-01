@@ -186,7 +186,7 @@ struct RUN {
         Check(cudaGetLastError());
         Options.SizeOfStruct = sizeof(Options);
         Options.Stream = Stream;
-        Options.Flags = PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+        Options.Flags.SlotToRowId = 1;
         if constexpr (sizeof(Key) == 4) {
             Status = PhOnlineJitCreateTableFromDeviceKeys32Ex(
                 Keys, Count, &Options, &Owner);

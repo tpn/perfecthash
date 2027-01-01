@@ -113,12 +113,13 @@ int Cpu(const Run &B, bool Pipeline)
 #else
     const auto Isa = PhOnlineJitMaxIsaAvx512;
 #endif
-    const Row Flags = Pipeline ? PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH : 0;
+    PH_ONLINE_JIT_COMPILE_FLAGS Flags{};
+    Flags.DeepPrefetchBatch = Pipeline;
     PH_ONLINE_JIT_BACKEND Backend{};
     Row Width = 0;
     const auto Status = PhOnlineJitCompileTableEx(
         T.Context, T.Handle, PhOnlineJitBackendRawDogJit,
-        0, Isa, Flags, &Backend, &Width);
+        0, Isa, &Flags, &Backend, &Width);
     // The standalone online header does not define PH_E_NOT_IMPLEMENTED.
     constexpr uint32_t NotImplemented = 0xE0040230u;
     if (Pipeline && uint32_t(Status) == NotImplemented) {

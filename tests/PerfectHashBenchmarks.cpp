@@ -3367,9 +3367,9 @@ int RunBenchmark(const BenchmarkOptions &base,
     }
 
     PH_ONLINE_JIT_TABLE *jitTable = nullptr;
-    const uint32_t createFlags =
-        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
-        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    PH_ONLINE_JIT_CREATE_FLAGS createFlags{};
+    createFlags.KeysAreSorted = 1;
+    createFlags.CompactPilot = 1;
     const bool inlineSingleWorkerPilot =
         EffectiveCompactPilotWorkers(sorted_keys.size(), 0u) <= 1u;
     int solveCallerEligibleCpus = -1;
@@ -3387,7 +3387,7 @@ int RunBenchmark(const BenchmarkOptions &base,
                       onlineHash,
                       reinterpret_cast<const uint32_t *>(sorted_keys.data()),
                       sorted_keys.size(),
-                      createFlags,
+                      &createFlags,
                       &jitTable);
                 });
                 if (verbose && hr >= 0 && jitTable) {
@@ -3416,7 +3416,7 @@ int RunBenchmark(const BenchmarkOptions &base,
             onlineHash,
             reinterpret_cast<const uint32_t *>(sorted_keys.data()),
             sorted_keys.size(),
-            createFlags,
+            &createFlags,
             &jitTable);
       });
       if (verbose && (options.pin_pcore || options.pin_cpu_set) && hr >= 0 &&

@@ -72,8 +72,10 @@ BuildFastRangeTable(
     PH_ONLINE_JIT_CONTEXT *Context = NULL;
     PH_ONLINE_JIT_TABLE *Table = NULL;
     uint32_t Index;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = {0};
     int32_t Result;
 
+    Flags.FastRange = 1;
     Result = PhOnlineJitOpen(&Context);
     if (Result != 0) {
         return Result;
@@ -93,7 +95,7 @@ BuildFastRangeTable(
                                             PhOnlineJitHashXorShiftMultiplyRX,
                                             Keys,
                                             NumberOfKeys,
-                                            PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+                                            &Flags,
                                             &Table);
     }
 
@@ -214,22 +216,22 @@ Several spellings are aliases, and several flags turn on others.
 | Native flag | `ph` option | Online C API |
 |---|---|---|
 | `MaximumConcurrency` | `--maximum-concurrency` | `PhOnlineJitSetMaxConcurrency` |
-| `--UseBipartiteGraph` | `--bipartite` | `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE` |
-| `--UseFastRange` | `--fast-range` (CHM default) | `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE` |
+| `--UseBipartiteGraph` | `--bipartite` | `Flags.Bipartite` |
+| `--UseFastRange` | `--fast-range` (CHM default) | `Flags.FastRange` |
 | Omit both layout flags | `--no-fast-range` or `--disable-fast-range` alone | Clear both CHM layout bits |
 | `--FastRangeBank1Ratio`, `--FastRangeBank2Ratio`, `--FastRangeAsymmetryPreset` | `--fast-range-bank1-ratio`, `--fast-range-bank2-ratio`, `--fast-range-asymmetry-preset` | `PhOnlineJitSetFastRangeOptions(Context, Bank1Ratio, Bank2Ratio, Preset)` |
-| `--UseCacheSkew`, `--DisableCacheSkew` | `--use-cache-skew`, `--disable-cache-skew` | `PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW`, `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW` |
+| `--UseCacheSkew`, `--DisableCacheSkew` | `--use-cache-skew`, `--disable-cache-skew` | `Flags.CacheSkew`, `Flags.DisableCacheSkew` |
 | `--MaxSolveAttempts` | `--max-solve-attempts` | `PhOnlineJitSetMaxSolveAttempts` (default 4,096) |
-| `--DisableOddSeeds` | `--disable-odd-seeds` | `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS` |
+| `--DisableOddSeeds` | `--disable-odd-seeds` | `Flags.DisableOddSeeds` |
 | `--RngSeed` | Not exposed | `PhOnlineJitSetDeterministicRngSeed(Context, RngSeed, Enabled)` |
 | `--Seeds` | Not exposed | `PhOnlineJitSetCreateSeeds(Context, Seeds, SeedCount)` |
 | `--FindBestGraph`, `--BestCoverageType`, `--FixedAttempts`, `--KeysSubset` | `--find-best-graph`, `--best-coverage-type`, `--fixed-attempts`, `--keys-subset` | `PhOnlineJitSetBestGraphOptions32` and `PhOnlineJitSetBestGraphOptions64` |
-| `--TuneBestGraph`, `--TuneBestGraphWithScore`, `--BestGraphShortlistCount=5` | `--tune-best-graph`, `--tune-best-graph-with-score`, `--best-graph-shortlist-count` | `PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH`, `_TUNE_WITH_SCORE`, `_SHORTLIST_5` |
-| `Chm02` with `--CuConcurrency`, `--CuDevices` | `--algorithm Chm02` (emits `--CuConcurrency=1 --CuDevices=0`) | `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` and `PhOnlineJitSetCudaSolveOptions` |
+| `--TuneBestGraph`, `--TuneBestGraphWithScore`, `--BestGraphShortlistCount=5` | `--tune-best-graph`, `--tune-best-graph-with-score`, `--best-graph-shortlist-count` | `Search.TuneBestGraph`, `TuneWithScore`, `Shortlist5` |
+| `Chm02` with `--CuConcurrency`, `--CuDevices` | `--algorithm Chm02` (emits `--CuConcurrency=1 --CuDevices=0`) | `Flags.CudaSolve` and `PhOnlineJitSetCudaSolveOptions` |
 | `--JitRawDog`, `--Jit` | Not exposed | `PhOnlineJitBackendRawDogJit`, `PhOnlineJitBackendLlvmJit` or `PhOnlineJitBackendAuto` |
 | `--JitIndex32x2` through `--JitIndex32x16` | Not exposed | The `VectorWidth` argument of `PhOnlineJitCompileTable` |
 | `--JitMaxIsa` | Not exposed | The `JitMaxIsa` argument of `PhOnlineJitCompileTable` |
-| Key order (binary files must be sorted) | Not applicable | `PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS`, `_PRESERVE_KEY_ORDER`, `_KEYS_ARE_SORTED` |
+| Key order (binary files must be sorted) | Not applicable | `Flags.SortKeys`, `PreserveKeyOrder`, `KeysAreSorted` |
 
 : The same request on each surface. The [Quick Reference](../reference/index.qmd#tbl-online-jit-flags) lists every online flag bit. {#tbl-flags-equivalents}
 
@@ -677,7 +679,7 @@ When 64-bit keys can be told apart by at most 32 of their bits, the loader extra
 
 `--SkipKeysVerification` suits very large binary files that you know are sorted and unique, such as files your own pipeline just wrote. It skips the order check and the keys bitmap. The loader still scans for a zero key.
 
-In-memory arrays passed through the C API use the key-load flags `SortKeys`, `KeysAreSorted` and `PreserveKeyOrder`. They have no command-line spelling, because key files are either binary and already sorted or text and sorted on load. The online API exposes the same choices as `PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS`, `PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED` and `PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER`.
+In-memory arrays passed through the C API use the key-load flags `SortKeys`, `KeysAreSorted` and `PreserveKeyOrder`. They have no command-line spelling, because key files are either binary and already sorted or text and sorted on load. The online API exposes the same choices as `Flags.SortKeys`, `Flags.KeysAreSorted` and `Flags.PreserveKeyOrder`.
 
 ### Key loading risks {#sec-flags-keys-when-not}
 
@@ -1065,7 +1067,7 @@ Some names appear in older notes, in issue threads or in the C API and are easy 
 | `--IncludeKeysInTable` | Not a flag. | `--IncludeKeysInCompiledDll` (default) or `--DoNotIncludeKeysInCompiledDll` |
 | `--CuPtxJit` | Not a flag. | `--CuPtxPath=<Path>` for a custom PTX file |
 | `--DoNotTryUseNtfsAds` | Not a flag. The `:Info` stream becomes a separate file automatically where alternate streams are unavailable. | Nothing |
-| `--SortKeys`, `--KeysAreSorted`, `--PreserveKeyOrder` | C API key-load flags with no command-line spelling. | `PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS`, `_KEYS_ARE_SORTED`, `_PRESERVE_KEY_ORDER` |
+| `--SortKeys`, `--KeysAreSorted`, `--PreserveKeyOrder` | C API key-load flags with no command-line spelling. | `Flags.SortKeys`, `KeysAreSorted`, `PreserveKeyOrder` |
 | `HighestSameCacheLineKeys`, `LowestEndpointUsedCacheLines`, `LowestCacheLinesForKeysSubset`, `LowestGpuSectorsForKeysSubset` | Online enumerator suffixes. | The full predicate names in the [table above](#tbl-flags-predicates-online) |
 | `PH_I_FAILED_TO_SOLVE_GRAPH_WITHIN_TIME_LIMIT` | Not a status code. | [`PH_I_SOLVE_TIMEOUT_EXPIRED`](../errors/index.qmd#PH_I_SOLVE_TIMEOUT_EXPIRED) (`0x60040088`) |
 

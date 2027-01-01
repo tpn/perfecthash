@@ -32,32 +32,7 @@ from ._batch import (
 _ContextPointer = ctypes.c_void_p
 _TablePointer = ctypes.c_void_p
 
-PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS = 1 << 0
-PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER = 1 << 1
-PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED = 1 << 2
-PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE = 1 << 4
-PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE = 1 << 5
-PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT = 1 << 6
-PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS = 1 << 7
-PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW = 1 << 10
-PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW = 1 << 11
-PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES = 1 << 12
-PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES = 1 << 13
-PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64 = 1 << 14
-PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD = 1 << 15
-PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES = 1 << 16
-
-# CHM metrics expose TABLE_INFO_ON_DISK_FLAGS, not the creation flags.
-_TABLE_INFO_USING_BIPARTITE = 1 << 1
-
-PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION = 1 << 0
-PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3 = 1 << 1
-PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3 = 1 << 2
-
 _FAST_RANGE_PRESETS = {"auto": 1, "l1": 2, "l2": 3, "l3": 4}
-
-PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH = 1 << 1
-PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH = 1 << 2
 
 E_INVALIDARG = 0x80070057 - (1 << 32)
 PH_E_NOT_IMPLEMENTED = 0xE0040230 - (1 << 32)
@@ -88,6 +63,74 @@ _REGISTERED_WINDOWS_DLL_DIRS: set[Path] = set()
 
 class OnlineLibraryNotFoundError(RuntimeError):
     pass
+
+
+class _PhOnlineJitCreateBits(ctypes.Structure):
+    _fields_ = [
+        ("SortKeys", ctypes.c_uint32, 1),
+        ("PreserveKeyOrder", ctypes.c_uint32, 1),
+        ("KeysAreSorted", ctypes.c_uint32, 1),
+        ("NoAssigned16", ctypes.c_uint32, 1),
+        ("Bipartite", ctypes.c_uint32, 1),
+        ("FastRange", ctypes.c_uint32, 1),
+        ("CompactPilot", ctypes.c_uint32, 1),
+        ("DisableOddSeeds", ctypes.c_uint32, 1),
+        ("CudaSolve", ctypes.c_uint32, 1),
+        ("Reserved", ctypes.c_uint32, 1),
+        ("CacheSkew", ctypes.c_uint32, 1),
+        ("DisableCacheSkew", ctypes.c_uint32, 1),
+        ("LargePages", ctypes.c_uint32, 1),
+        ("DisableLargePages", ctypes.c_uint32, 1),
+        ("PilotTryLow64", ctypes.c_uint32, 1),
+        ("PilotTryFold", ctypes.c_uint32, 1),
+        ("PilotAes", ctypes.c_uint32, 1),
+        ("Unused", ctypes.c_uint32, 15),
+    ]
+
+
+class _PhOnlineJitCreateFlags(ctypes.Union):
+    _anonymous_ = ("Bits",)
+    _fields_ = (
+        ("AsULong", ctypes.c_uint32),
+        ("AsLong", ctypes.c_int32),
+        ("Bits", _PhOnlineJitCreateBits),
+    )
+
+
+class _PhOnlineJitCompileBits(ctypes.Structure):
+    _fields_ = [
+        ("StrictVectorWidth", ctypes.c_uint32, 1),
+        ("PrefetchBatch", ctypes.c_uint32, 1),
+        ("DeepPrefetchBatch", ctypes.c_uint32, 1),
+        ("Unused", ctypes.c_uint32, 29),
+    ]
+
+
+class _PhOnlineJitCompileFlags(ctypes.Union):
+    _anonymous_ = ("Bits",)
+    _fields_ = (
+        ("AsULong", ctypes.c_uint32),
+        ("AsLong", ctypes.c_int32),
+        ("Bits", _PhOnlineJitCompileBits),
+    )
+
+
+class _PhOnlineJitCpuAffinityBits(ctypes.Structure):
+    _fields_ = [
+        ("HasRecommendation", ctypes.c_uint32, 1),
+        ("AsymmetricL3", ctypes.c_uint32, 1),
+        ("PreferLargeL3", ctypes.c_uint32, 1),
+        ("Unused", ctypes.c_uint32, 29),
+    ]
+
+
+class _PhOnlineJitCpuAffinityFlags(ctypes.Union):
+    _anonymous_ = ("Bits",)
+    _fields_ = (
+        ("AsULong", ctypes.c_uint32),
+        ("AsLong", ctypes.c_int32),
+        ("Bits", _PhOnlineJitCpuAffinityBits),
+    )
 
 
 class _PhDownsizePlan128(ctypes.Structure):
@@ -136,7 +179,7 @@ class _PhOnlineJitTableMetrics(ctypes.Structure):
         ("HashFunctionId", ctypes.c_uint32),
         ("MaskFunctionId", ctypes.c_uint32),
         ("AssignedElementSizeInBytes", ctypes.c_uint32),
-        ("Flags", ctypes.c_uint32),
+        ("Flags", _PhOnlineJitCreateFlags),
         ("NumberOfKeys", ctypes.c_uint64),
         ("NumberOfTableElements", ctypes.c_uint64),
         ("TableDataSizeInBytes", ctypes.c_uint64),
@@ -149,7 +192,7 @@ class _PhOnlineJitTableMetrics(ctypes.Structure):
 class _PhOnlineJitCpuAffinityInfo(ctypes.Structure):
     _fields_ = [
         ("SizeOfStruct", ctypes.c_uint32),
-        ("Flags", ctypes.c_uint32),
+        ("Flags", _PhOnlineJitCpuAffinityFlags),
         ("WorkingSetSizeInBytes", ctypes.c_uint64),
         ("RecommendedGroupMask", ctypes.c_uint64),
         ("RecommendedCpuId", ctypes.c_uint32),
@@ -212,16 +255,12 @@ class CpuAffinityRecommendation:
     )
 
     def __init__(self, raw: _PhOnlineJitCpuAffinityInfo) -> None:
-        flags = int(raw.Flags)
-        has_rec = bool(flags & PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION)
-        self.has_recommendation = has_rec
-        self.asymmetric_l3 = bool(flags & PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3)
-        self.prefer_large_l3 = bool(
-            flags & PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3
-        )
+        self.has_recommendation = bool(raw.Flags.HasRecommendation)
+        self.asymmetric_l3 = bool(raw.Flags.AsymmetricL3)
+        self.prefer_large_l3 = bool(raw.Flags.PreferLargeL3)
         self.working_set_bytes = int(raw.WorkingSetSizeInBytes)
         self.recommended_cpu_id: int | None = (
-            int(raw.RecommendedCpuId) if has_rec else None
+            int(raw.RecommendedCpuId) if self.has_recommendation else None
         )
         self.recommended_processor_group = int(raw.RecommendedProcessorGroup)
         self.recommended_group_processor_index = int(raw.RecommendedGroupProcessorIndex)
@@ -314,7 +353,7 @@ def _register_windows_dll_directories(extra_dir: Path | None = None) -> None:
         _WINDOWS_DLL_DIR_HANDLES.append(handle)
 
 
-PH_ONLINE_JIT_HASH_ABI_VERSION = 3
+PH_ONLINE_JIT_HASH_ABI_VERSION = 4
 
 
 def find_default_jit_library_path(*, prefer_full: bool = False) -> Path | None:
@@ -352,7 +391,8 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
     version_fn = getattr(library, "PhOnlineJitGetHashAbiVersion", None)
     if version_fn is None:
         raise OnlineLibraryNotFoundError(
-            "Loaded PerfectHash shared library predates hash ABI v3 "
+            "Loaded PerfectHash shared library predates hash ABI "
+            f"v{PH_ONLINE_JIT_HASH_ABI_VERSION} "
             "(missing PhOnlineJitGetHashAbiVersion); rebuild the native library."
         )
     version_fn.argtypes = []
@@ -415,7 +455,7 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
         if create_ex is not None:
             create_ex.argtypes = [
                 *create_args,
-                ctypes.c_uint32,
+                ctypes.POINTER(_PhOnlineJitCreateFlags),
                 ctypes.POINTER(_TablePointer),
             ]
             create_ex.restype = ctypes.c_int32
@@ -449,7 +489,7 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
         ctypes.c_int32,
         ctypes.c_uint32,
         ctypes.c_int32,
-        ctypes.c_uint32,
+        ctypes.POINTER(_PhOnlineJitCompileFlags),
         ctypes.POINTER(ctypes.c_int32),
         ctypes.POINTER(ctypes.c_uint32),
     ]
@@ -1068,50 +1108,37 @@ def build_jit_table(
             "Loaded PerfectHash library does not support FastRange sizing options"
         )
 
-    create_flags = 0
+    create_flags = _PhOnlineJitCreateFlags()
     if preserve_order:
-        create_flags |= PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER
+        create_flags.PreserveKeyOrder = 1
     elif keys_are_sorted:
-        create_flags |= PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED
+        create_flags.KeysAreSorted = 1
     else:
-        create_flags |= PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS
+        create_flags.SortKeys = 1
 
     if compact_pilot:
-        create_flags |= PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT
-        if pilot_aes:
-            create_flags |= PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES
-        elif pilot_try_low64:
-            create_flags |= PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64
-        elif pilot_try_fold:
-            create_flags |= PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD
+        create_flags.CompactPilot = 1
+        create_flags.PilotAes = bool(pilot_aes)
+        create_flags.PilotTryLow64 = bool(pilot_try_low64)
+        create_flags.PilotTryFold = bool(pilot_try_fold)
     elif use_fast_range:
-        create_flags |= (
-            PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
-        )
+        create_flags.FastRange = 1
+        create_flags.Bipartite = 1
     elif bipartite:
-        create_flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
+        create_flags.Bipartite = 1
 
     if cache_skew is not None:
-        create_flags |= (
-            PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW
-            if cache_skew
-            else PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW
-        )
-
+        create_flags.CacheSkew = bool(cache_skew)
+        create_flags.DisableCacheSkew = not cache_skew
     if large_pages is not None:
-        create_flags |= (
-            PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES
-            if large_pages
-            else PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES
-        )
+        create_flags.LargePages = bool(large_pages)
+        create_flags.DisableLargePages = not large_pages
+    create_flags.DisableOddSeeds = bool(disable_odd_seeds)
 
-    if disable_odd_seeds:
-        create_flags |= PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS
-
-    compile_flags = PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH if prefetch else 0
-
+    compile_flags = _PhOnlineJitCompileFlags()
+    compile_flags.PrefetchBatch = bool(prefetch)
     if compact_pilot and deep_prefetch_batch and vector_width in (0, 16):
-        compile_flags |= PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH
+        compile_flags.DeepPrefetchBatch = 1
 
     context = _ContextPointer()
     table = _TablePointer()
@@ -1140,13 +1167,10 @@ def build_jit_table(
         )
         if create_ex is not None:
             name += "Ex"
-            result = create_ex(
-                *args, ctypes.c_uint32(create_flags), ctypes.byref(table)
-            )
-        elif create_flags in (
-            PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS,
-            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
-        ):
+            result = create_ex(*args, ctypes.byref(create_flags), ctypes.byref(table))
+        elif (
+            create_flags.SortKeys or create_flags.KeysAreSorted
+        ) and create_flags.AsULong.bit_count() == 1:
             # Legacy constructors sort unconditionally. Only narrow buffers
             # lack an integer snapshot.
             if keys_are_sorted:
@@ -1162,7 +1186,7 @@ def build_jit_table(
 
         if compile_jit:
 
-            def compile_with(flags: int) -> int:
+            def compile_table() -> int:
                 return int(
                     library.PhOnlineJitCompileTableEx(
                         context,
@@ -1170,24 +1194,24 @@ def build_jit_table(
                         ctypes.c_int32(backend_id),
                         ctypes.c_uint32(vector_width),
                         ctypes.c_int32(PH_ONLINE_JIT_MAX_ISA_AUTO),
-                        ctypes.c_uint32(flags),
+                        ctypes.byref(compile_flags),
                         ctypes.byref(effective_backend),
                         ctypes.byref(effective_vector_width),
                     )
                 )
 
-            compile_result = compile_with(compile_flags)
+            compile_result = compile_table()
             # CPUs without D32 may still support ordinary RawDog.
-            deep = PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH
             if (
-                compile_flags & deep
+                compile_flags.DeepPrefetchBatch
                 and compile_result < 0
                 and (
                     backend_id == PH_ONLINE_JIT_BACKEND_AUTO
                     or compile_result in (E_INVALIDARG, PH_E_NOT_IMPLEMENTED)
                 )
             ):
-                compile_result = compile_with(compile_flags & ~deep)
+                compile_flags.DeepPrefetchBatch = 0
+                compile_result = compile_table()
             if backend_id != PH_ONLINE_JIT_BACKEND_AUTO:
                 _check_hresult("PhOnlineJitCompileTableEx", compile_result)
             elif compile_result != 0:
@@ -1201,7 +1225,7 @@ def build_jit_table(
         if key_size_bytes == 8 and not (compact_pilot or use_fast_range or bipartite):
             metrics = _table_metrics(library, table)
             if metrics is not None:
-                bipartite = bool(metrics.Flags & _TABLE_INFO_USING_BIPARTITE)
+                bipartite = bool(metrics.Flags.Bipartite)
 
         online = OnlineJitTable(
             library=library,

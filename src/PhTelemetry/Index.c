@@ -378,6 +378,7 @@ PhCreateTable(
     )
 {
     PH_TABLE_HEADER Header = {0};
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = {0};
     int32_t Status;
 
     //
@@ -400,15 +401,14 @@ PhCreateTable(
             *Table = NULL;
         }
     }
+    Flags.CompactPilot = 1;
     if (Narrow) {
         Status = PhOnlineJitCreateTable32Ex(
-            Context, PhOnlineJitHashMultiplyShiftR, Keys, Count,
-            PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, Table
+            Context, PhOnlineJitHashMultiplyShiftR, Keys, Count, &Flags, Table
         );
     } else {
         Status = PhOnlineJitCreateTable64Ex(
-            Context, PhOnlineJitHashMultiplyShiftR, Keys, Count,
-            PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, Table
+            Context, PhOnlineJitHashMultiplyShiftR, Keys, Count, &Flags, Table
         );
     }
     if (Status || PhMapOrdinals(*Table, Narrow, Keys, Count, Map)) {
@@ -429,14 +429,17 @@ PhCompileTable(
     _Inout_ PPH_ONLINE_JIT_TABLE Table
     )
 {
+    PH_ONLINE_JIT_COMPILE_FLAGS Flags = {0};
+
     //
     // Keep the portable batch implementation if executable memory or the
     // native backend is unavailable.
     //
+
+    Flags.DeepPrefetchBatch = 1;
     (void)PhOnlineJitCompileTableEx(
         Context, Table, PhOnlineJitBackendRawDogJit, 16,
-        PhOnlineJitMaxIsaAuto, PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH,
-        NULL, NULL
+        PhOnlineJitMaxIsaAuto, &Flags, NULL, NULL
     );
 }
 
@@ -658,7 +661,8 @@ PhBuildIndex(
         goto End;
     }
     Status = PH_TELEMETRY_BUILD_FAILED;
-    if (PhOnlineJitOpen(&Context)) {
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION ||
+        PhOnlineJitOpen(&Context)) {
         goto End;
     }
     if (CacheDir) {

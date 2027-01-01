@@ -57,6 +57,7 @@ CompileRawDogWithMinimumFeatures(
 {
     PRTL_CPU_FEATURES Features = &Table->Table->Rtl->CpuFeatures;
     RTL_CPU_FEATURES_F7_EBX Saved = Features->F7Ebx;
+    PH_ONLINE_JIT_COMPILE_FLAGS Flags = { 0 };
     int32_t Result;
 
     if (Width == 4) {
@@ -69,13 +70,14 @@ CompileRawDogWithMinimumFeatures(
         return E_INVALIDARG;
     }
     Features->AVX2 = FALSE;
+    Flags.StrictVectorWidth = 1;
     Result = PhOnlineJitCompileTableEx(
         Context,
         Table,
         PhOnlineJitBackendRawDogJit,
         Width,
         MaxIsa,
-        PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+        &Flags,
         NULL,
         NULL
     );

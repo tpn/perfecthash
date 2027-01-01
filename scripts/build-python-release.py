@@ -289,8 +289,9 @@ if sys.argv[3] == "1":
     assert lib.PhOnlineJitOpen(ctypes.byref(ctx)) == 0
     try:
         raw_keys = (ctypes.c_uint32 * 4)(1, 3, 7, 15)
+        flags = jit_mod._PhOnlineJitCreateFlags(CudaSolve=1)
         hr_cuda = lib.PhOnlineJitCreateTable32Ex(
-            ctx, 1, raw_keys, 4, 1 << 8, ctypes.byref(tbl)
+            ctx, 1, raw_keys, 4, ctypes.byref(flags), ctypes.byref(tbl)
         )
         if tbl.value:
             lib.PhOnlineJitReleaseTable(tbl)

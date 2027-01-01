@@ -91,8 +91,13 @@ requires no C++ runtime.
 
 Linux CI targets glibc. The bundled Unix random byte provider uses
 `getentropy`, available in glibc 2.25+. Other Linux C libraries are untested.
-Use matching headers and binaries with hash ABI 3, the
+Use matching headers and binaries with hash ABI 4, the
 `PhOnlineJitSetMaxSolveAttempts` export, exact lookup and D32 support.
+Check `PhOnlineJitGetHashAbiVersion()` against `PH_ONLINE_JIT_HASH_ABI_VERSION`
+before calling any function that takes flag pointers. The safe crate does
+this in `Context::new`. Pass a reference to the corresponding flag type
+such as `&PH_ONLINE_JIT_CREATE_FLAGS::FAST_RANGE` or a null input pointer
+for all-zero flags.
 The packed exact lookup path relies on the native CompactPilot
 guarantee that every slot is in range, including queries for nonmembers.
 For shared libraries, configure the platform loader to find

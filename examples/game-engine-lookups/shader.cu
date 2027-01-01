@@ -49,8 +49,8 @@ void RunShaders(PH_ONLINE_JIT_CONTEXT *Context, const char *Name,
     PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Options{};
     Options.SizeOfStruct = sizeof(Options);
     Options.BaseSeed = 11;
-    Options.Flags = PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID |
-                    PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS;
+    Options.Flags.OrderedKeys = 1;
+    Options.Flags.SlotToRowId = 1;
     if constexpr (std::is_same_v<K, PH_KEY128>) {
         Owner::Verify(PhDownsizeKeys128(Context, Keys.data(), N, 64,
                                         &Plan, nullptr));

@@ -90,25 +90,31 @@ def test_jit_layout_flags(monkeypatch: pytest.MonkeyPatch) -> None:
     create = Mock(wraps=library.PhOnlineJitCreateTable32Ex)
     monkeypatch.setattr(library, "PhOnlineJitCreateTable32Ex", create)
     keys = range(1, 34)
-    sort = jit.PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS
-    banks = jit.PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
+    sort = 1 << 0
+    banks = 1 << 4
+
+    def create_word() -> int:
+        flags = create.call_args.args[4]._obj
+        assert isinstance(flags, jit._PhOnlineJitCreateFlags)
+        return int(flags.AsULong)
+
     with jit.build_jit_table(keys, compile_jit=False) as table:
         assert table.fast_range and table.bipartite
         assert table.hash_function == GoodHashFunction.XorShiftMultiplyRX
         assert create.call_args.args[1] == jit._JIT_HASH_FUNCTIONS[table.hash_function]
-        expected = sort | banks | jit.PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE
-        assert create.call_args.args[4].value == expected
+        expected = sort | banks | (1 << 5)
+        assert create_word() == expected
     with jit.build_jit_table(keys, fast_range=False, compile_jit=False):
-        assert create.call_args.args[4].value == sort
+        assert create_word() == sort
     with jit.build_jit_table(keys, bipartite=True, compile_jit=False):
-        assert create.call_args.args[4].value == sort | banks
+        assert create_word() == sort | banks
     with jit.build_jit_table(keys, compact_pilot=True, compile_jit=False):
-        expected = sort | jit.PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT
-        assert create.call_args.args[4].value == expected
+        expected = sort | (1 << 6)
+        assert create_word() == expected
     with jit.build_jit_table(
         keys, backend_id=jit.PH_ONLINE_JIT_BACKEND_LLVM_JIT, compile_jit=False
     ):
-        assert create.call_args.args[4].value == sort
+        assert create_word() == sort
 
 
 def test_incompatible_layouts() -> None:
@@ -610,7 +616,7 @@ def test_large_page_flags(
     create = Mock(wraps=library.PhOnlineJitCreateTable32Ex)
     monkeypatch.setattr(library, "PhOnlineJitCreateTable32Ex", create)
     with build_table(range(1, 65), algorithm=algorithm, large_pages=policy) as table:
-        assert create.call_args.args[4].value & (3 << 12) == expected
+        assert create.call_args.args[4]._obj.AsULong & (3 << 12) == expected
         assert table.lookup_exact_many([1, 65]) == [table.index(1), 0xFFFFFFFF]
 
 
@@ -846,7 +852,7 @@ def test_stale_pre_cull_shared_library_is_rejected(
             self.PhOnlineJitGetHashAbiVersion = FakeVersionFn(1)
             self.PhOnlineRawdogGetHashAbiVersion = FakeVersionFn(1)
 
-    with pytest.raises(OnlineLibraryNotFoundError, match="predates hash ABI v3"):
+    with pytest.raises(OnlineLibraryNotFoundError, match="predates hash ABI v4"):
         jit_mod._bind_jit_library(FakeUnversionedLib())  # type: ignore[arg-type]
 
     with pytest.raises(OnlineLibraryNotFoundError, match="reports hash ABI v1"):
@@ -855,6 +861,10 @@ def test_stale_pre_cull_shared_library_is_rejected(
     stale = FakeV1Lib()
     stale.PhOnlineJitGetHashAbiVersion = FakeVersionFn(2)
     with pytest.raises(OnlineLibraryNotFoundError, match="reports hash ABI v2"):
+        jit_mod._bind_jit_library(stale)  # type: ignore[arg-type]
+
+    stale.PhOnlineJitGetHashAbiVersion = FakeVersionFn(3)
+    with pytest.raises(OnlineLibraryNotFoundError, match="hash ABI v3, expected v4"):
         jit_mod._bind_jit_library(stale)  # type: ignore[arg-type]
 
     dummy_so = tmp_path / "libStalePerfectHash.so"

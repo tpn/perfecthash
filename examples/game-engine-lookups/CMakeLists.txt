@@ -81,11 +81,12 @@ endfunction()
 require_game_api(PerfectHashOnlineCore [=[
     #include <PerfectHash/PerfectHashOnlineJit.h>
     int main() {
+        auto volatile version = &PhOnlineJitGetHashAbiVersion;
         auto volatile create = &PhOnlineJitCreateTable64Ex;
         auto volatile index64 = &PhOnlineJitIndex64;
         auto volatile metrics = &PhOnlineJitGetTableMetrics;
         auto volatile compile = &PhOnlineJitCompileTable;
-        static_assert(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT != 0);
+        static_assert(PH_ONLINE_JIT_HASH_ABI_VERSION >= 4u);
         auto volatile downsize = &PhDownsizeKeys128;
         auto volatile wide = &PhOnlineJitCreateTable128Ex;
         auto volatile plan = &PhOnlineJitGetDownsizePlan128;
@@ -94,7 +95,7 @@ require_game_api(PerfectHashOnlineCore [=[
         (void)PhOnlineJitHashXorShiftMultiplyRX;
         (void)PhOnlineJitBackendRawDogJit;
         (void)PhOnlineJitMaxIsaAuto;
-        return !(create && index64 && metrics && compile &&
+        return !(version && create && index64 && metrics && compile &&
                  downsize && wide && plan && find && batch);
     }
 ]=])
@@ -203,6 +204,7 @@ if(BUILD_TESTING AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
             add_dependencies(game-cpu ${client})
         endfunction()
         test_cpu_override(CPU PerfectHashDllGetClassObject)
+        test_cpu_override(CPU PhOnlineJitGetHashAbiVersion)
         test_cpu_override(CPU PhOnlineJitReleaseTable)
         test_cpu_override(CPU PhOnlineJitIndex64Batch)
         test_cpu_override(RawDog PhOnlineJitCompileTableEx --rawdog-jit)

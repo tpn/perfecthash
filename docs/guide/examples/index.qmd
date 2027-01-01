@@ -14,7 +14,7 @@ Every preset in the [Interactive Configuration Advisor](../advisor/index.qmd) ma
 | `examples/cpp-console-online-rawdog-jit` | [HPC & Game Engines](hpc-systems/index.qmd) | 32-bit `PerfectHashOnlineRawdog.h` | `compiler-keywords` |
 | `examples/cpp-console-online-jit` | [HPC & Game Engines](hpc-systems/index.qmd) | RawDog JIT vs. LLVM JIT CLI driver | `sqlite-dimension-join` |
 | `examples/sqlite-online-jit` | [Databases & GPU Joins](databases/index.qmd) | SQLite virtual table A/B vs. B-tree join (`1..16` SIMD widths) | `sqlite-dimension-join` |
-| `examples/cpp-cuda-device-view-join-remap` | [Databases & GPU Joins](databases/index.qmd) | Device `uint64_t` `CompactPilot` + `static_mphf_ref` exact row remap | `gpu-columnar-join` |
+| `examples/cpp-cuda-device-view-join-remap` | [Databases & GPU Joins](databases/index.qmd) | Device `uint64_t` `CompactPilot` + `device_view` exact row remap | `gpu-columnar-join` |
 | `examples/cpp-console-online-cuda-nvrtc` | [Databases & GPU Joins](databases/index.qmd) | CPU `Chm01` vs. GPU `Chm02` vs. device `CompactPilot` + PTX/LTO/AOT | `gpu-columnar-join` |
 | `examples/cpp-console-cuco-static-map-bench` | [Databases & GPU Joins](databases/index.qmd) | `cuCollections` `cuco::static_map<uint64_t, uint32_t>` baseline | `gpu-columnar-join` |
 | `examples/cpp-console-cuco-static-multiset-bench` | [Databases & GPU Joins](databases/index.qmd) | `cuCollections` `cuco::static_multiset<uint64_t>` baseline | `gpu-columnar-join` |
@@ -33,7 +33,7 @@ Every preset in the [Interactive Configuration Advisor](../advisor/index.qmd) ma
 
 ## Databases and GPU hash joins {#sec-playbook-db}
 
-[Databases & GPU Joins](databases/index.qmd) covers both host and device join patterns. `examples/sqlite-online-jit` embeds PerfectHash Online JIT inside a SQLite `xBestIndex` virtual table (`CREATE VIRTUAL TABLE ... USING perfecthash(...)`), measuring B-tree joins against RawDog and LLVM JIT tables across vector widths `1..16`. On the device side, `examples/cpp-cuda-device-view-join-remap` builds a `CompactPilot` table directly from a GPU `uint64_t` dimension column (`PhOnlineJitCreateTableFromDeviceKeys64Ex` with `ORDERED_KEYS | SLOT_TO_ROW_ID`) and maps probe streams straight to row IDs and payloads in a single kernel through `perfecthash::cuda::static_mphf_ref<uint64_t>`.
+[Databases & GPU Joins](databases/index.qmd) covers both host and device join patterns. `examples/sqlite-online-jit` embeds PerfectHash Online JIT inside a SQLite `xBestIndex` virtual table (`CREATE VIRTUAL TABLE ... USING perfecthash(...)`), measuring B-tree joins against RawDog and LLVM JIT tables across vector widths `1..16`. On the device side, `examples/cpp-cuda-device-view-join-remap` builds a `CompactPilot` table directly from a GPU `uint64_t` dimension column with `PhOnlineJitCreateTableFromDeviceKeys64Ex`. For the split layout, set `Options.Flags.OrderedKeys` and `Options.Flags.SlotToRowId`. The probe kernel verifies each key with `device_view::find` and maps each matching slot to the original row.
 
 ## AI tokenizers and LLM inference kernels {#sec-playbook-llm}
 
@@ -57,7 +57,7 @@ On the CPU, 8-byte ASCII equity tickers or 64-bit OSI option keys pack into `uin
 
 ### HPC Sparse Matrices & Genomics k-mers (`examples/hpc-sparse-and-kmer`) {#sec-playbook-hpc-kmer}
 
-Indexes 10M+ 64-bit `(row, col)` finite-element / Matrix Market coordinates or canonical DNA k-mers with `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`), compiled with `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` (32-key RawDog software prefetch ring) and queried via `PhOnlineJitLookupExact64`.
+Indexes 10M+ 64-bit `(row, col)` finite-element / Matrix Market coordinates or canonical DNA k-mers with `CompactPilot` (`Flags.CompactPilot`), compiled with `Flags.DeepPrefetchBatch` (32-key RawDog software prefetch ring) and queried via `PhOnlineJitLookupExact64`.
 
 ### Game Engine Cook-Time Asset Maps (`examples/game-engine-lookups`) {#sec-playbook-game-engine}
 

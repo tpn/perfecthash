@@ -42,12 +42,12 @@ Keys to see how the memory estimate changes across power-of-two boundaries.
       <tr>
         <td>32-bit keys including <code>0</code> or &gt;16K keys to avoid power-of-two rounding</td>
         <td><code>Chm01</code> + <code>--UseFastRange</code> (bipartite, ~2.10N, <code>Assigned16</code> up to 65,536 keys)</td>
-        <td><code>--UseFastRange</code> / <code>PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE</code></td>
+        <td><code>--UseFastRange</code> / <code>Flags.FastRange</code></td>
       </tr>
       <tr>
         <td>Full-entropy 64-bit keys or smallest footprint (~2.68 bits/key)</td>
         <td>Online <code>CompactPilot</code> (<code>PilotMphf</code>)</td>
-        <td><code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code> / <code>build_table(..., algorithm="pilot_mphf")</code></td>
+        <td><code>Flags.CompactPilot</code> / <code>build_table(..., algorithm="pilot_mphf")</code></td>
       </tr>
       <tr>
         <td>128-bit keys (UUIDs, IPv6, asset GUIDs)</td>

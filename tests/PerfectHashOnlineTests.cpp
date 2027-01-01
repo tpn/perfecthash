@@ -4261,9 +4261,11 @@ TEST_F(PerfectHashOnlineTests, RawDogJitMulshrolate4RXStrictWidthsMatchIndex) {
                                               request.max_isa);
     }
 #endif
+    PH_ONLINE_JIT_COMPILE_FLAGS Flags{};
+    Flags.StrictVectorWidth = 1;
     return PhOnlineJitCompileTableEx(
         &context, table, PhOnlineJitBackendRawDogJit, request.width, request.max_isa,
-        PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH, nullptr, nullptr);
+        &Flags, nullptr, nullptr);
   };
 
 #if defined(_M_X64) || defined(__x86_64__)
@@ -6387,7 +6389,16 @@ TEST_F(PerfectHashOnlineTests, BipartiteAndFastRangeScalarVsAvx2VsAvx512HashKeys
         if (asymmetric) {
           PH_ONLINE_JIT_TABLE_METRICS metrics = {};
           ASSERT_EQ(S_OK, PhOnlineGetRawTableMetrics(solved_table, &metrics));
-          EXPECT_EQ(metrics.Flags & 0x34u, 0x34u);
+          EXPECT_TRUE(metrics.Flags.Bipartite);
+          EXPECT_TRUE(metrics.Flags.FastRange);
+          EXPECT_TRUE(metrics.Flags.CacheSkew);
+          PH_ONLINE_JIT_TABLE wrapper{};
+          wrapper.Table = solved_table;
+          PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR descriptor{};
+          descriptor.SizeOfStruct = sizeof(descriptor);
+          ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(&wrapper, &descriptor),
+                    S_OK);
+          EXPECT_NE(descriptor.SecondOffset, descriptor.Info.HashMask);
         }
         std::vector<ULONG> ref_indexes(keys.size(), 0);
         for (size_t i = 0; i < keys.size(); ++i) {
@@ -6631,7 +6642,15 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
     EXPECT_EQ(loaded_metrics.NumberOfKeys, key_count);
     if (key_count == 31016) {
       EXPECT_GT(loaded_metrics.NumberOfTableElements, 65536u);
-      EXPECT_EQ(loaded_metrics.Flags & 0x30u, 0x20u);
+      EXPECT_TRUE(loaded_metrics.Flags.Bipartite);
+      EXPECT_TRUE(loaded_metrics.Flags.FastRange);
+      EXPECT_FALSE(loaded_metrics.Flags.CacheSkew);
+      PH_ONLINE_JIT_TABLE wrapper{};
+      wrapper.Table = loaded_table;
+      PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR descriptor{};
+      descriptor.SizeOfStruct = sizeof(descriptor);
+      ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(&wrapper, &descriptor), S_OK);
+      EXPECT_NE(descriptor.SecondOffset, descriptor.Info.HashMask);
     }
 
     std::vector<uint8_t> seen(key_count, 0);

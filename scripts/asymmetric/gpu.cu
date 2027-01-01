@@ -116,9 +116,7 @@ Compare(
     const size_t Count = Expected.size();
     const bool Large = Count == 10000000;
     const auto Seed = 0x2021050819811025ULL + Pair;
-    const auto Flags = PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |
-                       PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
-                       PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags{};
     PH_ONLINE_JIT_TABLE *Table = nullptr;
     PH_ONLINE_JIT_TABLE_METRICS Metrics{};
     Ph::DESCRIPTOR D{};
@@ -127,6 +125,9 @@ Compare(
     void *Host;
     unsigned char *Allocation;
 
+    Flags.CudaSolve = 1;
+    Flags.KeysAreSorted = 1;
+    Flags.FastRange = 1;
     Check(PhOnlineJitSetDeterministicRngSeed(Context, Seed, 1));
     Check(PhOnlineJitSetFastRangeOptions(Context,
                                         Asymmetric ? (Large ? .44 : .20) : 0,
@@ -135,7 +136,7 @@ Compare(
     const auto Start = Clock::now();
     Check(PhOnlineJitCreateTable32Ex(Context,
                                      PhOnlineJitHashMultiplyXorShiftMultiplyRX,
-                                     Keys.data(), Count, Flags, &Table));
+                                     Keys.data(), Count, &Flags, &Table));
     const std::chrono::duration<double, std::milli> Elapsed =
         Clock::now() - Start;
 
@@ -150,7 +151,7 @@ Compare(
     Require(Metrics.AlgorithmId == 2 && Metrics.NumberOfAttempts &&
             D.Info.NumberOfKeys == Count &&
             D.Info.AssignedElementSizeInBytes == 4 &&
-            (D.Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) &&
+            D.Flags.FastRange &&
             Bank1 + Bank2 == Bytes && Bytes == D.TableDataSizeInBytes &&
             (Asymmetric ? (Bank1 >= Target && Bank1 < Target + 4096 &&
                            Bank1 % 4096 == 2112 &&
@@ -242,6 +243,8 @@ main(int Argc, char **Argv)
             return EXIT_FAILURE;
         }
     }
+    Require(PhOnlineJitGetHashAbiVersion() == PH_ONLINE_JIT_HASH_ABI_VERSION,
+            "OnlineJit ABI mismatch");
     Check(cudaGetDeviceProperties(&Device, 0));
     std::fprintf(stderr, "%s sm%d%d L2=%d max_persist=%d max_window=%d\n",
                  Device.name, Device.major, Device.minor, Device.l2CacheSize,

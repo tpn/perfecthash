@@ -143,9 +143,11 @@ struct Table {
 
     void build(PH_ONLINE_JIT_CONTEXT* context, unsigned size, const unsigned* host)
     {
+        PH_ONLINE_JIT_CREATE_FLAGS flags{};
+        flags.CompactPilot = 1;
+        flags.KeysAreSorted = 1;
         ph(PhOnlineJitCreateTable32Ex(context, PhOnlineJitHashMultiplyShiftR,
-            host, size, PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
-                        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED, &handle));
+            host, size, &flags, &handle));
         PH_ONLINE_JIT_CUDA_DEVICE_TABLE snapshot{};
         snapshot.SizeOfStruct = sizeof(snapshot);
         snapshot.Descriptor.SizeOfStruct = sizeof(snapshot.Descriptor);
@@ -358,6 +360,9 @@ int main(int argc, char** argv) try
     const char* solver = std::getenv("PERFECT_HASH_PILOT_CUDA");
     if (!solver || std::string(solver) != "1") {
         throw std::runtime_error("set PERFECT_HASH_PILOT_CUDA=1 for GPU construction");
+    }
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+        throw std::runtime_error("PerfectHash hash ABI mismatch");
     }
     int devices = 0;
     const auto status = cudaGetDeviceCount(&devices);

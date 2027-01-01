@@ -120,7 +120,7 @@ In an FPGA or ASIC pipeline, the number of clock cycles between accepting consec
 
 Memory-Level Parallelism (MLP) is the number of cache or DRAM line fills in flight at once. Each core has a fixed set of [miss buffers]{.ph-term-tip data-ph-tip="mlp-mshr"}. A lookup loop that keeps them busy hides most of its memory latency.
 
-`D32` (`PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH`) does that for checked `CompactPilot` batches with a 32-key circular buffer:
+`D32` (`Flags.DeepPrefetchBatch`) does that for checked `CompactPilot` batches with a 32-key circular buffer:
 
 1. Hash key `i + 32` and prefetch `Pilots[bucket]`.
 2. Resolve the slot for key `i + 16` and prefetch `OrderedKeys[slot]`.
@@ -291,7 +291,7 @@ The width of one `Assigned[]` entry: 2 bytes or 4. PerfectHash chooses automatic
 
 PerfectHash's small-index MPHF, about 2.65 to 2.68 bits per key at scale. Keys are split into parts and buckets, and buckets are [placed from largest to smallest]{.ph-term-tip data-ph-tip="skew-bucketing"}. Each bucket stores one 8-bit pilot, a number that steers all of its keys onto free slots. The builder uses about 1% more slots than keys, and a short `uint32_t Remap[]` array folds the overflow back into `[0, N)`.
 
-It accepts any distinct 32-bit or 64-bit keys. Names by interface: `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` in C and C++, `algorithm="pilot_mphf"` in Python, and `PhOnlineJitCreateTableFromDeviceKeys*Ex` on CUDA. See [when to prefer `Chm01`](../faqs/index.qmd#faq-chm01-vs-compact-pilot).
+It accepts any distinct 32-bit or 64-bit keys. Names by interface: `Flags.CompactPilot` in C and C++, `algorithm="pilot_mphf"` in Python, and `PhOnlineJitCreateTableFromDeviceKeys*Ex` on CUDA. See [when to prefer `Chm01`](../faqs/index.qmd#faq-chm01-vs-compact-pilot).
 
 ::::
 
@@ -367,7 +367,7 @@ The counter-based random number generator Philox 4x32 with 10 rounds. The name p
 
 ### Pre-Whitened 2-Round Hardware AES (`PILOT_AES`, `PH_STRING_CREATE_FLAGS`) {#sec-glossary-pilot-aes}
 
-An opt-in CPU-only non-cryptographic mapping used by `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`, `pilot_aes=True` in Python) and `PhString` (set `Flags.Aes = 1` and pass `&Flags` to `PhStringCreateEx` for keys of 16 bytes or longer).
+An opt-in CPU-only non-cryptographic mapping used by `CompactPilot` (`Flags.PilotAes`, `pilot_aes=True` in Python) and `PhString` (set `Flags.Aes = 1` and pass `&Flags` to `PhStringCreateEx` for keys of 16 bytes or longer).
 
 Block layout
 :   A 128-bit `PH_KEY128` fills the state directly. A 32-bit or 64-bit integer key $K$ places $K$ in the low 64 bits and $\operatorname{rotr}_{64}(K, 32)$ in the high 64 bits.
@@ -470,17 +470,17 @@ The memory a core can address without a [page walk]{.ph-term-tip data-ph-tip="dt
 
 :::: {data-ph-filter-item="" data-group="cache"}
 
-### Large-Page & Linux THP Lookup Table Backing (`PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES`) {#sec-glossary-large-pages}
+### Large-Page & Linux THP Lookup Table Backing (`Flags.LargePages`) {#sec-glossary-large-pages}
 
 2 MiB pages for online `Chm01` and `CompactPilot` lookup buffers ([Online Runtime](../user-guide/online-jit/index.qmd#sec-online-large-pages)).
 
 Default
 :   Tables of at least `GetLargePageMinimum()` (2 MiB on x86-64) try `MEM_LARGE_PAGES` on Windows. On Linux they try `MAP_HUGETLB`, then a 2 MiB-aligned Transparent Huge Page mapping with `MADV_HUGEPAGE`. FastRange bank sizes stay the same as on 4 KiB pages.
 
-`PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES`
+`Flags.LargePages`
 :   Also tries for smaller tables, and lifts the 8 MiB Bank 2 cap when the probe succeeds.
 
-`PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES`
+`Flags.DisableLargePages`
 :   Uses ordinary pages, with `MADV_NOHUGEPAGE` on Linux.
 
 ::::

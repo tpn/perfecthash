@@ -12,7 +12,6 @@ namespace bench {
 using Owner = std::unique_ptr<PH_ONLINE_JIT_TABLE,
                               decltype(&PhOnlineJitReleaseTable)>;
 constexpr auto hash = PhOnlineJitHashMultiplyShiftRX;
-constexpr auto compact = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
 
 uint64_t index_bytes(PH_ONLINE_JIT_TABLE *table) {
     PH_ONLINE_JIT_TABLE_METRICS metrics{};
@@ -38,10 +37,12 @@ Trial wide(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
     std::vector<uint32_t> result(queries.size());
     PH_DOWNSIZE_PLAN128 plan{};
     PH_ONLINE_JIT_TABLE *table = nullptr;
+    PH_ONLINE_JIT_CREATE_FLAGS flags{};
+    flags.CompactPilot = pilot;
     const auto method = pilot ? "Pilot128" : "CHM128";
     auto start = Clock::now();
     const auto status = PhOnlineJitCreateTable128Ex(
-        context, hash, keys.data(), keys.size(), pilot ? compact : 0, &table);
+        context, hash, keys.data(), keys.size(), &flags, &table);
     Owner owner(table, PhOnlineJitReleaseTable);
     if (uint32_t(status) == too_many_elements ||
         uint32_t(status) == too_many_keys ||
@@ -112,9 +113,11 @@ void narrow(PH_ONLINE_JIT_CONTEXT *context, const Input &input, bool pilot) {
     }
     std::vector<uint32_t> result(probes.size());
     PH_ONLINE_JIT_TABLE *table = nullptr;
+    PH_ONLINE_JIT_CREATE_FLAGS flags{};
+    flags.CompactPilot = pilot;
     auto start = Clock::now();
     check(PhOnlineJitCreateTable64Ex(context, hash, keys.data(), keys.size(),
-                                      pilot ? compact : 0, &table));
+                                      &flags, &table));
     Owner owner(table, PhOnlineJitReleaseTable);
     check(PhOnlineJitCompileTable(context, table, PhOnlineJitBackendRawDogJit,
                                   1, PhOnlineJitMaxIsaAuto));
@@ -180,6 +183,9 @@ void abseil(const Input &input) {
 int main(int argc, char **argv) try {
     using namespace bench;
     PH_ONLINE_JIT_CONTEXT *context = nullptr;
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+        throw std::runtime_error("OnlineJit ABI mismatch");
+    }
     check(PhOnlineJitOpen(&context));
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
         owner(context, PhOnlineJitClose);

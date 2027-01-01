@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "router.hpp"
+#include <cstring>
 #include <fstream>
 #include <iostream>
 
@@ -35,8 +36,10 @@ static void emit(const Router& route) {
     const auto a = info.Seed3 & 31;
     const auto b = (info.Seed3 >> 8) & 31;
     const auto& tags = route.verification();
+    PH_ONLINE_JIT_CREATE_FLAGS expected{};
+    expected.Bipartite = 1;
     if (d.HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
-        d.Flags != PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE ||
+        std::memcmp(&d.Flags, &expected, sizeof(expected)) != 0 ||
         info.HashFunctionId != PhOnlineJitHashMultiplyShiftR ||
         info.OriginalKeySizeInBytes != 8 || !info.DownsizeBitmap ||
         bank != info.HashMask + 1 || info.NumberOfTableElements != 2ULL * bank ||

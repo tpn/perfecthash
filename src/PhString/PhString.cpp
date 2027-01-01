@@ -455,21 +455,25 @@ struct Graph {
             return;
         }
         PH_ONLINE_JIT_CONTEXT *Raw = nullptr;
+        if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+            throw std::runtime_error("OnlineJit ABI mismatch");
+        }
         Check(PhOnlineJitOpen(&Raw));
         std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
             Context(Raw, PhOnlineJitClose);
         Check(PhOnlineJitSetMaxConcurrency(Raw, 1));
         PH_ONLINE_JIT_TABLE *Table = nullptr;
-        constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
-                               PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
-                               PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16;
+        PH_ONLINE_JIT_CREATE_FLAGS Expected{};
+        Expected.Bipartite = 1;
 #ifdef PH_STRING_TEST_EXHAUSTION
         const auto Result = PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED;
-        (void)Flags;
 #else
+        auto Flags = Expected;
+        Flags.KeysAreSorted = 1;
+        Flags.NoAssigned16 = 1;
         const auto Result = PhOnlineJitCreateTable32Ex(
             Raw, PhOnlineJitHashXorShiftMultiplyRX, Codes.data(), Codes.size(),
-            Flags, &Table);
+            &Flags, &Table);
 #endif
         if (Result == PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED) {
             // Fixed-size search exhausted. Retain sorted code lookup.
@@ -489,7 +493,7 @@ struct Graph {
             Buffer(Data, PhOnlineJitFreeCudaTableData);
         const auto &Info = D.Info;
         if (D.HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
-            D.Flags != PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE ||
+            std::memcmp(&D.Flags, &Expected, sizeof(Expected)) != 0 ||
             Info.HashFunctionId != PhOnlineJitHashXorShiftMultiplyRX ||
             Width != sizeof(Id) || Count > INT32_MAX ||
             uint64_t(D.SecondOffset) + Info.HashMask >= Count ||

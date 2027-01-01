@@ -21,7 +21,7 @@ Abstract:
 
 extern "C" __attribute__((visibility("default"))) HRESULT
 PhValidateOnlineJitCreate(PH_ONLINE_JIT_CONTEXT *, PH_ONLINE_JIT_HASH_FUNCTION,
-                          uint32_t, PPERFECT_HASH_HASH_FUNCTION_ID)
+                          PCPH_ONLINE_JIT_CREATE_FLAGS, PPERFECT_HASH_HASH_FUNCTION_ID)
 {
     return E_INVALIDARG;
 }
@@ -29,13 +29,15 @@ PhValidateOnlineJitCreate(PH_ONLINE_JIT_CONTEXT *, PH_ONLINE_JIT_HASH_FUNCTION,
 extern "C" int32_t
 PhOnlineJitCompileTableEx(PH_ONLINE_JIT_CONTEXT *, PH_ONLINE_JIT_TABLE *,
                           PH_ONLINE_JIT_BACKEND, uint32_t, PH_ONLINE_JIT_MAX_ISA,
-                          uint32_t, PH_ONLINE_JIT_BACKEND *, uint32_t *)
+                          PCPH_ONLINE_JIT_COMPILE_FLAGS,
+                          PH_ONLINE_JIT_BACKEND *, uint32_t *)
 {
     return E_FAIL;
 }
 
 extern "C" int32_t
-PhOnlineJitGetCudaSourceEx(PH_ONLINE_JIT_TABLE *, uint32_t, char **, size_t *)
+PhOnlineJitGetCudaSourceEx(PH_ONLINE_JIT_TABLE *, PCPH_ONLINE_JIT_CUDA_SOURCE_FLAGS,
+                           char **, size_t *)
 {
     return E_FAIL;
 }
@@ -60,15 +62,16 @@ TEST(PilotJitBinding, UsesLocalMapping)
     PH_ONLINE_JIT_TABLE *Table = nullptr;
     PH_ONLINE_JIT_ENTRY64 Entries[3];
     constexpr uint64_t Keys[] = {42, 43, 44};
-    constexpr uint32_t Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
-                               PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags{};
     char *Text = nullptr;
 
+    Flags.CompactPilot = 1;
+    Flags.PilotAes = 1;
     ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
         Client(Context, PhOnlineJitClose);
     ASSERT_EQ(PhOnlineJitCreateTable64Ex(Context, PhOnlineJitHashMultiplyShiftRX,
-                                        Keys, 3, Flags, &Table), S_OK);
+                                        Keys, 3, &Flags, &Table), S_OK);
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
         Owner(Table, PhOnlineJitReleaseTable);
     EXPECT_EQ(PhOnlineJitPrepareExactEntries(Table, Keys, 3, 8, Entries), S_OK);
@@ -82,6 +85,6 @@ TEST(PilotJitBinding, UsesLocalMapping)
     constexpr PH_KEY128 Pairs[] = {{42, 1}, {42, 2}, {43, 1}};
     PH_ONLINE_JIT_TABLE *Wide = nullptr;
     ASSERT_EQ(PhOnlineJitCreateTable128Ex(Context, PhOnlineJitHashMultiplyShiftRX,
-                                         Pairs, 3, Flags, &Wide), S_OK);
+                                         Pairs, 3, &Flags, &Wide), S_OK);
     PhOnlineJitReleaseTable(Wide);
 }

@@ -128,7 +128,7 @@ cost extra.
 
 With the [native SDK](../install/index.qmd#sec-install-cmake), save this as `main.c`.
 The C API takes explicit flags. On a fresh context, zero flags select the
-classic power-of-two layout. Set `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE` to
+classic power-of-two layout. Set `Flags.FastRange` to
 match the Python example.
 
 ```c
@@ -143,8 +143,10 @@ main(void)
     uint32_t Slots[5];
     PH_ONLINE_JIT_CONTEXT *Context = NULL;
     PH_ONLINE_JIT_TABLE *Table = NULL;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = {0};
     int32_t Result;
 
+    Flags.FastRange = 1;
     Result = PhOnlineJitOpen(&Context);
     if (Result < 0) {
         return 1;
@@ -154,7 +156,7 @@ main(void)
         PhOnlineJitHashXorShiftMultiplyRX,
         Keys,
         Count,
-        PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+        &Flags,
         &Table
         );
     if (Result >= 0) {

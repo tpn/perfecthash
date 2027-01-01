@@ -9,7 +9,7 @@ The separate `sdk-d32` benchmark starts from raw keys and charges for both.
 ## Standalone build
 
 Use a little-endian 64-bit system with C++17. Install the PerfectHash
-online SDK from this checkout. It must provide hash ABI 3, CompactPilot
+online SDK from this checkout. It must provide hash ABI 4, CompactPilot
 descriptor export and `PerfectHashCudaDeviceView.cuh`. The Linux commands
 below start at the repository root. On Windows use x64 or ARM64, paths
 representable in the system code page and a matching SDK. Native tools
@@ -140,7 +140,9 @@ compressed pages or enumerate repeated fact rows.
 | Original ordinals in slot order | next 64-byte boundary | 4 × N |
 | Zero padding | end of ordinals | round file up to 4096 |
 
-The header stores magic, version, endian marker, hash ABI, key count,
+The file keeps hash ID 2 for the packed CompactPilot mapping. The SDK
+calling convention changed in ABI 4 and the stored bytes remain compatible.
+The header stores magic, version, endian marker, hash ID, key count,
 partition geometry, remap count, seed, total bytes and an FNV-1a checksum
 of the preceding 56 bytes. The table holds little-endian remap words
 followed by byte pilots. The reader derives all offsets from the counts.
@@ -224,7 +226,7 @@ image as a `PH_ONLINE_JIT_TABLE`. `mmap` keeps its scalar semantics.
 `absl` uses scalar `find`. `absl-prefetch` also calls the map's `prefetch`
 32 probes ahead where possible. This pays for a second hash and depends
 on prefetch support in the Abseil build. To compare with a
-live table, `sdk-d32` requests `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH`
+live table, `sdk-d32` requests `PH_ONLINE_JIT_COMPILE_FLAGS.DeepPrefetchBatch`
 and checks for RawDog at width 16 with 32-key lookahead. It scatters
 16-byte `PH_ONLINE_JIT_ENTRY64` records in slot order and probes them with
 `PhOnlineJitLookupExact64`. It rejects GPU construction

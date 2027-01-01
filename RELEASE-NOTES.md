@@ -242,10 +242,14 @@ need to roll back.
    different routines. Rebuild from keys. Copy the metadata with the
    table, including the alternate data stream on NTFS. Verify that your
    transfer or archive tool preserves it.
-3. **Check OnlineJit Hash ABI v3.** Recompile native applications and
+3. **Check OnlineJit Hash ABI v4.** Recompile native applications and
    regenerate code against matching headers and libraries. If you load
    the library dynamically, compare `PhOnlineJitGetHashAbiVersion()`
-   with `PH_ONLINE_JIT_HASH_ABI_VERSION` before interpreting IDs.
+   with `PH_ONLINE_JIT_HASH_ABI_VERSION` before using the library.
+   Input flags now take pointers to typed unions. Use `NULL` for defaults.
+   `PhOnlineJitGetCudaPtxSupportedFlags` writes its result through a required
+   pointer and returns a status. Read CHM layout fields by name from
+   `Metrics.Flags`. The stored table format is unchanged.
    The hash ABI, file format and SDK version number serve different
    purposes. See the [OnlineJit API](https://perfecthash.trent.me/api/c-online-jit/).
 4. **Use `And` for the native mask argument.** The `Modulus` mask has

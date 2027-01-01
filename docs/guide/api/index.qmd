@@ -22,7 +22,7 @@ Every interface produces the same kind of object: a function that maps each key 
 | Generated C, C++17, Rust, SystemVerilog | `PerfectHashCreate` output, `CompiledPerfectHash.h` | 32 and 64 bits | Build time | Unchecked `Index`, checked `IndexBsearch` | Nothing | [Generated tables](c-compiled-and-com/index.qmd#sec-compiled) |
 | Python | `perfecthash` package | 32 and 64 bits | Run time | Unchecked `index`, exact `lookup_exact_many` | Native online library | [Python](python/index.qmd#sec-api-python) |
 | WebAssembly | `perfecthash-wasm.mjs`, `PerfectHashWasm.h` | 32 and 64 bits | In the browser or Node.js, or loaded from a `.phwasm1` bundle | Unchecked, or verified against bundled keys | `perfecthash-core.wasm` | [WebAssembly](wasm/index.qmd#sec-api-wasm) |
-| Rust | `perfecthash`, `perfecthash-sys` | `u32`, `u64` | Run time | Unchecked `index`, exact `lookup_one` | Bundled native build | [Rust](rust/index.qmd#sec-api-rust) |
+| Rust | `perfecthash`, `perfecthash-sys` | `u32`, `u64`, [`u128`](rust/index.qmd#sec-rust-keys) | Run time | Unchecked `index`, exact `lookup_one` | Bundled native build | [Rust](rust/index.qmd#sec-api-rust) |
 | Core COM | `PerfectHash.h` | 32 and 64 bits | Run time or from files | Unchecked | `PerfectHash` library | [COM ABI](c-compiled-and-com/index.qmd#sec-com) |
 
 : Public interfaces. "Unchecked" means the result is defined only for keys in the build set. {#tbl-api-matrix}
@@ -56,14 +56,19 @@ int main(void)
     PH_ONLINE_JIT_TABLE *Table = NULL;
     uint32_t Slot = UINT32_MAX;
 
-    int Ok = PhOnlineJitOpen(&Context) == 0 &&
-             PhOnlineJitCreateTable32Ex(Context, PhOnlineJitHashMultiplyShiftR,
-                                        Keys, 8,
-                                        PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
-                                        &Table) == 0 &&
-             PhOnlineJitCompileTable(Context, Table, PhOnlineJitBackendAuto, 1,
-                                     PhOnlineJitMaxIsaAuto) == 0 &&
-             PhOnlineJitIndex32(Table, 42, &Slot) == 0;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = {0};
+    int Ok;
+
+    Flags.FastRange = 1;
+    Ok = PhOnlineJitGetHashAbiVersion() == PH_ONLINE_JIT_HASH_ABI_VERSION &&
+         PhOnlineJitOpen(&Context) == 0 &&
+         PhOnlineJitCreateTable32Ex(Context, PhOnlineJitHashMultiplyShiftR,
+                                    Keys, 8,
+                                    &Flags,
+                                    &Table) == 0 &&
+         PhOnlineJitCompileTable(Context, Table, PhOnlineJitBackendAuto, 1,
+                                 PhOnlineJitMaxIsaAuto) == 0 &&
+         PhOnlineJitIndex32(Table, 42, &Slot) == 0;
 
     printf("%u\n", Slot);                       // 2: the ascending rank of 42
     PhOnlineJitReleaseTable(Table);
@@ -192,7 +197,7 @@ fn main() -> Result<(), Error> {
 }
 ```
 
-The default builder compiles a bipartite `Chm01` table, which accepts key `0`. The safe crate has no FastRange switch. Reach `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE` through `perfecthash-sys`. Full reference: [Rust](rust/index.qmd#sec-api-rust).
+The safe Rust builder defaults to a bipartite `Chm01` table with [FastRange banks](rust/index.qmd#sec-rust-create-flags). Call `.fast_range(false)` before `.compile(&keys)` to use power-of-two banks. Both layouts accept key `0`.
 
 :::
 
@@ -204,7 +209,7 @@ The rules in this section hold for every interface built on the native online li
 
 | Call | Constant | Value | Covers |
 |---|---|---|---|
-| `PhOnlineJitGetHashAbiVersion()` | `PH_ONLINE_JIT_HASH_ABI_VERSION` | 3 | The meaning of `PH_ONLINE_JIT_HASH_FUNCTION` values, and of the seeds, masks and geometry in `PH_ONLINE_JIT_TABLE_INFO` and `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`. |
+| `PhOnlineJitGetHashAbiVersion()` | `PH_ONLINE_JIT_HASH_ABI_VERSION` | 4 | Input flag pointers, PTX capability output, public metrics flags and the meaning of `PH_ONLINE_JIT_HASH_FUNCTION` values, and of the seeds, masks and geometry in `PH_ONLINE_JIT_TABLE_INFO` and `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`. |
 | `PhOnlineRawdogGetHashAbiVersion()` | `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` | 3 | `PH_ONLINE_RAWDOG_HASH_FUNCTION` values and the flags pointer in `PhOnlineRawdogCreateTable32Ex`. |
 | `PhWasmGetAbiVersion()` | | 1 | The WebAssembly exports, `PH_WASM_TABLE_DESCRIPTOR` and the `.phwasm1` bundle layout. |
 
@@ -317,7 +322,7 @@ There are three implementation families. Knowing which one an interface belongs 
 
 : Implementation families. {#tbl-api-families}
 
-The Python and Rust bindings are thin. The Python package loads the online library with `ctypes` and calls `PerfectHashOnlineJit.h` functions directly. The Rust `perfecthash-sys` crate declares the same functions as `extern "C"`, and the safe `perfecthash` crate wraps them in owning types. Neither reimplements a hash function or a solver. Both run the same solver and install the same lookup code as a C caller. A feature appears in a binding when someone wraps the corresponding C call, which is why the C header is always the superset: FastRange bank options, best-graph search, 128-bit keys and the CUDA exports are reachable from Rust today only through `perfecthash-sys`.
+The Python package calls the native library through `ctypes`. In Rust, `perfecthash-sys` declares the C functions and `perfecthash` wraps them in owning types. Both languages use the same solver and lookup code as a C caller. The safe Rust builder supports [FastRange presets and ratios](rust/index.qmd#sec-rust-create-flags) and [128-bit keys](rust/index.qmd#sec-rust-keys). Use `perfecthash-sys` for best-graph search, output labels and CUDA exports.
 
 WebAssembly and generated code stand alone. The WebAssembly core cannot load the native library, so it carries its own `Chm01` and CompactPilot solvers behind the C ABI in `PerfectHashWasm.h`, with its own status enum and ABI number. Generated tables need nothing at run time: the hash routine, the seeds and the table are constants in your binary. Both families use the same six hash functions and the same table layouts as the native library, so a table generated offline can be packed into a `.phwasm1` bundle with `pack_wasm_bundle_from_cpp_header`.
 
@@ -325,11 +330,12 @@ GPU code reads tables and can also build them. Device views and the CUDA runtime
 
 ### Binding a new language {#sec-api-new-binding}
 
-A binding for another language, Go for example, should follow the Python and Rust pattern and bind `PerfectHashOnlineJit.h`. The header uses only `<stdint.h>` types, opaque pointers and plain structs, so `cgo` or any C FFI can call it without the Windows-style types in `PerfectHash.h`. A binding that covers these points behaves like the existing ones:
+A binding for another language, Go for example, should follow the Python and Rust pattern and bind `PerfectHashOnlineJit.h`. The header uses `<stdint.h>` types, opaque pointers, structs and flag unions, so `cgo` or any C FFI can call it without the Windows-style types in `PerfectHash.h`. A binding that covers these points behaves like the existing ones:
 
 | Concern | What the binding does |
 |---|-----|
 | ABI check | Call `PhOnlineJitGetHashAbiVersion` at load and compare it with the constant the binding was written against. |
+| Flags | Represent each flag union with a four-byte unsigned word. Pass optional inputs by pointer and keep embedded flags inline. The PTX capability query takes a writable output pointer. |
 | Ownership | Wrap each context and table in an owning type whose finalizer or `Close` calls the matching release function, and make the table type keep its context alive. |
 | Errors | Map negative results to the language's error type and keep the 32-bit value. |
 | Key arrays | Copy or pin them for the duration of a create call only. The table does not retain them. |

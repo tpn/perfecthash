@@ -373,6 +373,10 @@ int BuildPerfectHashIndex(PerfectHashVtab *vtab, sqlite3_vtab *base_vtab) {
     return SQLITE_EMPTY;
   }
 
+  if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+    SetVtabError(base_vtab, "OnlineJit ABI mismatch");
+    return SQLITE_ERROR;
+  }
   int32_t hr = PhOnlineJitOpen(&vtab->context);
   if (hr < 0) {
     SetVtabError(base_vtab,
@@ -392,17 +396,15 @@ int BuildPerfectHashIndex(PerfectHashVtab *vtab, sqlite3_vtab *base_vtab) {
     return SQLITE_ERROR;
   }
 
-  uint32_t compile_flags = 0;
-  if (vtab->strict_vector_width) {
-    compile_flags |= PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH;
-  }
+  PH_ONLINE_JIT_COMPILE_FLAGS compile_flags{};
+  compile_flags.StrictVectorWidth = vtab->strict_vector_width;
 
   hr = PhOnlineJitCompileTableEx(vtab->context,
                                  vtab->table,
                                  vtab->backend,
                                  vtab->vector_width,
                                  PhOnlineJitMaxIsaAuto,
-                                 compile_flags,
+                                 &compile_flags,
                                  &vtab->effective_backend,
                                  &vtab->effective_vector_width);
   vtab->compile_result = hr;

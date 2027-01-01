@@ -160,7 +160,7 @@ Solves a table for `keys`, compiles its lookup code and returns an open [`Table`
 
 : `build_table` parameters. {#tbl-python-build-table}
 
-The high-level and JIT builders resolve an omitted `fast_range` from the other options. Read `table.fast_range` and `table.bipartite` on the returned `Table` or `OnlineJitTable` to check the result. With older libraries that lack extended constructors, the builders omit the default FastRange flag. An explicit `fast_range=True` then raises `NotImplementedError`.
+The high-level and JIT builders resolve an omitted `fast_range` from the other options. Read `table.fast_range` and `table.bipartite` on the returned `Table` or `OnlineJitTable` to check the result. If an ABI-compatible library omits the extended constructor, the builders omit the default FastRange flag. An explicit `fast_range=True` then raises `NotImplementedError`.
 
 | Request | Effective layout |
 |:---|:---|
@@ -176,9 +176,9 @@ The 32-bit `build_rawdog_jit_table` helper uses FastRange by default and accepts
 
 Any bank ratio, an asymmetry preset or an explicit `cache_skew` value (including `False`) requires FastRange. Incompatible explicit requests, such as `fast_range=True` with `backend="llvm_jit"`, raise `ValueError`.
 
-For 64-bit keys, use `build_table(keys, algorithm="pilot_mphf", key_size_bytes=8, pilot_aes=True)`. The lower-level `build_jit_table` takes `compact_pilot=True, pilot_aes=True` and sets `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`. Changing the mapping can change the slot assigned to each key. See `test_pilot_aes_exact_and_portable` in `python/tests/test_table.py`.
+For 64-bit keys, use `build_table(keys, algorithm="pilot_mphf", key_size_bytes=8, pilot_aes=True)`. The lower-level `build_jit_table` takes `compact_pilot=True, pilot_aes=True` and sets `CreateFlags.PilotAes`. Changing the mapping can change the slot assigned to each key. See `test_pilot_aes_exact_and_portable` in `python/tests/test_table.py`.
 
-On Linux and Windows the default policy tries large pages once the lookup buffer reaches the system large page size. `large_pages=True` sets `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` even for smaller buffers and allows FastRange bank sizing to account for large pages. Allocation is best effort. A successful build does not guarantee large-page residency. `large_pages=False` sets `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES`.
+On Linux and Windows the default policy tries large pages once the lookup buffer reaches the system large page size. `large_pages=True` sets `CreateFlags.LargePages` even for smaller buffers and allows FastRange bank sizing to account for large pages. Allocation is best effort. A successful build does not guarantee large-page residency. `large_pages=False` sets `CreateFlags.DisableLargePages`.
 
 The solver stops after 4,096 `Chm01` attempts. To change that limit, call `perfecthash.online.jit.build_jit_table` with `max_solve_attempts`.
 
@@ -336,11 +336,11 @@ with build_table(
 
 The absent key shares its low word with a member. `Table.find128` and `lookup_exact_many` compare both words through `PhOnlineJitFind128` and `PhOnlineJitFind128Batch`. Both require `exact=True`.
 
-For one known member, `Table.index` passes both words by value to [`PhOnlineJitIndex128`](../c-online-jit/index.qmd#sec-jit-index128). This works for projected CHM and CompactPilot tables and for direct AES tables. With an older library that lacks the scalar entry point, Python submits a batch of one. `index_many` and `index_into` use `PhOnlineJitIndex128Batch`. All three methods skip the membership check and work with `exact=False`.
+For one known member, `Table.index` passes both words by value to [`PhOnlineJitIndex128`](../c-online-jit/index.qmd#sec-jit-index128). This works for projected CHM and CompactPilot tables and for direct AES tables. If the loaded library lacks the scalar entry point, Python submits a batch of one. `index_many` and `index_into` use `PhOnlineJitIndex128Batch`. All three methods skip the membership check and work with `exact=False`.
 
 For direct AES batches, `deep_prefetch_batch=False` leaves the choice of schedule to the backend. RawDog can still select [32-key lookahead](../c-online-jit/index.qmd#sec-jit-compile-pilot) on large tables with AVX-512 and VAES.
 
-For 128-bit CompactPilot, `PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64` tries the low word and `PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD` tries the low word XOR a multiple of the high word. If distinct keys collide, the planner retries with the full keys. Duplicate inputs still fail.
+For 128-bit CompactPilot, `CreateFlags.PilotTryLow64` tries the low word and `CreateFlags.PilotTryFold` tries the low word XOR a multiple of the high word. If distinct keys collide, the planner retries with the full keys. Duplicate inputs still fail.
 
 `Table.get_downsize_plan128` calls `PhOnlineJitGetDownsizePlan128` and returns the successful [projection](../c-online-jit/index.qmd#sec-jit-create-128). The frozen `DownsizePlan128` holds the combined 128-bit `mask`, the fold `seed`, the number of selected low-word bits (`low_bits`) and the projected width (`output_bits`, 32 or 64). Direct AES hashing returns `None` unless a collision required a projection. Both methods in this section raise `ValueError` on narrower tables. See `test_wide_pilot_mapping` and `test_wide_pilot_collision_fallback` in `python/tests/test_table.py`.
 
@@ -467,7 +467,9 @@ The inner pool finishes before the table closes. `slots` equals the sorted rank 
 4. The install prefixes `PERFECTHASH_PREFIX`, `PERFECTHASH_INSTALL_PREFIX`, `CONDA_PREFIX` and `sys.prefix`.
 5. `build*/lib` directories in a source checkout.
 
-A failed search raises `OnlineLibraryNotFoundError`, a subclass of `RuntimeError`. The advisor and the WASM functions do not need this library.
+Before binding any table functions, Python calls [`PhOnlineJitGetHashAbiVersion`](../c-online-jit/index.qmd#sec-jit-abi) and requires OnlineJit ABI version 4. The binding maps keyword arguments to the fields of `PH_ONLINE_JIT_CREATE_FLAGS` and `PH_ONLINE_JIT_COMPILE_FLAGS` and passes both unions by reference. The Python call signatures stay the same.
+
+A failed search or ABI mismatch raises `OnlineLibraryNotFoundError`, a subclass of `RuntimeError`. If the loaded library reports version 3, install a matching native library or rebuild it. The advisor and the WASM functions do not need this library.
 
 ## Configuration advisor {#sec-python-advisor}
 

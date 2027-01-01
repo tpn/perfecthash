@@ -172,7 +172,7 @@ the setup cost.
 
 The default CompactPilot mapping uses `SplitMix64`. For CPU-only tables
 you can opt into [two-round hardware AES]{.ph-term-tip data-ph-tip="pilot-aes"}
-with `pilot_aes=True` in Python or `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES` in C.
+with `pilot_aes=True` in Python or `Flags.PilotAes` in C.
 Changing the mapping changes the slot order, so rebuild any slot-ordered
 keys and payloads too.
 

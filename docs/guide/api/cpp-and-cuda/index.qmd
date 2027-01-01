@@ -246,7 +246,9 @@ main()
 
 A [device view]{.ph-term-tip data-ph-tip="device-view"} is a small trivially copyable struct of table constants and device pointers. Build it on the host with `make`, pass it to a kernel by value, and call its lookup methods from device code. Views own nothing. Keep the backing allocations alive through the last kernel that reads them.
 
-The header compiles as host C++17 and as CUDA. Rebuild CUDA and host translation units together when the header changes, because both sides must agree on the struct layouts.
+The header compiles as host C++17 and as CUDA. For NVRTC, select C++17 and supply include paths for PerfectHash and the CUDA C++ Core Libraries (CCCL). Compile the host launch helpers separately with the CUDA toolkit.
+
+ABI 4 embeds `PH_ONLINE_JIT_CREATE_FLAGS` at byte offset 4 in each descriptor. A CompactPilot snapshot sets only `CompactPilot`. A FastRange snapshot sets both `Bipartite` and `FastRange`. The device builder uses a separate `PH_ONLINE_JIT_CUDA_BUILD_FLAGS` union inside its options. Rebuild CUDA and host translation units together when the header changes, because both sides must agree on the struct layouts.
 
 | Type | Table | Keys | Membership |
 |---|---|---|---|
@@ -328,7 +330,7 @@ struct static_mphf_ref {
 | `Table` | Non-null and 4-byte aligned. It is the device address of the payload from `PhOnlineJitGetCudaTableData`, or `TableData` from a device build. |
 | `SizeOfStruct`, `Reserved` | `SizeOfStruct` matches. For the `PH_ONLINE_JIT_CUDA_DEVICE_TABLE` overload `Reserved` is zero. |
 | `HashAbiVersion` | `HashAbiVersion == PH_ONLINE_JIT_HASH_ABI_VERSION`. |
-| `Flags`, `DownsizeMode` | `Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` and `DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE`. |
+| `Flags`, `DownsizeMode` | Only `Flags.CompactPilot` set and `DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE`. |
 | Element sizes | Both key sizes equal `sizeof(Key)` and the element size is 1. |
 | Key count and geometry | The key count is 1 through `UINT32_MAX`, and the geometry fields are consistent with the payload size. |
 | `SinglePart` | `false`, or `NumParts == 1`. |
@@ -481,7 +483,7 @@ Reads a CHM table built with FastRange banks, including unequal banks from `PhOn
 
 : `fast_range_device_view` template arguments. {#tbl-cuda-fast-range}
 
-`make` returns `false` unless the descriptor's flags are exactly `BIPARTITE | FASTRANGE`, both banks hold at least 16 elements, and the three arguments match. `lookup` is unchecked. For a 128-bit CHM table the descriptor describes the inner 32-bit table: apply `projection128` first and compare the full key yourself.
+`make` returns `false` unless the descriptor sets only `Bipartite` and `FastRange`, both banks hold at least 16 elements, and the three arguments match. `lookup` is unchecked. For a 128-bit CHM table the descriptor describes the inner 32-bit table: apply `projection128` first and compare the full key yourself.
 
 ### `static_perfect_map_ref` and `packed_entry` {#sec-cuda-map-ref}
 
@@ -609,8 +611,8 @@ main()
 
     Options.SizeOfStruct = sizeof(Options);
     Options.Stream = Stream;
-    Options.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
-                    PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+    Options.Flags.OrderedKeys = 1;
+    Options.Flags.SlotToRowId = 1;
 
     if (PhOnlineJitCreateTableFromDeviceKeys64Ex(Keys, Count, &Options,
                                                  &Owner) != 0) {

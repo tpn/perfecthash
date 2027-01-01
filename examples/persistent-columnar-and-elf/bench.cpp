@@ -19,10 +19,11 @@ static void RunSdk(Trial &T, const char *Path)
     auto *Table = Live.Handle.get();
     PH_ONLINE_JIT_BACKEND Backend{};
     uint32_t Width = 0;
+    PH_ONLINE_JIT_COMPILE_FLAGS Flags{};
+    Flags.DeepPrefetchBatch = 1;
     Require(!PhOnlineJitCompileTableEx(Live.Context.get(), Table,
                 PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,
-                PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH,
-                &Backend, &Width) &&
+                &Flags, &Backend, &Width) &&
             Backend == PhOnlineJitBackendRawDogJit && Width == 16,
             "sdk-d32 requires RawDog with D32 support");
 

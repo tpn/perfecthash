@@ -24,9 +24,11 @@ struct LiveTable {
         Require(!PhOnlineJitOpen(&Raw), "Cannot open PerfectHash");
         Context.reset(Raw);
         PH_ONLINE_JIT_TABLE *Table = nullptr;
+        PH_ONLINE_JIT_CREATE_FLAGS Flags{};
+        Flags.CompactPilot = 1;
         Require(!PhOnlineJitCreateTable64Ex(Raw, PhOnlineJitHashMultiplyShiftR,
-                    Keys.data(), Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
-                    &Table), "Cannot build index. Check for duplicate keys.");
+                    Keys.data(), Keys.size(), &Flags, &Table),
+                "Cannot build index. Check for duplicate keys.");
         Handle.reset(Table);
     }
 };

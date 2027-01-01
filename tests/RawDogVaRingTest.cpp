@@ -218,9 +218,11 @@ TEST(RawDogVaRingTest, PosixRlimitAsCompact64AndUnhintedFallbacks)
 
     const auto pre_keys = MakeTestKeys32(33);
     PH_ONLINE_JIT_TABLE *pre_pilot = nullptr;
+    PH_ONLINE_JIT_CREATE_FLAGS pilot_flags{};
+    pilot_flags.CompactPilot = 1;
     ASSERT_EQ(PhOnlineJitCreateTable32Ex(
                   pre_ctx, PhOnlineJitHashMultiplyShiftR, pre_keys.data(),
-                  pre_keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                  pre_keys.size(), &pilot_flags,
                   &pre_pilot),
               S_OK);
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
@@ -254,7 +256,7 @@ TEST(RawDogVaRingTest, PosixRlimitAsCompact64AndUnhintedFallbacks)
         errno = 0;
         const auto result = PhOnlineJitCompileTableEx(
             pre_ctx, table, PhOnlineJitBackendRawDogJit, 16u,
-            PhOnlineJitMaxIsaAuto, 0u, nullptr, nullptr);
+            PhOnlineJitMaxIsaAuto, nullptr, nullptr, nullptr);
         const int saved_errno = errno;
         ASSERT_EQ(result, S_OK);
         ASSERT_EQ(saved_errno, 0);
@@ -296,7 +298,7 @@ TEST(RawDogVaRingTest, PosixRlimitAsCompact64AndUnhintedFallbacks)
                 ASSERT_EQ(PhOnlineJitCreateTable32Ex(
                               pre_ctx, PhOnlineJitHashMultiplyShiftR,
                               pre_keys.data(), pre_keys.size(),
-                              PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &raw),
+                              &pilot_flags, &raw),
                           S_OK);
                 std::unique_ptr<PH_ONLINE_JIT_TABLE,
                                 decltype(&PhOnlineJitReleaseTable)>
@@ -362,6 +364,8 @@ TEST(RawDogVaRingTest, RapidCompactPilotCreateLookupDestroyRotatesAndWraps)
     std::vector<uintptr_t> addrs;
     addrs.reserve(64);
 
+    PH_ONLINE_JIT_CREATE_FLAGS pilot_flags{};
+    pilot_flags.CompactPilot = 1;
     for (uint32_t iter = 0; iter < 64u; ++iter) {
         const bool wide = ((iter & 1u) != 0u);
         PH_ONLINE_JIT_TABLE *raw_table = nullptr;
@@ -369,13 +373,13 @@ TEST(RawDogVaRingTest, RapidCompactPilotCreateLookupDestroyRotatesAndWraps)
             ASSERT_EQ(PhOnlineJitCreateTable32Ex(
                           ctx.get(), PhOnlineJitHashMultiplyShiftR,
                           keys32.data(), keys32.size(),
-                          PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &raw_table),
+                          &pilot_flags, &raw_table),
                       S_OK);
         } else {
             ASSERT_EQ(PhOnlineJitCreateTable64Ex(
                           ctx.get(), PhOnlineJitHashMultiplyShiftR,
                           keys64.data(), keys64.size(),
-                          PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &raw_table),
+                          &pilot_flags, &raw_table),
                       S_OK);
         }
         std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
@@ -385,17 +389,15 @@ TEST(RawDogVaRingTest, RapidCompactPilotCreateLookupDestroyRotatesAndWraps)
         // standard and deep-prefetch D32 batch emission where supported.
         PH_ONLINE_JIT_BACKEND backend = PhOnlineJitBackendAuto;
         uint32_t eff_width = 0;
-        uint32_t compile_flags =
-            ((iter & 2u) != 0u)
-                ? PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH
-                : 0u;
+        PH_ONLINE_JIT_COMPILE_FLAGS compile_flags{};
+        compile_flags.DeepPrefetchBatch = (iter & 2u) != 0u;
         int32_t hr = PhOnlineJitCompileTableEx(
             ctx.get(), table.get(), PhOnlineJitBackendRawDogJit, 16u,
-            PhOnlineJitMaxIsaAuto, compile_flags, &backend, &eff_width);
-        if (compile_flags != 0u && hr == PH_E_NOT_IMPLEMENTED) {
+            PhOnlineJitMaxIsaAuto, &compile_flags, &backend, &eff_width);
+        if (compile_flags.DeepPrefetchBatch && hr == PH_E_NOT_IMPLEMENTED) {
             hr = PhOnlineJitCompileTableEx(
                 ctx.get(), table.get(), PhOnlineJitBackendRawDogJit, 16u,
-                PhOnlineJitMaxIsaAuto, 0u, &backend, &eff_width);
+                PhOnlineJitMaxIsaAuto, nullptr, &backend, &eff_width);
         }
         ASSERT_EQ(hr, S_OK);
         ASSERT_EQ(backend, PhOnlineJitBackendRawDogJit);
@@ -454,7 +456,7 @@ TEST(RawDogVaRingTest, RapidCompactPilotCreateLookupDestroyRotatesAndWraps)
         PH_ONLINE_JIT_TABLE *wrap_raw = nullptr;
         ASSERT_EQ(PhOnlineJitCreateTable32Ex(
                       ctx.get(), PhOnlineJitHashMultiplyShiftR, keys32.data(),
-                      keys32.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                      keys32.size(), &pilot_flags,
                       &wrap_raw),
                   S_OK);
         std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
@@ -479,7 +481,7 @@ TEST(RawDogVaRingTest, RapidCompactPilotCreateLookupDestroyRotatesAndWraps)
                 ASSERT_EQ(PhOnlineJitCompileTableEx(
                               ctx.get(), wrap_table.get(),
                               PhOnlineJitBackendRawDogJit, 16u,
-                              PhOnlineJitMaxIsaAuto, 0u, nullptr, nullptr),
+                              PhOnlineJitMaxIsaAuto, nullptr, nullptr, nullptr),
                           S_OK);
                 const auto addr =
                     reinterpret_cast<uintptr_t>(wrap_table->PilotBatch);
@@ -537,7 +539,7 @@ TEST(RawDogVaRingTest, RapidChm01EmitterSentinelBlobAndCompactPilotShareRing)
             PH_ONLINE_JIT_TABLE *raw_chm = nullptr;
             ASSERT_EQ(PhOnlineJitCreateTable32Ex(
                           ctx.get(), PhOnlineJitHashMulshrolate4RX, keys.data(),
-                          keys.size(), 0u, &raw_chm),
+                          keys.size(), nullptr, &raw_chm),
                       S_OK);
             std::unique_ptr<PH_ONLINE_JIT_TABLE,
                             decltype(&PhOnlineJitReleaseTable)>
@@ -547,7 +549,7 @@ TEST(RawDogVaRingTest, RapidChm01EmitterSentinelBlobAndCompactPilotShareRing)
             uint32_t eff_width = 0;
             ASSERT_EQ(PhOnlineJitCompileTableEx(
                           ctx.get(), chm.get(), PhOnlineJitBackendRawDogJit,
-                          chm_width, PhOnlineJitMaxIsaAuto, 0u, &backend,
+                          chm_width, PhOnlineJitMaxIsaAuto, nullptr, &backend,
                           &eff_width),
                       S_OK);
             ASSERT_EQ(backend, PhOnlineJitBackendRawDogJit);
@@ -610,9 +612,11 @@ TEST(RawDogVaRingTest, RapidChm01EmitterSentinelBlobAndCompactPilotShareRing)
         //    must advance the next slot of the same shared 17-page VA ring.
         {
             PH_ONLINE_JIT_TABLE *raw_pilot = nullptr;
+            PH_ONLINE_JIT_CREATE_FLAGS pilot_flags{};
+            pilot_flags.CompactPilot = 1;
             ASSERT_EQ(PhOnlineJitCreateTable32Ex(
                           ctx.get(), PhOnlineJitHashMultiplyShiftR, keys.data(),
-                          keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                          keys.size(), &pilot_flags,
                           &raw_pilot),
                       S_OK);
             std::unique_ptr<PH_ONLINE_JIT_TABLE,
@@ -621,7 +625,7 @@ TEST(RawDogVaRingTest, RapidChm01EmitterSentinelBlobAndCompactPilotShareRing)
 
             ASSERT_EQ(PhOnlineJitCompileTableEx(
                           ctx.get(), pilot.get(), PhOnlineJitBackendRawDogJit,
-                          16u, PhOnlineJitMaxIsaAuto, 0u, nullptr, nullptr),
+                          16u, PhOnlineJitMaxIsaAuto, nullptr, nullptr, nullptr),
                       S_OK);
             ASSERT_NE(pilot->PilotBatch, nullptr);
             const auto pilot_addr =

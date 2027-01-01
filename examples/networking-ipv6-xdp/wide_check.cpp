@@ -135,15 +135,19 @@ public:
     Perfect(const Keys &Input, bool Pilot)
     {
         PH_ONLINE_JIT_CONTEXT *Ctx{};
+        if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+            throw std::runtime_error("OnlineJit ABI mismatch");
+        }
         Check(PhOnlineJitOpen(&Ctx));
         Context.reset(Ctx);
         Check(PhOnlineJitSetMaxConcurrency(Ctx, 1));
         Check(PhOnlineJitSetDeterministicRngSeed(Ctx, 43, 1));
         PH_ONLINE_JIT_TABLE *Raw{};
-        const auto Flags = Pilot ? PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT : 0u;
+        PH_ONLINE_JIT_CREATE_FLAGS Flags{};
+        Flags.CompactPilot = Pilot;
         const auto Status = PhOnlineJitCreateTable128Ex(
             Ctx, PhOnlineJitHashMultiplyShiftRX, Input.data(), Input.size(),
-            Flags, &Raw);
+            &Flags, &Raw);
         Index.reset(Raw);
         CheckCreation(Status, Pilot);
         Check(PhOnlineJitGetDownsizePlan128(Raw, &Plan));
@@ -152,7 +156,7 @@ public:
         if (Pilot) {
             uint32_t Width{};
             Check(PhOnlineJitCompileTableEx(Ctx, Raw, PhOnlineJitBackendAuto,
-                                            1, PhOnlineJitMaxIsaAuto, 0,
+                                            1, PhOnlineJitMaxIsaAuto, nullptr,
                                             &Backend, &Width));
         }
 

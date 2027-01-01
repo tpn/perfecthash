@@ -24,7 +24,9 @@ Abstract:
 
 #if defined(__CUDACC__) || defined(__CUDA__) || \
     __has_include(<cuda_runtime_api.h>)
-#if defined(__CUDACC__) || defined(__CUDA__)
+#if defined(__CUDACC_RTC__)
+#include <cuda/std/climits>
+#elif defined(__CUDACC__) || defined(__CUDA__)
 #include <cuda_runtime.h>
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800 && !defined(__clang__) && \
     __has_include(<cuda_pipeline_primitives.h>)
@@ -36,7 +38,9 @@ Abstract:
 #else
 #include <cuda_runtime_api.h>
 #endif
+#ifndef __CUDACC_RTC__
 #include <limits.h>
+#endif
 
 // Consecutive keys per thread for aligned, non-streaming batches.
 #define PH_ONLINE_JIT_CUDA_VECTOR_ITEMS 4
@@ -57,6 +61,7 @@ struct SCHEDULE {
 
 } // namespace detail
 
+#ifndef __CUDACC_RTC__
 struct PLAN {
     const void *Kernel;
     int Blocks;
@@ -96,7 +101,8 @@ Launch(
         Kernel = Vector;
     }
     if (!Kernel || !TableData || !Keys || !Indexes ||
-        (Plan.Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+        (detail::MatchesLayout(&Plan.Descriptor.Flags,
+                               detail::Layout::CompactPilot) &&
          uintptr_t(TableData) % alignof(uint32_t))) {
         return cudaErrorInvalidValue;
     }
@@ -109,6 +115,8 @@ Launch(
     return cudaLaunchKernel(Kernel, dim3(Plan.Blocks), dim3(Plan.Threads),
                             Arguments, Plan.SharedBytes, Stream);
 }
+
+#endif // !__CUDACC_RTC__
 
 #if defined(__CUDACC__) || defined(__CUDA__)
 
@@ -341,7 +349,7 @@ template<class T, EXTRACTION Kind, unsigned Hash, bool FastRange,
          bool Bipartite>
 struct Chm {
     using Key =
-        std::conditional_t<Kind == EXTRACTION::Native, uint32_t, uint64_t>;
+        traits::conditional_t<Kind == EXTRACTION::Native, uint32_t, uint64_t>;
     using Element = T;
 
     template<bool Smem, unsigned Items>
@@ -532,7 +540,7 @@ Probe(
     // of the four streaming loads until after the first shared lookup
     // on sm_70 and sm_90. Other shapes have different register limits.
     //
-    if constexpr (std::is_same_v<Shape, StreamingPilot64>) {
+    if constexpr (traits::is_same_v<Shape, StreamingPilot64>) {
         TailStep = Stride / Items;
     } else {
         TailStep = (Vector || Smem) ? Step : blockDim.x;
@@ -546,6 +554,7 @@ Probe(
 #undef PH_ONLINE_GRID_CONSTANT
 
 // The alignment and membership check are known only at launch.
+#ifndef __CUDACC_RTC__
 struct KERNELS {
     const void *Index;
     const void *Membership;
@@ -641,7 +650,7 @@ template<class Element>
 inline KERNELS
 SelectGraph(const DESCRIPTOR &D, bool Smem)
 {
-    if (D.Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) {
+    if (MatchesLayout(&D.Flags, Layout::FastRange)) {
         return SelectChm<Element, true, true>(D, Smem);
     }
     if (D.SecondOffset) {
@@ -784,17 +793,16 @@ Select(const DESCRIPTOR &D, bool Smem)
         return {};
     }
 
-    if (D.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) {
+    if (MatchesLayout(&D.Flags, Layout::CompactPilot)) {
         return Width == 4 ? SelectPilot<uint32_t>(D, Smem)
                           : SelectPilot<uint64_t>(D, Smem);
     }
 
-    constexpr auto Partition = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
-    constexpr auto Lemire = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
-    const bool FastRange = (D.Flags & Lemire) != 0;
-    const bool Bipartite = (D.Flags & Partition) != 0;
+    const bool FastRange = MatchesLayout(&D.Flags, Layout::FastRange);
+    const bool Bipartite = FastRange ||
+                           MatchesLayout(&D.Flags, Layout::Bipartite);
     const uint64_t Range = uint64_t(Info.HashMask) + (FastRange ? 0u : 1u);
-    if ((D.Flags & ~(Partition | Lemire)) || (FastRange && !Bipartite) ||
+    if ((!Bipartite && !MatchesLayout(&D.Flags, Layout::Classic)) ||
         Info.KeySizeInBytes != 4 || !Range ||
         Info.NumberOfTableElements > UINT32_MAX ||
         (Width == 4) != (D.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE) ||
@@ -920,7 +928,7 @@ PreparePlan(
     auto Kernels = Select(Descriptor, Smem);
     const auto &Info = Descriptor.Info;
     const bool Pilot64 =
-        Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+        MatchesLayout(&Descriptor.Flags, Layout::CompactPilot) &&
         Info.OriginalKeySizeInBytes == 8;
     const uint32_t Seed = Info.Seed3;
     size_t SharedBytes = 0;
@@ -1090,7 +1098,10 @@ PreparePlan(
     return cudaSuccess;
 }
 
+#endif // !__CUDACC_RTC__
 } // namespace detail
+
+#ifndef __CUDACC_RTC__
 
 //
 // With staging, select a block width for the batch and resident warps.
@@ -1124,6 +1135,7 @@ Prepare(
                                Threads, false);
 }
 
+#endif // !__CUDACC_RTC__
 #endif // __CUDACC__ || __CUDA__
 
 } // namespace perfecthash::cuda

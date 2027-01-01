@@ -131,6 +131,7 @@ CheckSolve(
     )
 {
     PH_ONLINE_JIT_TABLE *Table = NULL;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = { 0 };
     uint32_t Keys[257];
     uint32_t Index;
     uint32_t Slot;
@@ -142,6 +143,7 @@ CheckSolve(
 
     Started = Joined = Denied = 0;
     Budget = Available;
+    Flags.Bipartite = 1;
     Result = PhOnlineJitSetMaxConcurrency(Context, Concurrency);
     if (!Result) {
         Result = PhOnlineJitCreateTable32Ex(
@@ -149,7 +151,7 @@ CheckSolve(
             PhOnlineJitHashMultiplyShiftRX,
             Keys,
             257,
-            PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+            &Flags,
             &Table
         );
     }
@@ -176,6 +178,7 @@ CheckPilot(
     )
 {
     PH_ONLINE_JIT_TABLE *Table = NULL;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = { 0 };
     static uint32_t Keys[262144];
     uint32_t Index;
     int32_t Result;
@@ -189,6 +192,7 @@ CheckPilot(
     }
     Started = Joined = Denied = 0;
     Budget = 1;
+    Flags.CompactPilot = 1;
     Result = PhOnlineJitSetMaxConcurrency(Context, 2);
     if (!Result) {
         Result = PhOnlineJitCreateTable32Ex(
@@ -196,7 +200,7 @@ CheckPilot(
             PhOnlineJitHashMultiplyShiftRX,
             Keys,
             262144,
-            PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+            &Flags,
             &Table
         );
     }

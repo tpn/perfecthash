@@ -367,7 +367,7 @@ void CheckSnapshot(const PhDict &Dict, const std::vector<Key> &Keys)
     };
     RejectDescriptor([](auto &X) { X.SizeOfStruct = 0; });
     RejectDescriptor([](auto &X) { X.HashAbiVersion = 0; });
-    RejectDescriptor([](auto &X) { X.Flags = 0; });
+    RejectDescriptor([](auto &X) { X.Flags = {}; });
     RejectDescriptor([](auto &X) { X.DownsizeMode = 1; });
     RejectDescriptor([](auto &X) { X.Info.HashFunctionId = UINT32_MAX; });
     RejectDescriptor([](auto &X) { X.Info.OriginalKeySizeInBytes = 2; });
@@ -415,8 +415,10 @@ bool CheckImportAndD32(const std::vector<Key> &Keys)
                              &PhOnlineJitIndex64Batch};
         }
     }();
+    PH_ONLINE_JIT_CREATE_FLAGS CreateFlags{};
+    CreateFlags.CompactPilot = 1;
     CHECK(Create(Context, PhOnlineJitHashMultiplyShiftR, Keys.data(),
-                 Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                 Keys.size(), &CreateFlags,
                  &Table) == 0 && Table);
 
     // Use the solver's own export, independent of PhDict's split view.
@@ -438,9 +440,11 @@ bool CheckImportAndD32(const std::vector<Key> &Keys)
     CHECK(Copy == Original);
     PhOnlineJitReleaseTable(Imported);
 
+    PH_ONLINE_JIT_COMPILE_FLAGS CompileFlags{};
+    CompileFlags.DeepPrefetchBatch = 1;
     const bool Available = PhOnlineJitCompileTableEx(
         Context, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,
-        PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH, nullptr, nullptr) == 0;
+        &CompileFlags, nullptr, nullptr) == 0;
     PhOnlineJitReleaseTable(Table);
     PhOnlineJitClose(Context);
     return Available;
@@ -662,7 +666,7 @@ CheckCollisions(
     uint32_t Output[4];
 
     D.SizeOfStruct = sizeof(D);
-    D.Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    D.Flags.CompactPilot = 1;
     D.HashAbiVersion = PH_ONLINE_JIT_HASH_ABI_VERSION;
     D.Info.KeySizeInBytes = D.Info.OriginalKeySizeInBytes = sizeof(Key);
     D.Info.AssignedElementSizeInBytes = 1;

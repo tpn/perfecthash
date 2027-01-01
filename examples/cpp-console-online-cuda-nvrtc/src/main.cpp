@@ -3860,12 +3860,12 @@ ptx_image emit_rawdog_ptx(options const& opts, PH_ONLINE_JIT_TABLE* table, bench
   ptx.ItemsPerThread = opts.items_per_thread;
 #ifdef PH_ONLINE_CUDA_HAS_REUSABLE_PTX
   if (reusable_kernel(result.mode)) {
-    ptx.Flags |= PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED;
-    if (result.lookup == lookup_mode::direct) { ptx.Flags |= PH_ONLINE_JIT_CUDA_PTX_FLAG_DIRECT_ONLY; }
+    ptx.Flags.Parameterized = 1;
+    ptx.Flags.DirectOnly = result.lookup == lookup_mode::direct;
   }
 #endif
-  if (opts.stream_io) { ptx.Flags |= PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO; }
-  if (!opts.probe_keys_file.empty()) { ptx.Flags |= PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP; }
+  ptx.Flags.StreamIo = opts.stream_io;
+  ptx.Flags.CheckMembership = !opts.probe_keys_file.empty();
 
   char* text = nullptr;
   auto const start = steady_clock::now();
@@ -3908,12 +3908,11 @@ using table_data_type = uint8_t;
 )";
     result.fragment_bytes = fragment_source.size();
   } else {
-    auto source_flags = PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS;
-    if (!opts.embed_table_data) {
-      source_flags |= PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA;
-    }
+    PH_ONLINE_JIT_CUDA_SOURCE_FLAGS source_flags{};
+    source_flags.OmitKernels = 1;
+    source_flags.OmitTableData = !opts.embed_table_data;
     throw_if_bad(PhOnlineJitGetCudaSourceEx(table,
-                                            source_flags,
+                                            &source_flags,
                                             &fragment.value,
                                             &result.fragment_bytes),
                  "PhOnlineJitGetCudaSourceEx");
@@ -4174,8 +4173,8 @@ benchmark_result run_benchmark(options const& opts)
     PH_ONLINE_JIT_CUDA_BUILD_OPTIONS build{};
     build.SizeOfStruct = sizeof(build);
     build.Stream = stream.value;
-    if (validate_membership) { build.Flags |= PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS; }
-    if (opts.verify) { build.Flags |= PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID; }
+    build.Flags.OrderedKeys = validate_membership;
+    build.Flags.SlotToRowId = opts.verify;
     auto const start = steady_clock::now();
     throw_if_bad(device_table.create(
                    reinterpret_cast<const std::uint64_t*>(input.value), result.key_count,
@@ -4201,15 +4200,10 @@ benchmark_result run_benchmark(options const& opts)
   } else
 #endif
   {
-    std::uint32_t create_flags = 0u;
-    if (opts.compact_pilot) {
-      create_flags |= PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
-    }
-    if (opts.fastrange) {
-      create_flags |= PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
-    } else if (opts.bipartite) {
-      create_flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
-    }
+    PH_ONLINE_JIT_CREATE_FLAGS create_flags{};
+    create_flags.CompactPilot = opts.compact_pilot;
+    create_flags.FastRange = opts.fastrange;
+    create_flags.Bipartite = opts.bipartite || opts.fastrange;
 
     auto build_start = steady_clock::now();
     throw_if_bad(PhOnlineJitOpen(&context.value), "PhOnlineJitOpen");
@@ -4218,8 +4212,7 @@ benchmark_result run_benchmark(options const& opts)
                    "PhOnlineJitSetDeterministicRngSeed");
     }
     if (opts.cuda_solve) {
-#if defined(PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS) && PH_ONLINE_JIT_HASH_ABI_VERSION >= 3
-      create_flags |= PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
+      create_flags.CudaSolve = 1;
       auto const workers = static_cast<std::uint32_t>(std::max(1, opts.build_threads));
       constexpr auto default_attempts = PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS;
       result.max_solve_attempts = opts.max_solve_attempts
@@ -4229,9 +4222,6 @@ benchmark_result run_benchmark(options const& opts)
           PhOnlineJitSetCudaSolveOptions(
               context.value, opts.device_ordinal, workers, result.max_solve_attempts),
           "PhOnlineJitSetCudaSolveOptions");
-#else
-      throw std::runtime_error("--cuda-solve requires a PerfectHash SDK with hash ABI 3");
-#endif
     } else {
       std::uint32_t const effective_build_threads =
         (opts.build_threads > 0)
@@ -4246,7 +4236,7 @@ benchmark_result run_benchmark(options const& opts)
                                             selected_hash,
                                             build_keys.data(),
                                             static_cast<std::uint64_t>(build_keys.size()),
-                                            create_flags,
+                                            &create_flags,
                                             &table.value),
                  "PhOnlineJitCreateTable64Ex");
     throw_if_bad(PhOnlineJitGetTableInfo(table.value, &cpu_table_info),
@@ -4276,8 +4266,8 @@ benchmark_result run_benchmark(options const& opts)
     graph.SizeOfStruct = sizeof(graph);
     throw_if_bad(PhOnlineJitGetCudaTableDescriptor(table.value, &graph),
                  "PhOnlineJitGetCudaTableDescriptor");
-    result.fastrange = (graph.Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) != 0;
-    result.bipartite = (graph.Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) != 0;
+    result.fastrange = graph.Flags.FastRange;
+    result.bipartite = graph.Flags.Bipartite;
     second_offset = graph.SecondOffset;
   }
 #else
@@ -4375,8 +4365,8 @@ benchmark_result run_benchmark(options const& opts)
 
       PH_ONLINE_JIT_BACKEND effective_backend = PhOnlineJitBackendAuto;
       std::uint32_t effective_vector_width = 0;
-      std::uint32_t compile_flags =
-        opts.cpu_strict_vector_width ? PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH : 0;
+      PH_ONLINE_JIT_COMPILE_FLAGS compile_flags{};
+      compile_flags.StrictVectorWidth = opts.cpu_strict_vector_width;
 
       auto cpu_compile_start = steady_clock::now();
       result.cpu_compile_hr = PhOnlineJitCompileTableEx(context.value,
@@ -4384,7 +4374,7 @@ benchmark_result run_benchmark(options const& opts)
                                                         parse_backend(opts.cpu_backend_name),
                                                         static_cast<std::uint32_t>(opts.cpu_vector_width),
                                                         PhOnlineJitMaxIsaAuto,
-                                                        compile_flags,
+                                                        &compile_flags,
                                                         &effective_backend,
                                                         &effective_vector_width);
       auto cpu_compile_stop = steady_clock::now();
@@ -5164,11 +5154,9 @@ int main(int argc, char** argv)
 {
   try {
     auto const opts = parse_args(argc, argv);
-#ifdef PH_ONLINE_JIT_HASH_ABI_VERSION
     if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
       throw std::runtime_error("PerfectHash headers and library use different hash ABIs");
     }
-#endif
     auto const result = run_benchmark(opts);
     if (opts.emit_only_sm) { return 0; }
     if (opts.csv_header) { print_csv_header(); }

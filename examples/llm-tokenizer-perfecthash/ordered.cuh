@@ -3,6 +3,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstring>
 #include <unordered_set>
 
 namespace bpe {
@@ -63,18 +64,21 @@ struct Ordered {
         Context ctx;
         check(PhOnlineJitSetCudaSolveOptions(ctx.value, ordinal, 1, 128));
         PH_ONLINE_JIT_TABLE *raw = nullptr;
-        constexpr Id flags = PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |
-                             PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
-                             PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |
-                             PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
+        PH_ONLINE_JIT_CREATE_FLAGS flags{};
+        flags.PreserveKeyOrder = 1;
+        flags.Bipartite = 1;
+        flags.NoAssigned16 = 1;
+        flags.CudaSolve = 1;
         check(PhOnlineJitCreateTable32Ex(ctx.value, PhOnlineJitHashMultiplyShiftR,
-                                         input.data(), input.size(), flags, &raw));
+                                         input.data(), input.size(), &flags, &raw));
         Index table;
         table.table.reset(raw);
         d.SizeOfStruct = sizeof(d);
         check(PhOnlineJitGetCudaTableDescriptor(raw, &d));
+        PH_ONLINE_JIT_CREATE_FLAGS layout{};
+        layout.Bipartite = 1;
         if (d.Info.AssignedElementSizeInBytes != sizeof(Id) ||
-            d.Flags != PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) {
+            std::memcmp(&d.Flags, &layout, sizeof(layout)) != 0) {
             throw std::runtime_error("unexpected Chm02 layout");
         }
         void *data = nullptr;

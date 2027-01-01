@@ -4,6 +4,7 @@
 #include "bench.hpp"
 #include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>
 #include <cuda_runtime.h>
+#include <cstring>
 #include <memory>
 #ifdef WITH_CUCO
 #include <cuco/static_map.cuh>
@@ -324,10 +325,12 @@ struct Device {
         ph::DESCRIPTOR D{};
         D.SizeOfStruct = sizeof(D);
         Check(PhOnlineJitGetCudaTableDescriptor(T.Handle, &D));
+        PH_ONLINE_JIT_CREATE_FLAGS Expected{};
+        Expected.Bipartite = 1;
         Require((D.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS ||
                  D.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX) &&
                 D.Info.HashFunctionId == PhOnlineJitHashMultiplyXorShiftMultiplyRX &&
-                D.Flags == PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE &&
+                std::memcmp(&D.Flags, &Expected, sizeof(Expected)) == 0 &&
                 D.Info.AssignedElementSizeInBytes == 4 &&
                 D.HashAbiVersion == PH_ONLINE_JIT_HASH_ABI_VERSION,
                 "unexpected direct descriptor");

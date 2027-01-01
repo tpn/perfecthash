@@ -22,7 +22,6 @@ constexpr uint32_t unsupported = 0xe0040230u;
 constexpr uint32_t best_exhausted = 0xe0040081u;
 constexpr auto hash_id = PhOnlineJitHashXorShiftMultiplyRX;
 constexpr auto coverage = PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset;
-constexpr auto fixed = PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS;
 constexpr uint64_t page_mask = ~uint64_t{65535};
 
 void check(int32_t result, const char* operation) {
@@ -90,7 +89,7 @@ uint32_t index64(Table* table, uint64_t key) {
 struct Builder {
     std::unique_ptr<Context, decltype(&PhOnlineJitClose)> context{
         nullptr, PhOnlineJitClose};
-    uint32_t flags = PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
+    PH_ONLINE_JIT_CREATE_FLAGS flags{};
     uint64_t bytes = 0, attempts = 0;
     uint32_t min_width = 16;
     unsigned projected = 0;
@@ -98,16 +97,20 @@ struct Builder {
 
     Builder(bool pilot, unsigned preset, bool large_pages) {
         Context* raw = nullptr;
+        if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+            throw std::runtime_error("OnlineJit ABI mismatch");
+        }
         check(PhOnlineJitOpen(&raw), "Open");
         context.reset(raw);
         check(PhOnlineJitSetMaxConcurrency(raw, 1), "Concurrency");
         check(PhOnlineJitSetDeterministicRngSeed(raw, 50903, 1), "Seed");
-        flags |= large_pages ? PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES
-                             : PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES;
+        flags.KeysAreSorted = 1;
+        flags.LargePages = large_pages;
+        flags.DisableLargePages = !large_pages;
         if (pilot) {
-            flags |= PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+            flags.CompactPilot = 1;
         } else {
-            flags |= PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+            flags.FastRange = 1;
             const auto bank = preset == 1 ? PhOnlineJitFastRangePresetL1
                                           : PhOnlineJitFastRangePresetL2;
             check(PhOnlineJitSetFastRangeOptions(raw, 0, 0, bank), "FastRange");
@@ -128,15 +131,15 @@ struct Builder {
 
         // A successful strict D32 request guarantees the native prefetch
         // pipeline. CHM negotiates the widest supported logical batch.
-        const bool pilot = (flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) != 0;
-        const auto options = pilot ?
-            PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH |
-            PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH : 0u;
+        const bool pilot = flags.CompactPilot;
+        PH_ONLINE_JIT_COMPILE_FLAGS options{};
+        options.DeepPrefetchBatch = pilot;
+        options.StrictVectorWidth = pilot;
         uint32_t width = 0;
         auto backend = PhOnlineJitBackendAuto;
         const auto result = PhOnlineJitCompileTableEx(
             context.get(), raw, PhOnlineJitBackendRawDogJit, 16,
-            PhOnlineJitMaxIsaAuto, options, &backend, &width);
+            PhOnlineJitMaxIsaAuto, &options, &backend, &width);
         if (static_cast<uint32_t>(result) == unsupported) {
             ++portable;
             width = 1;
@@ -157,23 +160,27 @@ struct Builder {
         auto* ctx = context.get();
         check(PhOnlineJitClearBestGraphOptions(ctx), "ClearBestGraph");
         int32_t result = 0;
+        PH_ONLINE_JIT_BEST_GRAPH_FLAGS fixed{};
+        fixed.FixedAttempts = 1;
         for (auto budget : {32u, 256u}) {
             if constexpr (sizeof(T) == 4) {
                 if (!subset.empty()) {
                     check(PhOnlineJitSetBestGraphOptions32(
-                        ctx, coverage, budget, fixed, subset.data(), subset.size()),
+                        ctx, coverage, budget, &fixed,
+                        subset.data(), subset.size()),
                         "BestGraph32");
                 }
                 result = PhOnlineJitCreateTable32Ex(
-                    ctx, hash_id, keys.data(), keys.size(), flags, &raw);
+                    ctx, hash_id, keys.data(), keys.size(), &flags, &raw);
             } else {
                 if (!subset.empty()) {
                     check(PhOnlineJitSetBestGraphOptions64(
-                        ctx, coverage, budget, fixed, subset.data(), subset.size()),
+                        ctx, coverage, budget, &fixed,
+                        subset.data(), subset.size()),
                         "BestGraph64");
                 }
                 result = PhOnlineJitCreateTable64Ex(
-                    ctx, hash_id, keys.data(), keys.size(), flags, &raw);
+                    ctx, hash_id, keys.data(), keys.size(), &flags, &raw);
                 if (static_cast<uint32_t>(result) == unsupported) {
                     return Handle(nullptr, PhOnlineJitReleaseTable);
                 }

@@ -188,6 +188,10 @@ int main(int argc, char **argv) {
   PH_ONLINE_JIT_CONTEXT *context = nullptr;
   PH_ONLINE_JIT_TABLE *table = nullptr;
 
+  if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+    std::cerr << "PerfectHash headers and library use different hash ABIs.\n";
+    return 1;
+  }
   int32_t result = PhOnlineJitOpen(&context);
   if (!Succeeded(result)) {
     std::cerr << "PhOnlineJitOpen() failed: " << ToHex(result) << "\n";
@@ -209,10 +213,11 @@ int main(int argc, char **argv) {
   if (dump_cuda_source || !source_out_path.empty()) {
     char *cuda_source = nullptr;
     size_t cuda_source_size = 0;
-    uint32_t source_flags = omit_kernels ? PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS : 0;
+    PH_ONLINE_JIT_CUDA_SOURCE_FLAGS source_flags{};
+    source_flags.OmitKernels = omit_kernels;
 
     result = PhOnlineJitGetCudaSourceEx(table,
-                                        source_flags,
+                                        &source_flags,
                                         &cuda_source,
                                         &cuda_source_size);
     if (!Succeeded(result)) {

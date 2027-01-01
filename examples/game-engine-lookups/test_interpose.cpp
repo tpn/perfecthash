@@ -6,7 +6,12 @@
 
 // Export a single entry point from the test client. The real libraries
 // supply the remaining functions. Reject the mix before any call.
-#if defined(GAME_OVERRIDE_PhOnlineJitReleaseTable)
+#if defined(GAME_OVERRIDE_PhOnlineJitGetHashAbiVersion)
+extern "C" uint32_t PhOnlineJitGetHashAbiVersion(void)
+{
+    std::abort();
+}
+#elif defined(GAME_OVERRIDE_PhOnlineJitReleaseTable)
 extern "C" void PhOnlineJitReleaseTable(PH_ONLINE_JIT_TABLE *)
 {
     std::abort();
@@ -20,7 +25,8 @@ extern "C" int32_t PhOnlineJitIndex64Batch(PH_ONLINE_JIT_TABLE *,
 #elif defined(GAME_OVERRIDE_PhOnlineJitCompileTableEx)
 extern "C" int32_t PhOnlineJitCompileTableEx(
     PH_ONLINE_JIT_CONTEXT *, PH_ONLINE_JIT_TABLE *, PH_ONLINE_JIT_BACKEND,
-    uint32_t, PH_ONLINE_JIT_MAX_ISA, uint32_t, PH_ONLINE_JIT_BACKEND *, uint32_t *)
+    uint32_t, PH_ONLINE_JIT_MAX_ISA, PCPH_ONLINE_JIT_COMPILE_FLAGS,
+    PH_ONLINE_JIT_BACKEND *, uint32_t *)
 {
     std::abort();
 }

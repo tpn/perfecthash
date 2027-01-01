@@ -95,8 +95,7 @@ CheckOutputs32(
     const uint32_t Keys[] = {1, 3, 5, 7};
     const uint64_t Wide[] = {1ULL << 40, 3ULL << 40, 5ULL << 40, 7ULL << 40};
     const uint32_t Values[] = {0, 42, UINT32_MAX, 42};
-    const uint32_t Flags = PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
-                           PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = { 0 };
     const PH_ONLINE_JIT_HASH_FUNCTION Hash = PhOnlineJitHashMultiplyShiftRX;
     PH_ONLINE_JIT_TABLE *Small = NULL;
     PH_ONLINE_JIT_TABLE *Large = NULL;
@@ -105,11 +104,13 @@ CheckOutputs32(
     uint32_t Value;
     int Valid;
 
+    Flags.KeysAreSorted = 1;
+    Flags.FastRange = 1;
     Valid = PhOnlineJitSetMaxConcurrency(Context, 1) == 0 &&
             PhOnlineJitCreateTable32WithOutputs32(
-                Context, Hash, Keys, 4, Flags, Values, &Small) == 0 &&
+                Context, Hash, Keys, 4, &Flags, Values, &Small) == 0 &&
             PhOnlineJitCreateTable64WithOutputs32(
-                Context, Hash, Wide, 4, Flags, Values, &Large) == 0 &&
+                Context, Hash, Wide, 4, &Flags, Values, &Large) == 0 &&
             PhOnlineJitGetOutputLabels32(Small, &Labels, &Count) == 0 &&
             Labels && Count &&
             PhOnlineJitGetOutput32(Large, Wide[2], &Value) == 0 &&
@@ -138,7 +139,9 @@ int main(int argc, char **argv)
         return 1;
     }
 #endif
-    if (argc != 2 || PhOnlineJitOpen(&context) < 0 ||
+    if (argc != 2 ||
+        PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION ||
+        PhOnlineJitOpen(&context) < 0 ||
         PhOnlineJitCreateTable32(context, PhOnlineJitHashMultiplyShiftR, keys, 16, &table) < 0) {
         fputs("Could not create the installed Core test table\n", stderr);
         goto done;
@@ -152,9 +155,13 @@ int main(int argc, char **argv)
     for (unsigned i = 0; i < sizeof(backends) / sizeof(backends[0]); ++i) {
         PH_ONLINE_JIT_BACKEND active = PhOnlineJitBackendAuto;
         uint32_t width = 0;
-        int32_t status = PhOnlineJitCompileTableEx(
+        PH_ONLINE_JIT_COMPILE_FLAGS Flags = { 0 };
+        int32_t status;
+
+        Flags.StrictVectorWidth = 1;
+        status = PhOnlineJitCompileTableEx(
             context, table, backends[i], 16, PhOnlineJitMaxIsaAuto,
-            PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH, &active, &width);
+            &Flags, &active, &width);
         if (status < 0 || active != backends[i] || width != 16) {
             fprintf(stderr, "Backend %d returned %#x, active backend %d, width %u\n",
                     (int)backends[i], (unsigned)status, (int)active, (unsigned)width);

@@ -20,7 +20,10 @@
 //! those SDKs can leave a dangling thread-local pointer. The safe crate
 //! handles this isolation automatically.
 //!
-//! The separate device-only API provided by PerfectHashCuda is excluded.
+//! Check [`PhOnlineJitGetHashAbiVersion`] against [`PH_ONLINE_JIT_HASH_ABI_VERSION`]
+//! before using any flag pointers. A null input pointer selects all-zero flags.
+//! Combine constants from the same group with `|` and pass a reference.
+//! The separate device-only functions provided by PerfectHashCuda are excluded.
 
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals)]
 
@@ -74,44 +77,162 @@ pub const PhOnlineJitMaxIsaNeon: PH_ONLINE_JIT_MAX_ISA = 4;
 pub const PhOnlineJitMaxIsaSve: PH_ONLINE_JIT_MAX_ISA = 5;
 pub const PhOnlineJitMaxIsaSve2: PH_ONLINE_JIT_MAX_ISA = 6;
 
-pub const PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS: u32 = 1 << 0;
-pub const PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER: u32 = 1 << 1;
-pub const PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED: u32 = 1 << 2;
-pub const PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16: u32 = 1 << 3;
-pub const PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE: u32 = 1 << 4;
-pub const PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE: u32 = 1 << 5;
-pub const PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT: u32 = 1 << 6;
-pub const PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS: u32 = 1 << 7;
-pub const PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE: u32 = 1 << 8;
-#[cfg(perfecthash_cache_skew)]
-pub const PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW: u32 = 1 << 10;
-#[cfg(perfecthash_cache_skew)]
-pub const PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW: u32 = 1 << 11;
-#[cfg(perfecthash_large_pages)]
-pub const PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES: u32 = 1 << 12;
-#[cfg(perfecthash_large_pages)]
-pub const PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES: u32 = 1 << 13;
-#[cfg(perfecthash_pilot_projection)]
-pub const PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64: u32 = 1 << 14;
-#[cfg(perfecthash_pilot_projection)]
-pub const PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD: u32 = 1 << 15;
-#[cfg(perfecthash_pilot_aes)]
-pub const PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES: u32 = 1 << 16;
+// Rust has no native bitfields. Mirror the C union through its unsigned
+// word and keep each group distinct, including across FFI calls.
+/// Table creation and the layout reported by descriptors and metrics.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PH_ONLINE_JIT_CREATE_FLAGS {
+    pub AsULong: u32,
+}
+pub type PPH_ONLINE_JIT_CREATE_FLAGS = *mut PH_ONLINE_JIT_CREATE_FLAGS;
+pub type PCPH_ONLINE_JIT_CREATE_FLAGS = *const PH_ONLINE_JIT_CREATE_FLAGS;
+
+impl PH_ONLINE_JIT_CREATE_FLAGS {
+    pub const SORT_KEYS: Self = Self { AsULong: 1 << 0 };
+    pub const PRESERVE_KEY_ORDER: Self = Self { AsULong: 1 << 1 };
+    pub const KEYS_ARE_SORTED: Self = Self { AsULong: 1 << 2 };
+    pub const NO_ASSIGNED16: Self = Self { AsULong: 1 << 3 };
+    pub const BIPARTITE: Self = Self { AsULong: 1 << 4 };
+    pub const FAST_RANGE: Self = Self { AsULong: 1 << 5 };
+    pub const COMPACT_PILOT: Self = Self { AsULong: 1 << 6 };
+    pub const DISABLE_ODD_SEEDS: Self = Self { AsULong: 1 << 7 };
+    pub const CUDA_SOLVE: Self = Self { AsULong: 1 << 8 };
+    #[cfg(perfecthash_cache_skew)]
+    pub const CACHE_SKEW: Self = Self { AsULong: 1 << 10 };
+    #[cfg(perfecthash_cache_skew)]
+    pub const DISABLE_CACHE_SKEW: Self = Self { AsULong: 1 << 11 };
+    #[cfg(perfecthash_large_pages)]
+    pub const LARGE_PAGES: Self = Self { AsULong: 1 << 12 };
+    #[cfg(perfecthash_large_pages)]
+    pub const DISABLE_LARGE_PAGES: Self = Self { AsULong: 1 << 13 };
+    #[cfg(perfecthash_pilot_projection)]
+    pub const PILOT_TRY_LOW64: Self = Self { AsULong: 1 << 14 };
+    #[cfg(perfecthash_pilot_projection)]
+    pub const PILOT_TRY_FOLD: Self = Self { AsULong: 1 << 15 };
+    #[cfg(perfecthash_pilot_aes)]
+    pub const PILOT_AES: Self = Self { AsULong: 1 << 16 };
+}
+
+/// Vector width and batch prefetch settings for JIT compilation.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PH_ONLINE_JIT_COMPILE_FLAGS {
+    pub AsULong: u32,
+}
+pub type PPH_ONLINE_JIT_COMPILE_FLAGS = *mut PH_ONLINE_JIT_COMPILE_FLAGS;
+pub type PCPH_ONLINE_JIT_COMPILE_FLAGS = *const PH_ONLINE_JIT_COMPILE_FLAGS;
+
+impl PH_ONLINE_JIT_COMPILE_FLAGS {
+    pub const STRICT_VECTOR_WIDTH: Self = Self { AsULong: 1 << 0 };
+    pub const PREFETCH_BATCH: Self = Self { AsULong: 1 << 1 };
+    pub const DEEP_PREFETCH_BATCH: Self = Self { AsULong: 1 << 2 };
+}
+
+/// Parts to omit from generated CUDA source.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PH_ONLINE_JIT_CUDA_SOURCE_FLAGS {
+    pub AsULong: u32,
+}
+pub type PPH_ONLINE_JIT_CUDA_SOURCE_FLAGS = *mut PH_ONLINE_JIT_CUDA_SOURCE_FLAGS;
+pub type PCPH_ONLINE_JIT_CUDA_SOURCE_FLAGS = *const PH_ONLINE_JIT_CUDA_SOURCE_FLAGS;
+
+impl PH_ONLINE_JIT_CUDA_SOURCE_FLAGS {
+    pub const OMIT_KERNELS: Self = Self { AsULong: 1 << 0 };
+    pub const OMIT_TABLE_DATA: Self = Self { AsULong: 1 << 1 };
+}
+
+/// Search and tuning options for CHM table creation.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PH_ONLINE_JIT_BEST_GRAPH_FLAGS {
+    pub AsULong: u32,
+}
+pub type PPH_ONLINE_JIT_BEST_GRAPH_FLAGS = *mut PH_ONLINE_JIT_BEST_GRAPH_FLAGS;
+pub type PCPH_ONLINE_JIT_BEST_GRAPH_FLAGS = *const PH_ONLINE_JIT_BEST_GRAPH_FLAGS;
+
+impl PH_ONLINE_JIT_BEST_GRAPH_FLAGS {
+    pub const FIXED_ATTEMPTS: Self = Self { AsULong: 1 << 0 };
+    pub const TUNE_BEST_GRAPH: Self = Self { AsULong: 1 << 1 };
+    pub const TUNE_WITH_SCORE: Self = Self { AsULong: 1 << 2 };
+    pub const SHORTLIST_5: Self = Self { AsULong: 1 << 3 };
+}
+
+/// PTX generation options and supported features.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PH_ONLINE_JIT_CUDA_PTX_FLAGS {
+    pub AsULong: u32,
+}
+pub type PPH_ONLINE_JIT_CUDA_PTX_FLAGS = *mut PH_ONLINE_JIT_CUDA_PTX_FLAGS;
+pub type PCPH_ONLINE_JIT_CUDA_PTX_FLAGS = *const PH_ONLINE_JIT_CUDA_PTX_FLAGS;
+
+impl PH_ONLINE_JIT_CUDA_PTX_FLAGS {
+    pub const OMIT_KERNELS: Self = Self { AsULong: 1 << 0 };
+    pub const BAKE_DEVICE_POINTERS: Self = Self { AsULong: 1 << 1 };
+    pub const STREAM_IO: Self = Self { AsULong: 1 << 2 };
+    pub const CHECK_MEMBERSHIP: Self = Self { AsULong: 1 << 3 };
+    pub const PARAMETERIZED: Self = Self { AsULong: 1 << 4 };
+    pub const DIRECT_ONLY: Self = Self { AsULong: 1 << 5 };
+}
+
+/// Optional outputs for a CUDA build.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PH_ONLINE_JIT_CUDA_BUILD_FLAGS {
+    pub AsULong: u32,
+}
+pub type PPH_ONLINE_JIT_CUDA_BUILD_FLAGS = *mut PH_ONLINE_JIT_CUDA_BUILD_FLAGS;
+pub type PCPH_ONLINE_JIT_CUDA_BUILD_FLAGS = *const PH_ONLINE_JIT_CUDA_BUILD_FLAGS;
+
+impl PH_ONLINE_JIT_CUDA_BUILD_FLAGS {
+    pub const ORDERED_KEYS: Self = Self { AsULong: 1 << 0 };
+    pub const SLOT_TO_ROW_ID: Self = Self { AsULong: 1 << 1 };
+}
+
+/// Processor and cache recommendations returned by the host.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PH_ONLINE_JIT_CPU_AFFINITY_FLAGS {
+    pub AsULong: u32,
+}
+pub type PPH_ONLINE_JIT_CPU_AFFINITY_FLAGS = *mut PH_ONLINE_JIT_CPU_AFFINITY_FLAGS;
+pub type PCPH_ONLINE_JIT_CPU_AFFINITY_FLAGS = *const PH_ONLINE_JIT_CPU_AFFINITY_FLAGS;
+
+impl PH_ONLINE_JIT_CPU_AFFINITY_FLAGS {
+    pub const HAS_RECOMMENDATION: Self = Self { AsULong: 1 << 0 };
+    pub const ASYMMETRIC_L3: Self = Self { AsULong: 1 << 1 };
+    pub const PREFER_LARGE_L3: Self = Self { AsULong: 1 << 2 };
+}
+
+macro_rules! combine_flags {
+    ($($ty:ident),+ $(,)?) => {
+        $(
+            impl core::ops::BitOr for $ty {
+                type Output = Self;
+                fn bitor(self, rhs: Self) -> Self {
+                    Self { AsULong: self.AsULong | rhs.AsULong }
+                }
+            }
+        )+
+    };
+}
+
+combine_flags!(
+    PH_ONLINE_JIT_CREATE_FLAGS,
+    PH_ONLINE_JIT_COMPILE_FLAGS,
+    PH_ONLINE_JIT_CUDA_SOURCE_FLAGS,
+    PH_ONLINE_JIT_BEST_GRAPH_FLAGS,
+    PH_ONLINE_JIT_CUDA_PTX_FLAGS,
+    PH_ONLINE_JIT_CUDA_BUILD_FLAGS,
+    PH_ONLINE_JIT_CPU_AFFINITY_FLAGS,
+);
+
 #[cfg(perfecthash_pilot_projection)]
 pub const PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER: u64 = 0x9e37_79b9_7f4a_7c15;
-pub const PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH: u32 = 1 << 0;
-pub const PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH: u32 = 1 << 1;
-pub const PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH: u32 = 1 << 2;
-pub const PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS: u32 = 1 << 0;
-pub const PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA: u32 = 1 << 1;
-pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS: u32 = 1 << 0;
-pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS: u32 = 1 << 1;
-pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO: u32 = 1 << 2;
-pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP: u32 = 1 << 3;
-pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED: u32 = 1 << 4;
-pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_DIRECT_ONLY: u32 = 1 << 5;
 pub const PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF: u32 = 100;
-pub const PH_ONLINE_JIT_HASH_ABI_VERSION: u32 = 3;
+pub const PH_ONLINE_JIT_HASH_ABI_VERSION: u32 = 4;
 pub const PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS: u32 = 4096;
 pub const PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS: u32 = 128;
 pub const PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED: i32 = 0xE0040082u32 as i32;
@@ -163,7 +284,7 @@ pub type PPH_DOWNSIZE_PLAN128 = *mut PH_DOWNSIZE_PLAN128;
 #[derive(Clone, Copy, Debug)]
 pub struct PH_ONLINE_JIT_CUDA_PTX_OPTIONS {
     pub SizeOfStruct: u32,
-    pub Flags: u32,
+    pub Flags: PH_ONLINE_JIT_CUDA_PTX_FLAGS,
     pub TargetSmMajor: u32,
     pub TargetSmMinor: u32,
     pub ItemsPerThread: u32,
@@ -178,7 +299,7 @@ impl Default for PH_ONLINE_JIT_CUDA_PTX_OPTIONS {
     fn default() -> Self {
         Self {
             SizeOfStruct: 0,
-            Flags: 0,
+            Flags: Default::default(),
             TargetSmMajor: 0,
             TargetSmMinor: 0,
             ItemsPerThread: 0,
@@ -194,7 +315,7 @@ impl Default for PH_ONLINE_JIT_CUDA_PTX_OPTIONS {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR {
     pub SizeOfStruct: u32,
-    pub Flags: u32,
+    pub Flags: PH_ONLINE_JIT_CREATE_FLAGS,
     pub Info: PH_ONLINE_JIT_TABLE_INFO,
     pub TableDataSizeInBytes: u64,
     pub SecondOffset: u32,
@@ -211,6 +332,40 @@ pub struct PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR {
 pub type PPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR = *mut PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR;
 
 #[repr(C)]
+pub struct PH_ONLINE_JIT_CUDA_MEMORY_RESOURCE {
+    _private: [u8; 0],
+    _marker: PhantomData<(*mut u8, PhantomPinned)>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PH_ONLINE_JIT_CUDA_BUILD_OPTIONS {
+    pub SizeOfStruct: u32,
+    pub Flags: PH_ONLINE_JIT_CUDA_BUILD_FLAGS,
+    pub BaseSeed: u64,
+    pub Stream: *mut c_void,
+    pub Resource: *const PH_ONLINE_JIT_CUDA_MEMORY_RESOURCE,
+    pub HostControl: *mut u32,
+    pub OrderedKeys: *mut c_void,
+    pub SlotToRowId: *mut u32,
+}
+
+impl Default for PH_ONLINE_JIT_CUDA_BUILD_OPTIONS {
+    fn default() -> Self {
+        Self {
+            SizeOfStruct: 0,
+            Flags: Default::default(),
+            BaseSeed: 0,
+            Stream: core::ptr::null_mut(),
+            Resource: core::ptr::null(),
+            HostControl: core::ptr::null_mut(),
+            OrderedKeys: core::ptr::null_mut(),
+            SlotToRowId: core::ptr::null_mut(),
+        }
+    }
+}
+
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PH_ONLINE_JIT_TABLE_METRICS {
     pub SizeOfStruct: u32,
@@ -218,7 +373,7 @@ pub struct PH_ONLINE_JIT_TABLE_METRICS {
     pub HashFunctionId: u32,
     pub MaskFunctionId: u32,
     pub AssignedElementSizeInBytes: u32,
-    pub Flags: u32,
+    pub Flags: PH_ONLINE_JIT_CREATE_FLAGS,
     pub NumberOfKeys: u64,
     pub NumberOfTableElements: u64,
     pub TableDataSizeInBytes: u64,
@@ -227,15 +382,11 @@ pub struct PH_ONLINE_JIT_TABLE_METRICS {
     pub NumberOfSolutionsFound: u64,
 }
 
-pub const PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION: u32 = 1 << 0;
-pub const PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3: u32 = 1 << 1;
-pub const PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3: u32 = 1 << 2;
-
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PH_ONLINE_JIT_CPU_AFFINITY_INFO {
     pub SizeOfStruct: u32,
-    pub Flags: u32,
+    pub Flags: PH_ONLINE_JIT_CPU_AFFINITY_FLAGS,
     pub WorkingSetSizeInBytes: u64,
     pub RecommendedGroupMask: u64,
     pub RecommendedCpuId: u32,
@@ -337,6 +488,23 @@ unsafe extern "C" {
         Bank2Ratio: f64,
         Preset: u32,
     ) -> i32;
+    pub fn PhOnlineJitSetBestGraphOptions32(
+        Context: *mut PH_ONLINE_JIT_CONTEXT,
+        BestCoverageType: u32,
+        AttemptBudget: u32,
+        BestGraphFlags: PCPH_ONLINE_JIT_BEST_GRAPH_FLAGS,
+        KeysSubset: *const u32,
+        KeysSubsetCount: u64,
+    ) -> i32;
+    pub fn PhOnlineJitSetBestGraphOptions64(
+        Context: *mut PH_ONLINE_JIT_CONTEXT,
+        BestCoverageType: u32,
+        AttemptBudget: u32,
+        BestGraphFlags: PCPH_ONLINE_JIT_BEST_GRAPH_FLAGS,
+        KeysSubset: *const u64,
+        KeysSubsetCount: u64,
+    ) -> i32;
+    pub fn PhOnlineJitClearBestGraphOptions(Context: *mut PH_ONLINE_JIT_CONTEXT) -> i32;
     pub fn PhOnlineJitSetDeterministicRngSeed(
         Context: *mut PH_ONLINE_JIT_CONTEXT,
         RngSeed: u64,
@@ -359,7 +527,7 @@ unsafe extern "C" {
         HashFunction: PH_ONLINE_JIT_HASH_FUNCTION,
         Keys: *const u32,
         NumberOfKeys: u64,
-        Flags: u32,
+        Flags: PCPH_ONLINE_JIT_CREATE_FLAGS,
         TablePointer: *mut *mut PH_ONLINE_JIT_TABLE,
     ) -> i32;
     pub fn PhOnlineJitCreateTable64(
@@ -374,8 +542,36 @@ unsafe extern "C" {
         HashFunction: PH_ONLINE_JIT_HASH_FUNCTION,
         Keys: *const u64,
         NumberOfKeys: u64,
-        Flags: u32,
+        Flags: PCPH_ONLINE_JIT_CREATE_FLAGS,
         TablePointer: *mut *mut PH_ONLINE_JIT_TABLE,
+    ) -> i32;
+    pub fn PhOnlineJitCreateTable32WithOutputs32(
+        Context: *mut PH_ONLINE_JIT_CONTEXT,
+        HashFunction: PH_ONLINE_JIT_HASH_FUNCTION,
+        Keys: *const u32,
+        NumberOfKeys: u64,
+        Flags: PCPH_ONLINE_JIT_CREATE_FLAGS,
+        Values: *const u32,
+        TablePointer: *mut *mut PH_ONLINE_JIT_TABLE,
+    ) -> i32;
+    pub fn PhOnlineJitCreateTable64WithOutputs32(
+        Context: *mut PH_ONLINE_JIT_CONTEXT,
+        HashFunction: PH_ONLINE_JIT_HASH_FUNCTION,
+        Keys: *const u64,
+        NumberOfKeys: u64,
+        Flags: PCPH_ONLINE_JIT_CREATE_FLAGS,
+        Values: *const u32,
+        TablePointer: *mut *mut PH_ONLINE_JIT_TABLE,
+    ) -> i32;
+    pub fn PhOnlineJitGetOutput32(
+        Table: *mut PH_ONLINE_JIT_TABLE,
+        Key: u64,
+        Value: *mut u32,
+    ) -> i32;
+    pub fn PhOnlineJitGetOutputLabels32(
+        Table: *mut PH_ONLINE_JIT_TABLE,
+        Labels: *mut *const u32,
+        Count: *mut usize,
     ) -> i32;
     pub fn PhDownsizeKeys128(
         Context: *mut PH_ONLINE_JIT_CONTEXT,
@@ -397,7 +593,7 @@ unsafe extern "C" {
         HashFunction: PH_ONLINE_JIT_HASH_FUNCTION,
         Keys: *const PH_KEY128,
         NumberOfKeys: u64,
-        Flags: u32,
+        Flags: PCPH_ONLINE_JIT_CREATE_FLAGS,
         TablePointer: *mut *mut PH_ONLINE_JIT_TABLE,
     ) -> i32;
     pub fn PhOnlineJitGetDownsizePlan128(
@@ -443,7 +639,7 @@ unsafe extern "C" {
         Backend: PH_ONLINE_JIT_BACKEND,
         VectorWidth: u32,
         JitMaxIsa: PH_ONLINE_JIT_MAX_ISA,
-        Flags: u32,
+        Flags: PCPH_ONLINE_JIT_COMPILE_FLAGS,
         EffectiveBackend: *mut PH_ONLINE_JIT_BACKEND,
         EffectiveVectorWidth: *mut u32,
     ) -> i32;
@@ -454,12 +650,14 @@ unsafe extern "C" {
     ) -> i32;
     pub fn PhOnlineJitGetCudaSourceEx(
         Table: *mut PH_ONLINE_JIT_TABLE,
-        Flags: u32,
+        Flags: PCPH_ONLINE_JIT_CUDA_SOURCE_FLAGS,
         SourceText: *mut *mut c_char,
         SourceSize: *mut usize,
     ) -> i32;
     pub fn PhOnlineJitFreeCudaSource(SourceText: *mut c_char);
-    pub fn PhOnlineJitGetCudaPtxSupportedFlags() -> u32;
+    pub fn PhOnlineJitGetCudaPtxSupportedFlags(
+        SupportedFlags: PPH_ONLINE_JIT_CUDA_PTX_FLAGS,
+    ) -> i32;
     pub fn PhOnlineJitGetCudaPtxEx(
         Table: *mut PH_ONLINE_JIT_TABLE,
         Options: *const PH_ONLINE_JIT_CUDA_PTX_OPTIONS,

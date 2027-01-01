@@ -37,6 +37,9 @@ std::unique_ptr<Table> build(const Keys &keys, Mode mode, const Keys &subset,
         throw std::runtime_error("invalid key domain, subset or search budget");
     }
 
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+        throw std::runtime_error("PerfectHash OnlineJit ABI mismatch");
+    }
     auto table = std::make_unique<Table>();
     check(PhOnlineJitOpen(&table->context), "open");
     auto *ctx = table->context;
@@ -63,16 +66,18 @@ std::unique_ptr<Table> build(const Keys &keys, Mode mode, const Keys &subset,
         auto score = mode == Mode::Subset
             ? PhOnlineJitBestCoverageLowestEndpointUsedCacheLines
             : PhOnlineJitBestCoverageHighestHardwareLocalityScore;
-        check(PhOnlineJitSetBestGraphOptions32(ctx, score, attempts,
-              PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS,
+        PH_ONLINE_JIT_BEST_GRAPH_FLAGS best{};
+        best.FixedAttempts = 1;
+        check(PhOnlineJitSetBestGraphOptions32(ctx, score, attempts, &best,
               subset.empty() ? nullptr : subset.data(), subset.size()),
               "best graph options");
     }
 
-    constexpr auto flags = PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
-                           PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+    PH_ONLINE_JIT_CREATE_FLAGS flags{};
+    flags.SortKeys = 1;
+    flags.FastRange = 1;
     check(PhOnlineJitCreateTable32Ex(ctx, PhOnlineJitHashXorShiftMultiplyRX,
-          keys.data(), keys.size(), flags, &table->handle), "create");
+          keys.data(), keys.size(), &flags, &table->handle), "create");
 
     // The public descriptor exposes both bank sizes, also on CPU-only builds.
     PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR layout{};

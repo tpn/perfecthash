@@ -81,29 +81,33 @@ Run `PerfectHashCreate` without arguments to read the built-in help. To assemble
 
 ## Online C/C++ flags (`PerfectHashOnlineJit.h`) {#online-cc-flags-perfecthashonlinejit.h}
 
-These bits go in the `Flags` argument of the `PhOnlineJitCreateTable*Ex` functions and of `PhOnlineJitCompileTableEx`. The [flags guide](../cli-flags/index.qmd#sec-flags-equivalents) maps each command-line flag to its online equivalent.
+Zero a `PH_ONLINE_JIT_CREATE_FLAGS` union for the constructors or a `PH_ONLINE_JIT_COMPILE_FLAGS` union for `PhOnlineJitCompileTableEx`. Set the fields below and pass the address as `Flags`. A null pointer selects the defaults. The [flags guide](../cli-flags/index.qmd#sec-flags-equivalents) maps each command-line flag to its online equivalent.
 
 | Flag | Bit | Purpose |
 |---|---|---|
-| `PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS`, `_PRESERVE_KEY_ORDER`, `_KEYS_ARE_SORTED` | `1u << 0` through `1u << 2` | Input key order. `SORT_KEYS` sorts unsorted keys. `PRESERVE_KEY_ORDER` keeps caller input indices when sorting. `KEYS_ARE_SORTED` asserts sorted input. |
-| `PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16` | `1u << 3` | Force 32-bit table elements even when the vertex count fits 16-bit elements. |
-| `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE` | `1u << 4` | Two disjoint vertex halves. Supports a literal zero key. |
-| `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE` | `1u << 5` | Non-power-of-two FastRange sizing at about 2.10 vertices per key. Implies `BIPARTITE`. |
-| `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` | `1u << 6` | Build a [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"} table of about 2.65 to 2.68 bits per key in place of a CHM table. |
-| `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS` | `1u << 7` | Disable odd-multiplier seed biasing and shift normalization. |
-| `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` | `1u << 8` | Solve CHM on the GPU with `Chm02`. Incompatible with `COMPACT_PILOT` and `DISABLE_LARGE_PAGES`. |
-| `PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW`, `_DISABLE_CACHE_SKEW` | `1u << 10`, `1u << 11` | Enable or disable the 33 cache line FastRange Bank 2 skew (2,112 bytes modulo 4,096). |
-| `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` | `1u << 12` | Request 2 MiB large pages, or transparent huge pages on Linux, even below `GetLargePageMinimum()`. Lets FastRange lift its 8 MiB Bank 2 limit when a probe succeeds. With neither large-page flag, large pages are still used automatically at `GetLargePageMinimum()` and above, and bank sizes are unchanged. |
-| `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` | `1u << 13` | Force base pages (`MADV_NOHUGEPAGE` on Linux). Mutually exclusive with `LARGE_PAGES`, `CUDA_SOLVE` and projected 128-bit CompactPilot. |
-| `PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64` | `1u << 14` | Try `Key.Low` before planning a 128-bit CompactPilot table. |
-| `PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD` | `1u << 15` | Try `Key.Low ^ (Key.High * PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER)` before planning a 128-bit CompactPilot table. |
-| `PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH` | `1u << 0` | Fail compilation when the target instruction set cannot satisfy `VectorWidth`. Without it the width is downgraded. |
-| `PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH` | `1u << 1` | Enable batch software prefetching in `PhOnlineJitIndex32Batch` and `PhOnlineJitIndex64Batch`. |
-| `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` | `1u << 2` | Install RawDog's 32-key circular prefetch ring for CompactPilot at width `16` (or `0`). |
+| `SortKeys`, `PreserveKeyOrder`, `KeysAreSorted` | 0 through 2 | Input key order. `SortKeys` sorts unsorted keys. `PreserveKeyOrder` keeps caller input indices when sorting. `KeysAreSorted` asserts sorted input. |
+| `NoAssigned16` | 3 | Force 32-bit table elements even when the vertex count fits 16-bit elements. |
+| `Bipartite` | 4 | Two disjoint vertex halves. Supports a literal zero key. |
+| `FastRange` | 5 | Non-power-of-two FastRange sizing at about 2.10 vertices per key. Implies `Bipartite`. |
+| `CompactPilot` | 6 | Build a [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"} table of about 2.65 to 2.68 bits per key in place of a CHM table. |
+| `DisableOddSeeds` | 7 | Disable odd-multiplier seed biasing and shift normalization. |
+| `CudaSolve` | 8 | Solve CHM on the GPU with `Chm02`. Incompatible with `CompactPilot` and `DisableLargePages`. |
+| `Reserved` | 9 | Must be zero. |
+| `CacheSkew`, `DisableCacheSkew` | 10, 11 | Enable or disable the 33 cache line FastRange Bank 2 skew (2,112 bytes modulo 4,096). |
+| `LargePages` | 12 | Request 2 MiB large pages, or transparent huge pages on Linux, even below `GetLargePageMinimum()`. Lets FastRange lift its 8 MiB Bank 2 limit when a probe succeeds. With neither large-page flag, large pages are still used automatically at `GetLargePageMinimum()` and above, and bank sizes are unchanged. |
+| `DisableLargePages` | 13 | Force base pages (`MADV_NOHUGEPAGE` on Linux). Mutually exclusive with `LargePages` and `CudaSolve`. |
+| `PilotTryLow64` | 14 | Try `Key.Low` before planning a 128-bit CompactPilot table. |
+| `PilotTryFold` | 15 | Try `Key.Low ^ (Key.High * PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER)` before planning a 128-bit CompactPilot table. |
+| `PilotAes` | 16 | Select the CPU AES mapping for CompactPilot. |
+| `StrictVectorWidth` | 0 | Fail compilation when the target instruction set cannot satisfy `VectorWidth`. Without it the width is downgraded. |
+| `PrefetchBatch` | 1 | Enable batch software prefetching in `PhOnlineJitIndex32Batch` and `PhOnlineJitIndex64Batch`. |
+| `DeepPrefetchBatch` | 2 | Install RawDog's 32-key circular prefetch ring for CompactPilot at width `16` (or `0`). |
 
 : Key `PhOnlineJitCreateTable*Ex` and `PhOnlineJitCompileTableEx` flags. See [Online Runtime](../../user-guide/online-jit/index.qmd#sec-online-large-pages). {#tbl-online-jit-flags}
 
-Only `PhOnlineJitCreateTable128Ex` with `COMPACT_PILOT` accepts the two [first attempts](../../user-guide/key-widths/index.qmd#sec-pilot-first-attempt), `PILOT_TRY_LOW64` and `PILOT_TRY_FOLD`. Selecting both returns `E_INVALIDARG`. A projected duplicate triggers one retry with the standard planner.
+For 128-bit CompactPilot, leave both `LargePages` and `DisableLargePages` clear. Either override returns `E_INVALIDARG`, including when `PilotAes` hashes the original key directly.
+
+Only `PhOnlineJitCreateTable128Ex` with `CompactPilot` accepts the two [first attempts](../../user-guide/key-widths/index.qmd#sec-pilot-first-attempt), `PilotTryLow64` and `PilotTryFold`. Selecting both returns `E_INVALIDARG`. A projected duplicate triggers one retry with the standard planner.
 
 ### Online CHM graph search and scalar lookup {#online-chm-graph-search-and-scalar-lookup}
 

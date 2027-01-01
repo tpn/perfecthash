@@ -24,12 +24,13 @@ Abstract:
 
 inline std::string nvrtc_ptx(const Table* tables, bool stage, int target)
 {
-    constexpr auto flags = PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA |
-                           PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS;
+    PH_ONLINE_JIT_CUDA_SOURCE_FLAGS flags{};
+    flags.OmitTableData = 1;
+    flags.OmitKernels = 1;
     std::ostringstream source, setup, probes;
     for (unsigned i = 0; i < 3; ++i) {
         char* text = nullptr;
-        ph(PhOnlineJitGetCudaSourceEx(tables[i].handle, flags, &text, nullptr));
+        ph(PhOnlineJitGetCudaSourceEx(tables[i].handle, &flags, &text, nullptr));
         std::unique_ptr<char, decltype(&PhOnlineJitFreeCudaSource)> fragment(
             text, PhOnlineJitFreeCudaSource);
         source << "#define online_jit_table dim" << i << "\n"

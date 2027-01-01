@@ -1350,15 +1350,15 @@ with tempfile.TemporaryDirectory(dir=".") as directory:
         endif()
     endif()
 
-    set(_ph_has_nvrtc_header FALSE)
+    set(_ph_nvrtc_include "")
     foreach(_ph_cuda_inc IN LISTS CUDAToolkit_INCLUDE_DIRS)
         if(EXISTS "${_ph_cuda_inc}/nvrtc.h")
-            set(_ph_has_nvrtc_header TRUE)
+            set(_ph_nvrtc_include "${_ph_cuda_inc}")
             break()
         endif()
     endforeach()
 
-    if(CUDAToolkit_FOUND AND TARGET CUDA::nvrtc AND _ph_has_nvrtc_header)
+    if(CUDAToolkit_FOUND AND TARGET CUDA::nvrtc AND _ph_nvrtc_include)
         add_executable(perfecthash_online_jit_cuda_runtime_tests
             PerfectHashOnlineJitCudaRuntimeTests.cpp
             $<TARGET_OBJECTS:perfecthash_test_aot>
@@ -1375,6 +1375,17 @@ with tempfile.TemporaryDirectory(dir=".") as directory:
                 CUDA::cudart
                 ${CMAKE_DL_LIBS}
         )
+        # NVRTC needs the toolkit's device-side C++ headers for the views.
+        foreach(_ph_cccl IN ITEMS "${_ph_nvrtc_include}/cccl" "${_ph_nvrtc_include}")
+            if(EXISTS "${_ph_cccl}/cuda/std/type_traits")
+                target_compile_definitions(perfecthash_online_jit_cuda_runtime_tests
+                    PRIVATE
+                        PH_TEST_INCLUDE="${PROJECT_SOURCE_DIR}/include"
+                        PH_TEST_CCCL_INCLUDE="${_ph_cccl}"
+                )
+                break()
+            endif()
+        endforeach()
         if(CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.2")
             target_compile_definitions(perfecthash_online_jit_cuda_runtime_tests
                 PRIVATE PH_NVRTC_HAS_ARCH_QUERY=1

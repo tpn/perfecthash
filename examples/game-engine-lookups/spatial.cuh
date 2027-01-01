@@ -258,8 +258,8 @@ struct Owner {
         Options.SizeOfStruct = sizeof(Options);
         Options.BaseSeed = 11;
         if (Ordered) {
-            Options.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
-                            PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+            Options.Flags.OrderedKeys = 1;
+            Options.Flags.SlotToRowId = 1;
         }
         Verify(PhOnlineJitCreateTableFromDeviceKeys64Ex(
             Keys, Count, &Options, &Handle));

@@ -11,7 +11,7 @@ PerfectHash treats **where you solve the table** and **where you probe the table
 | Goal | Build / Solve API | Device Lookup Surface | Example |
 |---|---|---|---|
 | **Zero-copy GPU build + fused kernel join / remap** (32-, 64-, or 128-bit device columns) | `PhOnlineJitCreateTableFromDeviceKeys{32,64,128}Ex` (CUB + `cudaMallocAsync`, zero PCIe key/table copies) | `PerfectHashCudaDeviceView.cuh` (`perfecthash::cuda::static_mphf_ref`) inside your own `__global__` kernel | `examples/cpp-cuda-device-view-join-remap`, `examples/llm-inference-kernels` |
-| **Host online table + precompiled CUDA batch lookup** (no runtime NVRTC compilation) | `PhOnlineJitCreateTable*Ex` (CPU `Chm01`, GPU `CUDA_SOLVE` `Chm02`, or `COMPACT_PILOT`) | `PerfectHashOnlineJitCudaRuntime.cuh` (`perfecthash::cuda::Prepare` + `Launch`) | `examples/cpp-console-online-cuda-nvrtc` |
+| **Host online table + precompiled CUDA batch lookup** (no runtime NVRTC compilation) | `PhOnlineJitCreateTable*Ex` (CPU `Chm01`, GPU `CudaSolve` `Chm02`, or `CompactPilot`) | `PerfectHashOnlineJitCudaRuntime.cuh` (`perfecthash::cuda::Prepare` + `Launch`) | `examples/cpp-console-online-cuda-nvrtc` |
 | **Table-specialized PTX / LTO codegen** (immediates baked into SASS) | `PhOnlineJitGetCudaSourceEx` + `PhOnlineJitGetCudaTableData` | NVRTC / `nvJitLink` compiled `index_kernel` or `index_smem_kernel` | `examples/cpp-console-online-cuda-nvrtc` |
 | **Massive offline multi-GPU CHM search** | `PerfectHashCreate ... Chm02` with `--CuConcurrency` & `--CuAttemptShard=R,W` | CPU AOT/JIT or CUDA kernels | [Multi-process sharding](../../developer-guide/cuda-internals/index.qmd#sec-cuda-shard) |
 
@@ -25,8 +25,8 @@ When keys already reside in GPU memory (such as a `uint64_t` dimension column or
 PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {};
 Opts.SizeOfStruct = sizeof(Opts);
 Opts.Stream = stream;
-Opts.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
-             PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+Opts.Flags.OrderedKeys = 1;
+Opts.Flags.SlotToRowId = 1;
 
 PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;
 int32_t Hr = PhOnlineJitCreateTableFromDeviceKeys64Ex(
@@ -78,7 +78,7 @@ Err = perfecthash::cuda::Launch(
 
 To accelerate CHM graph construction on GPU:
 
-- **In-process Online API**: Set `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` on `PhOnlineJitCreateTable*Ex`. Before creation, call `PhOnlineJitSetCudaSolveOptions(Context, DeviceOrdinal, CuConcurrency, MaxSolveAttempts)` to select the device, worker count and positive maximum solve-attempt budget. Defaults are device 0, one GPU worker and 128 attempts. The vertex count stays fixed.
+- **In-process Online API**: Set `Flags.CudaSolve` on `PhOnlineJitCreateTable*Ex`. Before creation, call `PhOnlineJitSetCudaSolveOptions(Context, DeviceOrdinal, CuConcurrency, MaxSolveAttempts)` to select the device, worker count and positive maximum solve-attempt budget. Defaults are device 0, one GPU worker and 128 attempts. The vertex count stays fixed.
 - **Offline CLI (`Chm02`)**: Pass `Chm02` as the algorithm and specify `--CuConcurrency=<N>` (must be $\ge 1$ and $\le \text{MaximumConcurrency}$; when equal, solving is 100% GPU-only using device Philox43210 waves of up to 128 candidates per GPU).
 - **Multi-process GPU fleet sharding**: Split a large deterministic search across $W$ independent processes or nodes with `--CuAttemptShard=R,W` ($0 \le R < W$) using identical `--Rng=Philox43210 --RngSeed=<S>`:
 

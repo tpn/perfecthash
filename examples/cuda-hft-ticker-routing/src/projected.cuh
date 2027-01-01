@@ -17,6 +17,7 @@ Abstract:
 #pragma once
 
 #include "common.cuh"
+#include <cstring>
 
 namespace hft {
 
@@ -124,6 +125,8 @@ struct Chm {
             Input.push_back(ChmKey(Value, Options));
         }
 
+        Require(PhOnlineJitGetHashAbiVersion() == PH_ONLINE_JIT_HASH_ABI_VERSION,
+                "PerfectHash OnlineJit ABI mismatch");
         PH_ONLINE_JIT_CONTEXT *Ctx = nullptr;
         CheckPh(PhOnlineJitOpen(&Ctx), "Chm01 open");
         std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
@@ -144,10 +147,11 @@ struct Chm {
         }
 
         PH_ONLINE_JIT_TABLE *Raw = nullptr;
-        constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
+        PH_ONLINE_JIT_CREATE_FLAGS Flags{};
+        Flags.Bipartite = 1;
         constexpr auto Hash = PhOnlineJitHashMultiplyShiftR;
         CheckPh(PhOnlineJitCreateTable32Ex(Ctx, Hash, Input.data(), Input.size(),
-                                           Flags, &Raw), "Chm01 solve");
+                                           &Flags, &Raw), "Chm01 solve");
         std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
             Table(Raw, PhOnlineJitReleaseTable);
         PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
@@ -160,7 +164,8 @@ struct Chm {
                 "Chm01 Assigned");
         std::unique_ptr<void, decltype(&PhOnlineJitFreeCudaTableData)>
             Owner(Data, PhOnlineJitFreeCudaTableData);
-        Require(D.Flags == Flags && D.Info.HashFunctionId == Hash &&
+        Require(std::memcmp(&D.Flags, &Flags, sizeof(Flags)) == 0 &&
+                D.Info.HashFunctionId == Hash &&
                 D.Info.NumberOfKeys == Build.size() && Size == Count * Element &&
                 D.SecondOffset == D.Info.HashMask + 1 && Count == 2 * D.SecondOffset &&
                 D.Info.AssignedElementSizeInBytes == Element &&

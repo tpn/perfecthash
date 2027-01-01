@@ -93,7 +93,7 @@ int32_t PhOnlineJitSetFastRangeOptions(PH_ONLINE_JIT_CONTEXT *Context,
                                        uint32_t Preset);
 ```
 
-Sizes the two FastRange banks for later CHM creates, including creates over projected keys. Use it to fit the first bank in a chosen cache level. Setting any option implies `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE`.
+Sizes the two FastRange banks for later CHM creates, including creates over projected keys. Use it to fit the first bank in a chosen cache level. Setting any option implies `FastRange`.
 
 | Parameter | Effect |
 |---|---|
@@ -104,7 +104,7 @@ Sizes the two FastRange banks for later CHM creates, including creates over proj
 
 Supply ratios or a preset. A preset combined with a nonzero ratio returns `E_INVALIDARG`, and an invalid request leaves the previous configuration in place. Three zeros restore the defaults.
 
-FastRange (above 32 KiB in Bank 1 without literal seeds) and custom sizing turn on [cache skew]{.ph-term-tip data-ph-tip="cache-skew"} unless the create passes `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW`; pass `PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW` explicitly when replaying pre-skewed literal seeds. Active FastRange options make a `COMPACT_PILOT` create return `E_INVALIDARG`.
+FastRange (above 32 KiB in Bank 1 without literal seeds) and custom sizing turn on [cache skew]{.ph-term-tip data-ph-tip="cache-skew"} unless the create passes `DisableCacheSkew`; pass `CacheSkew` explicitly when replaying pre-skewed literal seeds. Active FastRange options make a `CompactPilot` create return `E_INVALIDARG`.
 
 Unequal banks are supported by the RawDog scalar and SIMD code, CUDA source generation, the CUDA runtime, the device view, and PTX lookups.
 
@@ -114,14 +114,14 @@ Unequal banks are supported by the RawDog scalar and SIMD code, CUDA source gene
 int32_t PhOnlineJitSetBestGraphOptions32(PH_ONLINE_JIT_CONTEXT *Context,
                                          uint32_t BestCoverageType,
                                          uint32_t AttemptBudget,
-                                         uint32_t BestGraphFlags,
+                                         PCPH_ONLINE_JIT_BEST_GRAPH_FLAGS BestGraphFlags,
                                          const uint32_t *KeysSubset,
                                          uint64_t KeysSubsetCount);
 
 int32_t PhOnlineJitSetBestGraphOptions64(PH_ONLINE_JIT_CONTEXT *Context,
                                          uint32_t BestCoverageType,
                                          uint32_t AttemptBudget,
-                                         uint32_t BestGraphFlags,
+                                         PCPH_ONLINE_JIT_BEST_GRAPH_FLAGS BestGraphFlags,
                                          const uint64_t *KeysSubset,
                                          uint64_t KeysSubsetCount);
 
@@ -134,7 +134,7 @@ By default a create keeps the first graph that solves. These calls switch later 
 |---|---|---|
 | `BestCoverageType` | `_In_` | A `PH_ONLINE_JIT_BEST_COVERAGE_TYPE` value. See the table below. |
 | `AttemptBudget` | `_In_` | Positive. Replaces the first-winner limit. Caps total attempts and new best graphs. |
-| `BestGraphFlags` | `_In_` | Bitwise OR of `PH_ONLINE_JIT_BEST_GRAPH_FLAG_*`. |
+| `BestGraphFlags` | `_In_opt_` | Pointer to `PH_ONLINE_JIT_BEST_GRAPH_FLAGS`. Pass `NULL` for no search modifiers. |
 | `KeysSubset` | `_In_reads_opt_(KeysSubsetCount)` | Strictly increasing probes in the original key width. The context copies them. |
 | `KeysSubsetCount` | `_In_` | Probe count. Zero scores all keys. |
 
@@ -161,10 +161,10 @@ By default a create keeps the first graph that solves. These calls switch later 
 
 | Flag | Bit | Effect |
 |---|---|---|
-| `PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS` | `1u << 0` | Draw exactly `AttemptBudget` graphs. Without it the search may stop early. |
-| `PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH` | `1u << 1` | Keep a shortlist of three finalists and time them on the CPU. See [TuneBestGraph]{.ph-term-tip data-ph-tip="tune-best-graph"}. |
-| `PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_WITH_SCORE` | `1u << 2` | Implies tuning. Requires `LowestWindowedEndpointCacheLines` and a three-slot shortlist. |
-| `PH_ONLINE_JIT_BEST_GRAPH_FLAG_SHORTLIST_5` | `1u << 3` | Use five shortlist slots. Requires `TUNE_BEST_GRAPH`. Cannot combine with `TUNE_WITH_SCORE`. |
+| `FixedAttempts` | 0 | Draw exactly `AttemptBudget` graphs. Without it the search may stop early. |
+| `TuneBestGraph` | 1 | Keep a shortlist of three finalists and time them on the CPU. See [TuneBestGraph]{.ph-term-tip data-ph-tip="tune-best-graph"}. |
+| `TuneWithScore` | 2 | Implies tuning. Requires `LowestWindowedEndpointCacheLines` and a three-slot shortlist. |
+| `Shortlist5` | 3 | Use five shortlist slots. Requires `TuneBestGraph`. Cannot combine with `TuneWithScore`. |
 
 : Best-graph flags. {#tbl-jit-best-graph-flags}
 
@@ -176,13 +176,13 @@ Results and limits:
 | `PH_E_INVALID_KEYS_SUBSET` (`0xE004034E`) | Probes are unordered or repeated, including repeats after a 64-bit projection. |
 | `E_OUTOFMEMORY` | The subset copy failed. |
 | `0xE0040081` at create time | The budget ended with no solved graph. The table pointer is `NULL`. |
-| `PH_E_NOT_IMPLEMENTED` (`0xE0040230`) at create time | A 64-bit table with a subset could not downsize, or tuning was requested with `CUDA_SOLVE`. |
+| `PH_E_NOT_IMPLEMENTED` (`0xE0040230`) at create time | A 64-bit table with a subset could not downsize, or tuning was requested with `CudaSolve`. |
 
 : Best-graph results. {#tbl-jit-best-graph-results}
 
-A nonempty subset requires a create of the same key width. 128-bit creates reject a nonempty subset. Each 64-bit create projects the probes with that table's [downsize bitmap]{.ph-term-tip data-ph-tip="downsize-bitmap"}. Bits outside the bitmap are discarded, so a nonmember probe can alias a member. `COMPACT_PILOT` creates return `E_INVALIDARG` while best-graph options are active.
+A nonempty subset requires a create of the same key width. 128-bit creates reject a nonempty subset. Each 64-bit create projects the probes with that table's [downsize bitmap]{.ph-term-tip data-ph-tip="downsize-bitmap"}. Bits outside the bitmap are discarded, so a nonmember probe can alias a member. `CompactPilot` creates return `E_INVALIDARG` while best-graph options are active.
 
-Tuning, `LowestWindowedEndpointPages` and `LowestSimulatedDtlbMisses` score with the system page size and skip the automatic large-page request unless the create passes `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES`.
+Tuning, `LowestWindowedEndpointPages` and `LowestSimulatedDtlbMisses` score with the system page size and skip the automatic large-page request unless the create passes `LargePages`.
 
 Passing `PhOnlineJitBestCoverageNone` with zero flags and zero count is the same as `PhOnlineJitClearBestGraphOptions`: first-graph-wins returns and the probe copy is freed. Invalid settings leave the prior options intact.
 
@@ -211,7 +211,7 @@ int32_t PhOnlineJitSetCudaSolveOptions(PH_ONLINE_JIT_CONTEXT *Context,
                                        uint32_t MaxSolveAttempts);
 ```
 
-Configures later creates that pass `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`. The GPU solves a Chm02 graph. No CPU solver takes part.
+Configures later creates that pass `CudaSolve`. The GPU solves a Chm02 graph. No CPU solver takes part.
 
 | Parameter | Default | Rule |
 |---|---|---|
@@ -242,47 +242,51 @@ Creation solves the key set and returns a table that answers lookups immediately
 
 : `PH_ONLINE_JIT_HASH_FUNCTION`. [Hash functions](../../user-guide/hash-functions/index.qmd#sec-hash-functions) compares them. {#tbl-jit-hash}
 
-CompactPilot defaults to SplitMix64. For a CPU-only table, pass `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT | PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES` to a create function ending in `Ex`. This selects [two AES rounds and arithmetic pilot coefficients](../../developer-guide/solvers-and-locality/index.qmd#sec-solvers-pilot-aes). Rebuild any slot-ordered data when changing mappings. The table remains usable without hardware AES through a bit-identical software implementation.
+CompactPilot defaults to SplitMix64. For a CPU-only table, pass `CompactPilot` and `PilotAes` together to a create function ending in `Ex`. This selects [two AES rounds and arithmetic pilot coefficients](../../developer-guide/solvers-and-locality/index.qmd#sec-solvers-pilot-aes). Rebuild any slot-ordered data when changing mappings. The table remains usable without hardware AES through a bit-identical software implementation.
 
-CompactPilot solves with its own bucket hash. A `COMPACT_PILOT` create still validates `HashFunction` and reports it back in `PhOnlineJitGetTableInfo`.
+CompactPilot solves with its own bucket hash. A `CompactPilot` create still validates `HashFunction` and reports it back in `PhOnlineJitGetTableInfo`.
 
 ### Create flags {#sec-jit-create-flags}
 
-| `PH_ONLINE_JIT_CREATE_FLAG_...` | Bit | CHM | CompactPilot | Effect |
-|---|---|---|---|---|
-| `SORT_KEYS` | 0 | Yes | Yes | Sort a private copy. CHM index is the ascending rank. Default order. |
-| `PRESERVE_KEY_ORDER` | 1 | Yes | No | CHM index is the input position. |
-| `KEYS_ARE_SORTED` | 2 | Yes | Yes | Caller promises ascending input. For CompactPilot see [skipping the initial sort](../../user-guide/key-widths/index.qmd#sec-pilot-first-attempt). |
-| `NO_ASSIGNED16` | 3 | Yes | No | Force 32-bit assigned elements. |
-| `BIPARTITE` | 4 | Yes | No | Two vertex banks. Required when key `0` (or a zero projection) can appear. |
-| `FASTRANGE` | 5 | Yes | No | FastRange banks with automatic `+33`-line skew above 32 KiB. Implies `BIPARTITE`. |
-| `COMPACT_PILOT` | 6 | | Selects it | Build a CompactPilot table. Supports full-width 64-bit keys. |
-| `DISABLE_ODD_SEEDS` | 7 | Yes | No | Let the solver draw raw multipliers. |
-| `CUDA_SOLVE` | 8 | Yes | No | Solve Chm02 on the GPU. Lookup is independent of solving. |
-| (reserved) | 9 | | | Must be zero. |
-| `CACHE_SKEW` | 10 | Yes | No | Explicit FastRange bank skew. Implies `FASTRANGE`. |
-| `DISABLE_CACHE_SKEW` | 11 | Yes | No | Opt out of automatic FastRange bank skew. Implies `FASTRANGE`. |
-| `LARGE_PAGES` | 12 | Yes | 32/64-bit only | Request large pages even for small buffers. Lets FastRange size banks for large pages. |
-| `DISABLE_LARGE_PAGES` | 13 | Yes | 32/64-bit only | Request ordinary pages. |
-| `PILOT_TRY_LOW64` | 14 | No | 128-bit only | First try the low 64-bit limb as the projection. |
-| `PILOT_TRY_FOLD` | 15 | No | 128-bit only | First try `Key.Low ^ (Key.High * PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER)`. |
-| `PILOT_AES` | 16 | No | Yes | CPU-only mapping for 32-, 64- or 128-bit keys. |
+With ABI 4, start with `PH_ONLINE_JIT_CREATE_FLAGS Flags = {0};`, set fields such as `Flags.FastRange = 1;` and pass `&Flags` to the constructor. A null input pointer supplies all-zero defaults. The output-label constructors require two explicit fields, so their defaults return `E_INVALIDARG`.
 
-: Create flag matrix. Each name carries the `PH_ONLINE_JIT_CREATE_FLAG_` prefix. "Bit" `n` means `1u << n`. {#tbl-jit-create-flags}
+Each flag union occupies four bytes. `AsULong` and `AsLong` expose the unsigned and signed word. Leave `Reserved` and `Unused` zero. The inline `IsValidPhOnlineJit*Flags` helpers require a non-null pointer. They check the flag word alone. The operation also checks the context, key width and option combinations.
+
+| `PH_ONLINE_JIT_CREATE_FLAGS` | Bit | CHM | CompactPilot | Effect |
+|---|---|---|---|---|
+| `SortKeys` | 0 | Yes | Yes | CHM sorts a private copy and returns ascending rank by default. CompactPilot accepts this field but assigns its own slots. |
+| `PreserveKeyOrder` | 1 | Yes | No | CHM index is the input position. |
+| `KeysAreSorted` | 2 | Yes | Yes | CHM requires ascending input. CompactPilot ignores this field for 32-bit and 64-bit keys. For 128-bit keys, it checks ascending `(High, Low)` order. |
+| `NoAssigned16` | 3 | Yes | No | Force 32-bit assigned elements. |
+| `Bipartite` | 4 | Yes | No | Two vertex banks. Required when key `0` (or a zero projection) can appear. |
+| `FastRange` | 5 | Yes | No | FastRange banks with automatic `+33`-line skew above 32 KiB. Implies `Bipartite`. |
+| `CompactPilot` | 6 | | Selects it | Build a CompactPilot table. Supports full-width 64-bit keys. |
+| `DisableOddSeeds` | 7 | Yes | No | Let the solver draw raw multipliers. |
+| `CudaSolve` | 8 | Yes | No | Solve Chm02 on the GPU. Lookup is independent of solving. |
+| `Reserved` | 9 | | | Must be zero. |
+| `CacheSkew` | 10 | Yes | No | Explicit FastRange bank skew. Implies `FastRange`. |
+| `DisableCacheSkew` | 11 | Yes | No | Opt out of automatic FastRange bank skew. Implies `FastRange`. |
+| `LargePages` | 12 | Yes | 32/64-bit only | Request large pages even for small buffers. Lets FastRange size banks for large pages. |
+| `DisableLargePages` | 13 | Yes | 32/64-bit only | Request ordinary pages. |
+| `PilotTryLow64` | 14 | No | 128-bit only | First try the low 64-bit limb as the projection. |
+| `PilotTryFold` | 15 | No | 128-bit only | First try `Key.Low ^ (Key.High * PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER)`. |
+| `PilotAes` | 16 | No | Yes | CPU-only mapping for 32-, 64- or 128-bit keys. |
+
+: Fields of `PH_ONLINE_JIT_CREATE_FLAGS`. Bit numbering starts at zero. {#tbl-jit-create-flags}
 
 These combinations return `E_INVALIDARG`:
 
 | Flag or group | Rejected when |
 |---|-----|
 | Any unknown bit | Always. |
-| `SORT_KEYS`, `PRESERVE_KEY_ORDER`, `KEYS_ARE_SORTED` | More than one is set. |
-| `LARGE_PAGES` | Combined with `DISABLE_LARGE_PAGES`. |
-| `CACHE_SKEW` | Combined with `DISABLE_CACHE_SKEW`. |
-| `COMPACT_PILOT` | Combined with any flag marked "No" in its column, or while FastRange or best-graph options are active on the context. |
-| `CUDA_SOLVE` | Combined with `COMPACT_PILOT` or `DISABLE_LARGE_PAGES`, or with `CuConcurrency` above a nonzero `MaxConcurrency`. |
-| `PILOT_AES` | Used without `COMPACT_PILOT` or with either first-projection flag. |
-| `PILOT_TRY_LOW64`, `PILOT_TRY_FOLD` | Both are set, or either one is used outside `PhOnlineJitCreateTable128Ex` with `COMPACT_PILOT`. |
-| `LARGE_PAGES`, `DISABLE_LARGE_PAGES` | Either one is set on a 128-bit `COMPACT_PILOT` create. |
+| `SortKeys`, `PreserveKeyOrder`, `KeysAreSorted` | More than one is set. |
+| `LargePages` | Combined with `DisableLargePages`. |
+| `CacheSkew` | Combined with `DisableCacheSkew`. |
+| `CompactPilot` | Combined with any flag marked "No" in its column, or while FastRange or best-graph options are active on the context. |
+| `CudaSolve` | Combined with `CompactPilot` or `DisableLargePages`, or with `CuConcurrency` above a nonzero `MaxConcurrency`. |
+| `PilotAes` | Used without `CompactPilot` or with either first-projection flag. |
+| `PilotTryLow64`, `PilotTryFold` | Both are set, or either one is used outside `PhOnlineJitCreateTable128Ex` with `CompactPilot`. |
+| `LargePages`, `DisableLargePages` | Either one is set on a 128-bit `CompactPilot` create. |
 
 : Rejected create flag combinations. {#tbl-jit-create-flag-conflicts}
 
@@ -301,7 +305,7 @@ int32_t PhOnlineJitCreateTable32Ex(PH_ONLINE_JIT_CONTEXT *Context,
                                    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
                                    const uint32_t *Keys,
                                    uint64_t NumberOfKeys,
-                                   uint32_t Flags,
+                                   PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
                                    PH_ONLINE_JIT_TABLE **TablePointer);
 
 int32_t PhOnlineJitCreateTable64(PH_ONLINE_JIT_CONTEXT *Context,
@@ -314,11 +318,11 @@ int32_t PhOnlineJitCreateTable64Ex(PH_ONLINE_JIT_CONTEXT *Context,
                                    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
                                    const uint64_t *Keys,
                                    uint64_t NumberOfKeys,
-                                   uint32_t Flags,
+                                   PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
                                    PH_ONLINE_JIT_TABLE **TablePointer);
 ```
 
-The forms without `Ex` pass `Flags` as zero.
+The forms without `Ex` pass `NULL` for `Flags`.
 
 | Parameter | SAL | Effect |
 |---|---|---|
@@ -326,7 +330,7 @@ The forms without `Ex` pass `Flags` as zero.
 | `HashFunction` | `_In_` | A [hash enumerator](#sec-jit-hash). |
 | `Keys` | `_In_reads_(NumberOfKeys)` | Distinct keys. |
 | `NumberOfKeys` | `_In_` | Nonzero. |
-| `Flags` | `_In_` | [Create flags](#sec-jit-create-flags). |
+| `Flags` | `_In_opt_` | Pointer to [create flags](#sec-jit-create-flags). |
 | `TablePointer` | `_Out_` | Receives the table. `NULL` on failure. |
 
 : Create parameters. {#tbl-jit-create}
@@ -335,14 +339,14 @@ What each family returns for a member:
 
 | Family | Index range | Order |
 |---|---|---|
-| CHM (`Chm01`, or `Chm02` with `CUDA_SOLVE`) | `0` to `NumberOfKeys - 1` | Ascending rank, or input position with `PRESERVE_KEY_ORDER`. |
+| CHM (`Chm01`, or `Chm02` with `CudaSolve`) | `0` to `NumberOfKeys - 1` | Ascending rank, or input position with `PreserveKeyOrder`. |
 | CompactPilot | `0` to `NumberOfKeys - 1` | Chosen by the solver. Record it with a batch lookup after the build. |
 
 : Index order by family. {#tbl-jit-order}
 
-Key `0` in a single-bank CHM graph hashes both endpoints to vertex 0 for every seed. The create fails with `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`). Pass `BIPARTITE` or `FASTRANGE` when `0` can appear.
+Key `0` in a single-bank CHM graph hashes both endpoints to vertex 0 for every seed. The create fails with `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`). Pass `Bipartite` or `FastRange` when `0` can appear.
 
-A 64-bit CHM create searches for a bitmap of at most 32 bit positions that keeps every key distinct, then solves the extracted 32-bit keys. Extraction can turn a nonzero key into zero, so the same rule applies to any 64-bit CHM set. A set that no 32-bit bitmap separates cannot be a 64-bit CHM table. Use `COMPACT_PILOT`, which hashes all 64 bits. [Key widths](../../user-guide/key-widths/index.qmd#sec-key-widths) explains the search.
+A 64-bit CHM create searches for a bitmap of at most 32 bit positions that keeps every key distinct, then solves the extracted 32-bit keys. Extraction can turn a nonzero key into zero, so the same rule applies to any 64-bit CHM set. A set that no 32-bit bitmap separates cannot be a 64-bit CHM table. Use `CompactPilot`, which hashes all 64 bits. [Key widths](../../user-guide/key-widths/index.qmd#sec-key-widths) explains the search.
 
 ### 128-bit keys {#sec-jit-create-128}
 
@@ -378,7 +382,7 @@ int32_t PhOnlineJitCreateTable128Ex(PH_ONLINE_JIT_CONTEXT *Context,
                                     PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
                                     const PH_KEY128 *Keys,
                                     uint64_t NumberOfKeys,
-                                    uint32_t Flags,
+                                    PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
                                     PH_ONLINE_JIT_TABLE **TablePointer);
 
 int32_t PhOnlineJitGetDownsizePlan128(PH_ONLINE_JIT_TABLE *Table,
@@ -407,17 +411,17 @@ How to read a plan: extract the bits selected by `Mask.Low`, then `Mask.High`, i
 
 : `PhDownsizeKeys128` failures. {#tbl-jit-downsize128-results}
 
-`PhOnlineJitCreateTable128Ex` plans and solves in one call. The `COMPACT_PILOT` flag selects the layout:
+`PhOnlineJitCreateTable128Ex` plans and solves in one call. The `CompactPilot` flag selects the layout:
 
-| | Without `COMPACT_PILOT` | With `COMPACT_PILOT` |
+| | Without `CompactPilot` | With `CompactPilot` |
 |---|-----|-----|
 | Table | CHM on a 32-bit projection. The graph is bipartite so a zero projection is legal. | CompactPilot on a 64-bit projection. |
-| Member index | Ascending `(High, Low)` ordinals by default and with `SORT_KEYS`. Input ordinals with `PRESERVE_KEY_ORDER`. | Slots assigned by the solver. |
-| Other flags | Accepts `CUDA_SOLVE`. `KEYS_ARE_SORTED` validates `(High, Low)` order. | `PILOT_TRY_LOW64` and `PILOT_TRY_FOLD` pick a cheap first projection. On a collision the normal planner retries with the original keys. |
+| Member index | Ascending `(High, Low)` ordinals by default and with `SortKeys`. Input ordinals with `PreserveKeyOrder`. | Slots assigned by the solver. |
+| Other flags | Accepts `CudaSolve`. `KeysAreSorted` validates `(High, Low)` order. | `PilotTryLow64` and `PilotTryFold` pick a cheap first projection. On a collision the normal planner retries with the original keys. |
 
 : 128-bit table layouts. {#tbl-jit-create128-layouts}
 
-With `PILOT_AES`, CompactPilot first hashes each pair directly. This skips the sort and projection search. On a repeated hash, the planner checks the original pairs for duplicates and looks for a lossless projection. The projected words still use AES. A direct table reports a 16-byte key size and returns `PH_E_NOT_IMPLEMENTED` from `PhOnlineJitGetDownsizePlan128`. Both [checked calls](#sec-jit-find128) verify the original limbs on every 128-bit layout.
+With `PilotAes`, CompactPilot first hashes each pair directly. This skips the sort and projection search. On a repeated hash, the planner checks the original pairs for duplicates and looks for a lossless projection. The projected words still use AES. A direct table reports a 16-byte key size and returns `PH_E_NOT_IMPLEMENTED` from `PhOnlineJitGetDownsizePlan128`. Both [checked calls](#sec-jit-find128) verify the original limbs on every 128-bit layout.
 
 Both layouts return `PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED` when the projection search fails before solving. RawDog compiles both. An explicit LLVM request is unsupported. For portable tables, `PhOnlineJitCompileTable`, `PhOnlineJitGetTableInfo` and the CUDA source and PTX exports act on the inner projected table.
 
@@ -446,13 +450,15 @@ counter ID directly, without a second lookup by rank.
 int32_t PhOnlineJitCreateTable32WithOutputs32(
     PH_ONLINE_JIT_CONTEXT *Context,
     PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
-    const uint32_t *Keys, uint64_t NumberOfKeys, uint32_t Flags,
+    const uint32_t *Keys, uint64_t NumberOfKeys,
+    PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     const uint32_t *Values, PH_ONLINE_JIT_TABLE **TablePointer);
 
 int32_t PhOnlineJitCreateTable64WithOutputs32(
     PH_ONLINE_JIT_CONTEXT *Context,
     PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
-    const uint64_t *Keys, uint64_t NumberOfKeys, uint32_t Flags,
+    const uint64_t *Keys, uint64_t NumberOfKeys,
+    PCPH_ONLINE_JIT_CREATE_FLAGS Flags,
     const uint32_t *Values, PH_ONLINE_JIT_TABLE **TablePointer);
 ```
 
@@ -462,14 +468,14 @@ int32_t PhOnlineJitCreateTable64WithOutputs32(
 | `HashFunction` | `_In_` | A [hash enumerator](#sec-jit-hash). |
 | `Keys` | `_In_reads_(NumberOfKeys)` | Strictly increasing keys. The [64-bit CHM projection](#sec-jit-create-3264) must keep them distinct. |
 | `NumberOfKeys` | `_In_` | Nonzero length of both arrays. |
-| `Flags` | `_In_` | Explicitly set both `KEYS_ARE_SORTED` and `FASTRANGE` in the [create flags](#sec-jit-create-flags). |
+| `Flags` | `_In_opt_` | Pass a pointer. Explicitly set both `KeysAreSorted` and `FastRange` in the [create flags](#sec-jit-create-flags). |
 | `Values` | `_In_reads_(NumberOfKeys)` | `Values[i]` goes with `Keys[i]`. Values can repeat and include both `0` and `UINT32_MAX`. |
 | `TablePointer` | `_Out_` | Receives the table on success or `NULL` on failure. |
 
 : Output table creation parameters. {#tbl-jit-create-outputs32}
 
-These CPU solves reject `SORT_KEYS`, `PRESERVE_KEY_ORDER`, `COMPACT_PILOT`
-and `CUDA_SOLVE`. Invalid settings or missing arguments return
+These CPU solves reject `SortKeys`, `PreserveKeyOrder`, `CompactPilot`
+and `CudaSolve`. Invalid settings or missing arguments return
 `E_INVALIDARG`. The caller can free both input arrays when creation
 returns. Rebuild the table to change the values.
 
@@ -522,8 +528,7 @@ main(void)
 {
     const uint32_t Keys[] = {11, 23, 41, 53};
     const uint32_t Values[] = {0, 7, 7, UINT32_MAX};
-    const uint32_t Flags = PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
-                           PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags = {0};
     PH_ONLINE_JIT_CONTEXT *Context = NULL;
     PH_ONLINE_JIT_TABLE *Table = NULL;
     uint32_t Rank;
@@ -533,9 +538,11 @@ main(void)
     if (PhOnlineJitOpen(&Context) < 0) {
         return 1;
     }
+    Flags.KeysAreSorted = 1;
+    Flags.FastRange = 1;
     if (PhOnlineJitSetMaxConcurrency(Context, 1) == 0 &&
         PhOnlineJitCreateTable32WithOutputs32(
-            Context, PhOnlineJitHashXorShiftMultiplyRX, Keys, 4, Flags,
+            Context, PhOnlineJitHashXorShiftMultiplyRX, Keys, 4, &Flags,
             Values, &Table) == 0 &&
         PhOnlineJitIndex32(Table, 41, &Rank) == 0 &&
         PhOnlineJitGetOutput32(Table, 41, &Value) == 0) {
@@ -563,12 +570,12 @@ int32_t PhOnlineJitCompileTableEx(PH_ONLINE_JIT_CONTEXT *Context,
                                   PH_ONLINE_JIT_BACKEND Backend,
                                   uint32_t VectorWidth,
                                   PH_ONLINE_JIT_MAX_ISA JitMaxIsa,
-                                  uint32_t Flags,
+                                  PCPH_ONLINE_JIT_COMPILE_FLAGS Flags,
                                   PH_ONLINE_JIT_BACKEND *EffectiveBackend,
                                   uint32_t *EffectiveVectorWidth);
 ```
 
-`PhOnlineJitCompileTable` is the `Ex` form with zero flags and no outputs.
+`PhOnlineJitCompileTable` is the `Ex` form with `NULL` for flags and both outputs.
 
 | Parameter | SAL | Effect |
 |---|---|---|
@@ -577,7 +584,7 @@ int32_t PhOnlineJitCompileTableEx(PH_ONLINE_JIT_CONTEXT *Context,
 | `Backend` | `_In_` | `PhOnlineJitBackendAuto` (0), `PhOnlineJitBackendRawDogJit`, `PhOnlineJitBackendLlvmJit`. |
 | `VectorWidth` | `_In_` | Logical keys per batch: `0`, `1`, `2`, `4`, `8`, `16`. |
 | `JitMaxIsa` | `_In_` | `PhOnlineJitMaxIsaAuto` (0), `PhOnlineJitMaxIsaAvx`, `PhOnlineJitMaxIsaAvx2`, `PhOnlineJitMaxIsaAvx512`, `PhOnlineJitMaxIsaNeon`, `PhOnlineJitMaxIsaSve`, `PhOnlineJitMaxIsaSve2`. |
-| `Flags` | `_In_` | Compile flags below. |
+| `Flags` | `_In_opt_` | Pointer to `PH_ONLINE_JIT_COMPILE_FLAGS` or `NULL` for the defaults. |
 | `EffectiveBackend` | `_Out_opt_` | Backend that was installed. |
 | `EffectiveVectorWidth` | `_Out_opt_` | Width that was installed. |
 
@@ -585,19 +592,19 @@ int32_t PhOnlineJitCompileTableEx(PH_ONLINE_JIT_CONTEXT *Context,
 
 | Flag | Bit | Effect |
 |---|---|---|
-| `PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH` | `1u << 0` | Fail when the requested width cannot be installed. |
-| `PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH` | `1u << 1` | Request software prefetch for `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch` and `PhOnlineJitIndex128Batch`. Projected 128-bit keys follow the prefetch policy for their 32- or 64-bit projection. |
-| `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` | `1u << 2` | CompactPilot only. Install a 32-key prefetch ring ([D32]{.ph-term-tip data-ph-tip="d32-prefetch"}). Implies `PREFETCH_BATCH`. |
+| `StrictVectorWidth` | 0 | Fail when the requested width cannot be installed. |
+| `PrefetchBatch` | 1 | Request software prefetch for `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch` and `PhOnlineJitIndex128Batch`. Projected 128-bit keys follow the prefetch policy for their 32- or 64-bit projection. |
+| `DeepPrefetchBatch` | 2 | CompactPilot only. Install a 32-key prefetch ring ([D32]{.ph-term-tip data-ph-tip="d32-prefetch"}). Implies `PrefetchBatch`. |
 
 : Compile flags. {#tbl-jit-compile-flags}
 
-RawDog writes machine code directly and has no dependencies. Compiling a `PILOT_AES` table requires hardware AES. Without it, use uncompiled lookup or `Auto` without strict width or deep prefetch. [LLVM JIT]{.ph-term-tip data-ph-tip="llvm-jit"} supports conventional, non-bipartite CHM tables with 32-bit or downsized 64-bit keys. `Auto` tries RawDog, then LLVM for CHM. An explicit request for a backend that is unavailable does not fall back.
+RawDog writes machine code directly and has no dependencies. Compiling a `PilotAes` table requires hardware AES. Without it, use uncompiled lookup or `Auto` without strict width or deep prefetch. [LLVM JIT]{.ph-term-tip data-ph-tip="llvm-jit"} supports conventional, non-bipartite CHM tables with 32-bit or downsized 64-bit keys. `Auto` tries RawDog, then LLVM for CHM. An explicit request for a backend that is unavailable does not fall back.
 
 `VectorWidth` is a logical batch size. A native batch can span several instructions or scalar probes.
 
 | Table | `0` | `1` | `2`, `4`, `8`, `16` |
 |---|---|---|---|
-| CHM | Scalar | Scalar | Vector code. Without `STRICT_VECTOR_WIDTH`, falls back 16, 8, 4, 1 (or 2, 1). |
+| CHM | Scalar | Scalar | Vector code. Without `StrictVectorWidth`, falls back 16, 8, 4, 1 (or 2, 1). |
 | CompactPilot | 16 | 1 | As requested. |
 
 : Width selection. {#tbl-jit-width}
@@ -608,9 +615,9 @@ RawDog writes machine code directly and has no dependencies. Compiling a `PILOT_
 
 CompactPilot lookup works without compilation. `Auto` can select portable lookup when RawDog was omitted from the build or executable memory is unavailable, on a table with no installed code. It then reports `PhOnlineJitBackendAuto` and width `1`, or returns `PH_E_NOT_IMPLEMENTED` when the request was strict with a width above 1. LLVM returns `PH_E_NOT_IMPLEMENTED`.
 
-`DEEP_PREFETCH_BATCH` requires width `16` or `0` and AVX2, AVX-512, NEON or SVE2. If the schedule is unavailable the compile fails. Large CompactPilot tables request prefetch automatically. For 32- and 64-bit prefetch requests of 64 or more keys, a native probe that lacks prefetch hands over to the portable pipeline. With the short SVE2 lead, SplitMix64 also uses the portable pipeline. AES keeps the SVE2 probe. Direct 128-bit AES tables always use the installed probe when present. D32 keeps its native 32-key lookahead.
+`DeepPrefetchBatch` requires width `16` or `0` and AVX2, AVX-512, NEON or SVE2. If the schedule is unavailable the compile fails. Large CompactPilot tables request prefetch automatically. For 32- and 64-bit prefetch requests of 64 or more keys, a native probe that lacks prefetch hands over to the portable pipeline. With the short SVE2 lead, SplitMix64 also uses the portable pipeline. AES keeps the SVE2 probe. Direct 128-bit AES tables always use the installed probe when present. D32 keeps its native 32-key lookahead.
 
-At logical width 16, RawDog selects D32 automatically for direct 128-bit AES tables when the pilot and remap arrays together occupy at least 256 KiB and the selected ISA supports VAES with AVX-512. This applies with no compile flags or with `PREFETCH_BATCH`. An AVX2 cap keeps the ordinary schedule unless you request D32 explicitly.
+At logical width 16, RawDog selects D32 automatically for direct 128-bit AES tables when the pilot and remap arrays together occupy at least 256 KiB and the selected ISA supports VAES with AVX-512. This applies with no compile flags or with `PrefetchBatch`. An AVX2 cap keeps the ordinary schedule unless you request D32 explicitly.
 
 On AVX2 with AES-NI and no VAES, the four-lane probe for direct 128-bit keys computes each shard's slot base while preparing the prefetch block. Resolving a slot then needs only an addition for the shard offset.
 
@@ -618,7 +625,7 @@ On AVX2 with AES-NI and no VAES, the four-lane probe for direct 128-bit keys com
 
 | Result | Cause |
 |---|---|
-| `E_INVALIDARG` | Null argument, unknown flag, invalid backend, ISA or width, `DEEP_PREFETCH_BATCH` on a CHM table or at a width other than `0` or `16`. |
+| `E_INVALIDARG` | Null argument, unknown flag, invalid backend, ISA or width, `DeepPrefetchBatch` on a CHM table or at a width other than `0` or `16`. |
 | `PH_E_TABLE_LOCKED` (`0xE0040223`) | Another compile holds the table. |
 | `PH_E_NOT_IMPLEMENTED` (`0xE0040230`) | The backend or schedule does not exist for this table and host. |
 
@@ -897,7 +904,7 @@ Supported tables: CompactPilot, and `Chm01` or `Chm02` with a curated hash funct
 uint32_t PhOnlineJitGetHashAbiVersion(void);
 ```
 
-Returns the hash ABI of the loaded library. The header constant is `PH_ONLINE_JIT_HASH_ABI_VERSION` (`3u`). The version covers the meaning of the hash enumerators and of a table's seeds and masks. Check it once when you load the library dynamically or pass descriptors between builds.
+Returns the hash ABI of the loaded library. The header constant is `PH_ONLINE_JIT_HASH_ABI_VERSION` (`4u`). Version 4 changes the input flags from integers to pointers and adds the required PTX capability output. Check the version before calling any changed function. Rebuild callers and reject older libraries and descriptors. The hash IDs, seeds and masks retain their previous meanings.
 
 ### `PhOnlineJitGetTableInfo` {#sec-jit-info}
 
@@ -937,7 +944,7 @@ typedef struct PH_ONLINE_JIT_TABLE_METRICS {
     uint32_t HashFunctionId;
     uint32_t MaskFunctionId;
     uint32_t AssignedElementSizeInBytes;
-    uint32_t Flags;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags;
     uint64_t NumberOfKeys;
     uint64_t NumberOfTableElements;
     uint64_t TableDataSizeInBytes;
@@ -952,18 +959,16 @@ int32_t PhOnlineJitGetTableMetrics(PH_ONLINE_JIT_TABLE *Table,
 
 Reports table size and solver effort. Set `SizeOfStruct` to `sizeof(PH_ONLINE_JIT_TABLE_METRICS)` (or zero) before the call. A smaller nonzero size returns `E_INVALIDARG`. Divide `TableDataSizeInBytes * 8` by `NumberOfKeys` for bits per key.
 
-For CompactPilot tables, `AlgorithmId` is `PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF` (`100u`), `Flags` contains `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` and the optional `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`, `NumberOfSolutionsFound` is 1, and `NumberOfTableElements` is `TotalBuckets`. That last field differs from `PhOnlineJitGetTableInfo`, which reports the packed byte count.
+For CHM, read `Flags.Bipartite`, `Flags.FastRange` and `Flags.CacheSkew` for the effective layout. Both metrics queries translate the private disk fields to these public positions. Use `AssignedElementSizeInBytes` for element width.
+
+For CompactPilot tables, `AlgorithmId` is `PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF` (`100u`), `Flags.CompactPilot` is set, `Flags.PilotAes` identifies the CPU AES mapping, `NumberOfSolutionsFound` is 1, and `NumberOfTableElements` is `TotalBuckets`. That last field differs from `PhOnlineJitGetTableInfo`, which reports the packed byte count.
 
 ### CPU topology and worker placement {#sec-jit-cpu-affinity}
 
 ```c
-#define PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION (1u << 0)
-#define PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3      (1u << 1)
-#define PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3    (1u << 2)
-
 typedef struct PH_ONLINE_JIT_CPU_AFFINITY_INFO {
     uint32_t SizeOfStruct;
-    uint32_t Flags;
+    PH_ONLINE_JIT_CPU_AFFINITY_FLAGS Flags;
     uint64_t WorkingSetSizeInBytes;
     uint64_t RecommendedGroupMask;
     uint32_t RecommendedCpuId;
@@ -991,7 +996,7 @@ int32_t PhOnlineJitGetTableRecommendedCpuAffinity(
 
 Both calls are strictly read-only and never modify process or thread affinity. Zero-initialize `AffinityInfo` and set `SizeOfStruct` to `sizeof(PH_ONLINE_JIT_CPU_AFFINITY_INFO)` (or zero). A smaller nonzero `SizeOfStruct` or a null pointer returns `E_INVALIDARG`.
 
-On Windows and Linux, the query inspects the caller's permitted CPUs (`GetSystemCpuSetInformation` / group affinity on Windows, `sched_getaffinity` and sysfs cache topology on Linux). When at least one permitted CPU is available, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION` is set, `RecommendedCpuId` identifies the single best logical processor, and `RecommendedGroupMask` gives the 64-bit mask within `RecommendedProcessorGroup` of all permitted processors sharing the recommended performance class and L3 slice capacity. On hosts with unequal L3 slices such as dual-CCD AMD 3D V-Cache processors, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3` is set: working sets up to `L2MaxCoreSizeInBytes` prefer the smaller higher-clocked Frequency CCD, while larger working sets set `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3` and prefer the larger 3D V-Cache CCD. On platforms without per-CPU affinity discovery such as macOS, both routines return `S_OK` with `Flags == 0` and `RecommendedCpuId == UINT32_MAX`.
+On Windows and Linux, the query inspects the caller's permitted CPUs (`GetSystemCpuSetInformation` / group affinity on Windows, `sched_getaffinity` and sysfs cache topology on Linux). When at least one permitted CPU is available, `HasRecommendation` is set, `RecommendedCpuId` identifies the single best logical processor, and `RecommendedGroupMask` gives the 64-bit mask within `RecommendedProcessorGroup` of all permitted processors sharing the recommended performance class and L3 slice capacity. On hosts with unequal L3 slices such as dual-CCD AMD 3D V-Cache processors, `AsymmetricL3` is set: working sets up to `L2MaxCoreSizeInBytes` prefer the smaller higher-clocked Frequency CCD, while larger working sets set `PreferLargeL3` and prefer the larger 3D V-Cache CCD. On platforms without per-CPU affinity discovery such as macOS, both routines return `S_OK` with `Flags.AsULong == 0` and `RecommendedCpuId == UINT32_MAX`.
 
 ### Raw COM bridges {#sec-jit-raw}
 
@@ -1012,7 +1017,7 @@ These two take raw `PERFECT_HASH_TABLE` and `PERFECT_HASH_ONLINE` interface poin
 
 ## CUDA source, PTX and device tables {#sec-jit-cuda}
 
-`PILOT_AES` tables return `PH_E_NOT_IMPLEMENTED` from `PhOnlineJitGetCudaTableDescriptor`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx` and `PhOnlineJitGetCudaPtxEx`. Omit this flag when the table must run on a GPU.
+`PilotAes` tables return `PH_E_NOT_IMPLEMENTED` from `PhOnlineJitGetCudaTableDescriptor`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx` and `PhOnlineJitGetCudaPtxEx`. Omit this flag when the table must run on a GPU.
 
 A portable table solved on the CPU can be queried on a GPU three ways. A fourth path builds the table on the device.
 
@@ -1059,7 +1064,7 @@ int32_t PhOnlineJitImportCompactPilot(
 ```c
 typedef struct _PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR {
     uint32_t SizeOfStruct;
-    uint32_t Flags;
+    PH_ONLINE_JIT_CREATE_FLAGS Flags;
     PH_ONLINE_JIT_TABLE_INFO Info;
     uint64_t TableDataSizeInBytes;
     uint32_t SecondOffset;
@@ -1077,8 +1082,8 @@ typedef struct _PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR {
 
 | Field | Meaning |
 |---|---|
-| `Flags` | Only the `BIPARTITE`, `FASTRANGE` and `COMPACT_PILOT` create flags. |
-| `SecondOffset` | CHM: zero, or the base of the second vertex partition. With `FASTRANGE`, `SecondOffset` and `Info.HashMask` are the two bank sizes. |
+| `Flags` | Only the `Bipartite`, `FastRange` and `CompactPilot` create flags. |
+| `SecondOffset` | CHM: zero, or the base of the second vertex partition. With `FastRange`, `SecondOffset` and `Info.HashMask` are the two bank sizes. |
 | `NumParts`, `SlotsPerPart`, `RemapCount` | CompactPilot geometry. |
 | `DownsizeMode` | `PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE` (0), `PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS` (1), `PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX` (2), `PH_ONLINE_JIT_CUDA_DOWNSIZE_WIDE` (3). |
 | `HashAbiVersion` | Must equal `PH_ONLINE_JIT_HASH_ABI_VERSION` on the consumer. |
@@ -1094,17 +1099,17 @@ typedef struct _PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR {
 int32_t PhOnlineJitGetCudaSource(PH_ONLINE_JIT_TABLE *Table,
                                  char **SourceText, size_t *SourceSize);
 int32_t PhOnlineJitGetCudaSourceEx(PH_ONLINE_JIT_TABLE *Table,
-                                   uint32_t Flags,
+                                   PCPH_ONLINE_JIT_CUDA_SOURCE_FLAGS Flags,
                                    char **SourceText, size_t *SourceSize);
 void    PhOnlineJitFreeCudaSource(char *SourceText);
 ```
 
-Emits a standalone CUDA C++17 translation unit for a CHM or CompactPilot table. `SourceText` is `_Out_`, `SourceSize` is optional, and the text is released with `PhOnlineJitFreeCudaSource`. `PhOnlineJitGetCudaSource` passes zero flags.
+Emits a standalone CUDA C++17 translation unit for a CHM or CompactPilot table. `SourceText` is `_Out_`, `SourceSize` is optional, and the text is released with `PhOnlineJitFreeCudaSource`. The optional `Flags` input points to `PH_ONLINE_JIT_CUDA_SOURCE_FLAGS`. `PhOnlineJitGetCudaSource` passes `NULL` to include kernels and table data.
 
 | Flag | Bit | Effect |
 |---|---|---|
-| `PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS` | `1u << 0` | Emit only the lookup functions. The output is strict ISO C++17 and also compiles on the host. |
-| `PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA` | `1u << 1` | Leave the table bytes out. Supply them from `PhOnlineJitGetCudaTableData`. |
+| `OmitKernels` | 0 | Emit only the lookup functions. The output is strict ISO C++17 and also compiles on the host. |
+| `OmitTableData` | 1 | Leave the table bytes out. Supply them from `PhOnlineJitGetCudaTableData`. |
 
 : Source flags. Unknown bits return `E_INVALIDARG`. {#tbl-jit-source-flags}
 
@@ -1128,7 +1133,7 @@ The unit defines namespace `perfecthash::generated::online_jit_table` with:
 ```c
 typedef struct _PH_ONLINE_JIT_CUDA_PTX_OPTIONS {
     uint32_t SizeOfStruct;
-    uint32_t Flags;
+    PH_ONLINE_JIT_CUDA_PTX_FLAGS Flags;
     uint32_t TargetSmMajor;
     uint32_t TargetSmMinor;
     uint32_t ItemsPerThread;
@@ -1138,7 +1143,8 @@ typedef struct _PH_ONLINE_JIT_CUDA_PTX_OPTIONS {
     uint64_t OrderedKeysDeviceVa;
 } PH_ONLINE_JIT_CUDA_PTX_OPTIONS;
 
-uint32_t PhOnlineJitGetCudaPtxSupportedFlags(void);
+int32_t PhOnlineJitGetCudaPtxSupportedFlags(
+    PPH_ONLINE_JIT_CUDA_PTX_FLAGS SupportedFlags);
 int32_t  PhOnlineJitGetCudaPtxEx(PH_ONLINE_JIT_TABLE *Table,
                                  const PH_ONLINE_JIT_CUDA_PTX_OPTIONS *Options,
                                  char **PtxText, size_t *PtxSize);
@@ -1152,18 +1158,18 @@ void     PhOnlineJitFreeCudaPtx(char *PtxText);
 | `TargetSmMajor`, `TargetSmMinor` | `sm_80` | A baseline SM target the driver supports. |
 | `ItemsPerThread` | 1 | 1, 2, 4 or 8. |
 | `SymbolPrefix` | `"ph"` | ASCII C identifier, at most 128 characters. |
-| `TableDataDeviceVa`, `OrderedKeysDeviceVa` | 0 | Device addresses, read only with `BAKE_DEVICE_POINTERS`. |
+| `TableDataDeviceVa`, `OrderedKeysDeviceVa` | 0 | Device addresses, read only with `BakeDevicePointers`. |
 
 : PTX options. {#tbl-jit-ptx-options}
 
-| `PH_ONLINE_JIT_CUDA_PTX_FLAG_...` | Bit | Effect |
+| `PH_ONLINE_JIT_CUDA_PTX_FLAGS` | Bit | Effect |
 |---|---|---|
-| `OMIT_KERNELS` | 0 | Emit only a `.func` fragment `<prefix>_lookup` with no module header, for stitching into your own PTX. |
-| `BAKE_DEVICE_POINTERS` | 1 | Embed the device addresses and drop both pointer arguments. |
-| `STREAM_IO` | 2 | Use streaming loads and stores for the query and result arrays. |
-| `CHECK_MEMBERSHIP` | 3 | Compare against `OrderedKeys[slot]` and return `UINT32_MAX` on a miss. |
-| `PARAMETERIZED` | 4 | Add a by-value `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR` argument so one module serves many tables of the same shape. |
-| `DIRECT_ONLY` | 5 | Omit the shared-memory kernel. |
+| `OmitKernels` | 0 | Emit only a `.func` fragment `<prefix>_lookup` with no module header, for stitching into your own PTX. |
+| `BakeDevicePointers` | 1 | Embed the device addresses and drop both pointer arguments. |
+| `StreamIo` | 2 | Use streaming loads and stores for the query and result arrays. |
+| `CheckMembership` | 3 | Compare against `OrderedKeys[slot]` and return `UINT32_MAX` on a miss. |
+| `Parameterized` | 4 | Add a by-value `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR` argument so one module serves many tables of the same shape. |
+| `DirectOnly` | 5 | Omit the shared-memory kernel. |
 
 : PTX flags. {#tbl-jit-ptx-flags}
 
@@ -1175,16 +1181,16 @@ The module defines `<prefix>_index_kernel` and `<prefix>_index_smem_kernel`. Lau
 | `Indices` | 64-bit device pointer to `uint32_t` | Always |
 | `Count` | `uint64_t` | Always |
 | `TableData` | 64-bit device pointer, 4-byte aligned | Unless baked |
-| `OrderedKeys` | 64-bit device pointer | With `CHECK_MEMBERSHIP`, unless baked |
-| Descriptor | `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR` by value | With `PARAMETERIZED` |
+| `OrderedKeys` | 64-bit device pointer | With `CheckMembership`, unless baked |
+| Descriptor | `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR` by value | With `Parameterized` |
 
 : Kernel arguments. Arrays must not overlap. {#tbl-jit-ptx-args}
 
-`PARAMETERIZED` cannot combine with `BAKE_DEVICE_POINTERS`. Neither `PARAMETERIZED` nor `DIRECT_ONLY` can combine with `OMIT_KERNELS`. A parameterized module still specializes the hash, the range operation, widths, the extraction plan and the launch options. Reuse it only for byte-identical PTX and a compatible target.
+`Parameterized` cannot combine with `BakeDevicePointers`. Neither `Parameterized` nor `DirectOnly` can combine with `OmitKernels`. A parameterized module still specializes the hash, the range operation, widths, the extraction plan and the launch options. Reuse it only for byte-identical PTX and a compatible target.
 
-The shared-memory kernel needs at least `TableDataSizeInBytes` of dynamic shared memory. An undersized launch writes `UINT32_MAX` for each query. Without `CHECK_MEMBERSHIP` only build keys have defined results. For 128-bit tables the PTX covers the inner projected table, and `Keys` and `OrderedKeys` carry projected words.
+The shared-memory kernel needs at least `TableDataSizeInBytes` of dynamic shared memory. An undersized launch writes `UINT32_MAX` for each query. Without `CheckMembership` only build keys have defined results. For 128-bit tables the PTX covers the inner projected table, and `Keys` and `OrderedKeys` carry projected words.
 
-`PhOnlineJitGetCudaPtxSupportedFlags` returns the flags this library recognizes. It needs no CUDA initialization. Call it before relying on `PARAMETERIZED` or `DIRECT_ONLY` against an older library.
+Pass a writable `PH_ONLINE_JIT_CUDA_PTX_FLAGS` to `PhOnlineJitGetCudaPtxSupportedFlags`. It clears the word, sets all six supported fields and returns zero without initializing CUDA. A null `SupportedFlags` returns `E_POINTER`. Select a compatible subset for `Options.Flags` before requesting PTX.
 
 [CUDA PTX and source](../../developer-guide/codegen-and-rawdog/index.qmd#sec-rawdog-ptx) describes how the emitter builds the module.
 
@@ -1203,7 +1209,7 @@ typedef struct _PH_ONLINE_JIT_CUDA_MEMORY_RESOURCE {
 
 typedef struct _PH_ONLINE_JIT_CUDA_BUILD_OPTIONS {
     uint32_t SizeOfStruct;
-    uint32_t Flags;
+    PH_ONLINE_JIT_CUDA_BUILD_FLAGS Flags;
     uint64_t BaseSeed;
     void *Stream;
     const PH_ONLINE_JIT_CUDA_MEMORY_RESOURCE *Resource;
@@ -1259,7 +1265,7 @@ These entry points build a CompactPilot table from keys that are already in devi
 
 | Option | Effect |
 |---|---|
-| `Flags` | `PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS` (`1u << 0`) and `PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID` (`1u << 1`). Each requests a dense column of `NumberOfKeys` elements. |
+| `Flags` | `OrderedKeys` (bit 0) and `SlotToRowId` (bit 1). Each requests a dense column of `NumberOfKeys` elements. |
 | `BaseSeed` | Solver seed. |
 | `Stream` | A `cudaStream_t`. `NULL` is the default stream. Stream capture is unsupported. |
 | `Resource` | Allocator for scratch and result buffers. `NULL` uses `cudaMallocAsync` and `cudaFreeAsync`. |
@@ -1321,6 +1327,8 @@ main(void)
     PH_ONLINE_JIT_CONTEXT *Context = NULL;
     PH_ONLINE_JIT_TABLE *Table = NULL;
     PH_ONLINE_JIT_INDEX32_FN IndexOf = NULL;
+    PH_ONLINE_JIT_BEST_GRAPH_FLAGS Search = {0};
+    PH_ONLINE_JIT_CREATE_FLAGS Create = {0};
     int32_t Result;
     int Failed = 1;
 
@@ -1351,23 +1359,25 @@ main(void)
         goto End;
     }
 
+    Search.FixedAttempts = 1;
     Result = PhOnlineJitSetBestGraphOptions32(
         Context,
         PhOnlineJitBestCoverageLowestEndpointUsedCacheLines,
         128,
-        PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS,
+        &Search,
         Hot,
         HOT_COUNT);
     if (Result < 0) {
         goto End;
     }
 
+    Create.KeysAreSorted = 1;
     Result = PhOnlineJitCreateTable32Ex(
         Context,
         PhOnlineJitHashXorShiftMultiplyRX,
         Keys,
         KEY_COUNT,
-        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
+        &Create,
         &Table);
     if (Result < 0) {
         fprintf(stderr, "create failed: 0x%08x\n", (unsigned)Result);
@@ -1412,7 +1422,7 @@ End:
 
 Output: `slot of 0x22c0 is 100`. The preset implies FastRange, so no create flag requests it. To score all keys with the same predicate, pass `NULL, 0` for the subset.
 
-### 64-bit CompactPilot with `DEEP_PREFETCH_BATCH` and exact rows {#sec-jit-example-pilot64}
+### 64-bit CompactPilot with `DeepPrefetchBatch` and exact rows {#sec-jit-example-pilot64}
 
 Full-width 64-bit identifiers cannot be downsized. CompactPilot hashes all 64 bits. The table here is large enough to miss cache, so the compile installs the 32-key prefetch ring, and the exact lookup returns `UINT32_MAX` for identifiers that were never inserted.
 
@@ -1440,6 +1450,8 @@ main(void)
     PH_ONLINE_JIT_CONTEXT *Context = NULL;
     PH_ONLINE_JIT_TABLE *Table = NULL;
     PH_ONLINE_JIT_BACKEND Backend = PhOnlineJitBackendAuto;
+    PH_ONLINE_JIT_CREATE_FLAGS Create = {0};
+    PH_ONLINE_JIT_COMPILE_FLAGS Compile = {0};
     PH_ONLINE_JIT_VERIFY Verify = {0};
     PH_ONLINE_JIT_ENTRY64 *Entries = NULL;
     uint64_t *Keys = NULL;
@@ -1467,12 +1479,13 @@ main(void)
         goto End;
     }
 
+    Create.CompactPilot = 1;
     Result = PhOnlineJitCreateTable64Ex(
         Context,
         PhOnlineJitHashMultiplyShiftR,
         Keys,
         KEY_COUNT,
-        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+        &Create,
         &Table);
     if (Result < 0) {
         fprintf(stderr, "create failed: 0x%08x\n", (unsigned)Result);
@@ -1484,13 +1497,14 @@ main(void)
     // compile fails and the portable lookup stays installed.
     //
 
+    Compile.DeepPrefetchBatch = 1;
     Result = PhOnlineJitCompileTableEx(
         Context,
         Table,
         PhOnlineJitBackendRawDogJit,
         16,
         PhOnlineJitMaxIsaAuto,
-        PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH,
+        &Compile,
         &Backend,
         &Width);
     if (Result < 0) {
@@ -1583,6 +1597,7 @@ main(void)
     static uint8_t Seen[KEY_COUNT];
     PH_ONLINE_JIT_CONTEXT *Context = NULL;
     PH_ONLINE_JIT_TABLE *Table = NULL;
+    PH_ONLINE_JIT_CREATE_FLAGS Create = {0};
     PH_DOWNSIZE_PLAN128 Plan = {0};
     PH_KEY128 Probe[2];
     uint32_t MemberSlot;
@@ -1603,12 +1618,13 @@ main(void)
         return 1;
     }
 
+    Create.CompactPilot = 1;
     Result = PhOnlineJitCreateTable128Ex(
         Context,
         PhOnlineJitHashMultiplyShiftRX,
         Keys,
         KEY_COUNT,
-        PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+        &Create,
         &Table);
     if (Result == PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED) {
         fprintf(stderr, "no injective projection for this key set\n");
@@ -1681,7 +1697,7 @@ End:
 }
 ```
 
-Drop `COMPACT_PILOT` to build CHM on a 32-bit projection. `Slots[i]` is then the ascending `(High, Low)` rank of `Keys[i]`, or `i` with `PRESERVE_KEY_ORDER`.
+Drop `CompactPilot` to build CHM on a 32-bit projection. `Slots[i]` is then the ascending `(High, Low)` rank of `Keys[i]`, or `i` with `PreserveKeyOrder`.
 
 ### CPU solve, GPU lookup through PTX {#sec-jit-example-ptx}
 
@@ -1713,6 +1729,7 @@ main(void)
     CUmodule Module = NULL;
     CUfunction Kernel = NULL;
     CUdeviceptr DeviceKeys = 0, DeviceSlots = 0, DeviceTable = 0;
+    PH_ONLINE_JIT_CREATE_FLAGS Create = {0};
     void *Arguments[4];
     int Failed = 1;
 
@@ -1724,12 +1741,13 @@ main(void)
     // Host: solve, record the expected slots, export PTX and payload.
     //
 
+    Create.CompactPilot = 1;
     if (PhOnlineJitOpen(&Context) < 0 ||
         PhOnlineJitCreateTable32Ex(Context,
                                    PhOnlineJitHashMultiplyShiftR,
                                    Keys,
                                    KEY_COUNT,
-                                   PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                                   &Create,
                                    &Table) < 0 ||
         PhOnlineJitIndex32Batch(Table, Keys, KEY_COUNT, Host) < 0 ||
         PhOnlineJitGetCudaPtxEx(Table, NULL, &Ptx, NULL) < 0 ||
@@ -1790,6 +1808,6 @@ End:
 }
 ```
 
-`NULL` options select `sm_80`, one item per thread and the `ph` prefix. To reject nonmembers on the device, set `PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP`, upload the keys in slot order (`Ordered[Host[i]] = Keys[i]`), and pass that pointer as a fifth argument.
+`NULL` options select `sm_80`, one item per thread and the `ph` prefix. To reject nonmembers on the device, set `Options.Flags.CheckMembership`, upload the keys in slot order (`Ordered[Host[i]] = Keys[i]`), and pass that pointer as a fifth argument.
 
 To keep the whole build on the device instead, use `PhOnlineJitCreateTableFromDeviceKeys32Ex` and read the result in your own kernels through `static_mphf_ref`. [C++17 and CUDA](../cpp-and-cuda/index.qmd#sec-cuda-device-build-example) has that example.

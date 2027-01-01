@@ -116,7 +116,7 @@ void compare(PH_ONLINE_JIT_CONTEXT *context, const Input &input) {
         PH_ONLINE_JIT_CUDA_TABLE *owner = nullptr;
         PH_ONLINE_JIT_CUDA_BUILD_OPTIONS options{};
         options.SizeOfStruct = sizeof(options);
-        options.Flags = PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+        options.Flags.SlotToRowId = 1;
         PH_ONLINE_JIT_CUDA_DEVICE_TABLE snapshot{};
         snapshot.SizeOfStruct = sizeof(snapshot);
         View view{};
@@ -184,6 +184,9 @@ void compare(PH_ONLINE_JIT_CONTEXT *context, const Input &input) {
 int main(int argc, char **argv) try {
     using namespace bench;
     PH_ONLINE_JIT_CONTEXT *context = nullptr;
+    if (PhOnlineJitGetHashAbiVersion() != PH_ONLINE_JIT_HASH_ABI_VERSION) {
+        throw std::runtime_error("OnlineJit ABI mismatch");
+    }
     check(PhOnlineJitOpen(&context));
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
         owner(context, PhOnlineJitClose);
