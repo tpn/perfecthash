@@ -9,7 +9,7 @@ Module Name:
 
 Abstract:
 
-    Stub implementations for CSV-based context creation routines in
+    Stub implementations for file-based context creation routines in
     online-only builds.
 
 --*/

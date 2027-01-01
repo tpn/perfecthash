@@ -4,7 +4,6 @@
 """Compare SDK FastRange layouts with fixed probes and fresh placements."""
 
 import argparse
-import csv
 import ctypes as ct
 import hashlib
 import json
@@ -135,6 +134,7 @@ def compile_header(folder):
 
 def create(build, folder, source, layout, bits, search, aot):
     folder.mkdir(parents=True)
+    report = folder / "results.jsonl"
     cmd = [
         str(build / "bin/PerfectHashCreate"),
         str(source),
@@ -147,6 +147,7 @@ def create(build, folder, source, layout, bits, search, aot):
         "--Rng=Philox43210",
         "--RngSeed=13",
         "--Quiet",
+        f"--JsonOutput={report}",
         "--IndexOnly" if aot else "--BinaryOnly",
     ]
     if bits == 32:
@@ -180,22 +181,24 @@ def create(build, folder, source, layout, bits, search, aot):
             cwd=folder,
         )
     wall = time.perf_counter_ns() - start
-    (report,) = folder.glob("*.csv")
-    with report.open(newline="") as stream:
-        (row,) = csv.DictReader(stream)
-    if row["TableCreateResult"] != "S_OK" or (row["UsedAssigned16"] == "Y") != (
-        bits == 16
+    with report.open(encoding="utf-8") as stream:
+        (row,) = map(json.loads, stream)
+    if (
+        row["table_create_result"] != "S_OK"
+        or row["used_assigned16"] is not (bits == 16)
+        or type(row["solve_microseconds"]) is not int
+        or type(row["attempts"]) is not int
     ):
-        raise RuntimeError(f"Check CLI result and assignment width in {report}")
-    if SEARCHES[search] and row["BestCoverageType"] != SEARCHES[search]:
+        raise RuntimeError(f"Unexpected CLI result, width or counters in {report}")
+    if SEARCHES[search] and row["best_coverage_type"] != SEARCHES[search]:
         raise RuntimeError(f"Search was not honored in {report}")
     (table,) = folder.glob("*/*.pht1")
     metadata = Path(str(table) + ":Info")
     receipt = {
         "command": cmd,
         "wall_ns": wall,
-        "solve_us": int(row["SolveMicroseconds"]),
-        "attempts": int(row["Attempts"]),
+        "solve_us": row["solve_microseconds"],
+        "attempts": row["attempts"],
         "table": digest(table),
         "metadata": digest(metadata),
         "keys": digest(source),

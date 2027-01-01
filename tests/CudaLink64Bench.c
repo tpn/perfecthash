@@ -72,6 +72,7 @@ Abstract:
 
 #include <PerfectHash/PerfectHash.h>
 #include <cuda_runtime_api.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1731,70 +1732,54 @@ RunPipeline(
 
 #else
 
+//
+// PerfectHashCreate emits one compact object. Look up the numeric fields,
+// the seed array and the status symbol directly. Embedded quotes in JSON
+// string values are escaped, so they cannot end a field name here.
+//
+
 static
-BOOLEAN
-ReadCsvField(
-    _In_ const char *Path,
-    _In_ const char *Name,
-    _Out_writes_(Size) char *Value,
-    _In_ SIZE_T Size
+PCSTR
+FindJsonField(
+    _In_ PCSTR Row,
+    _In_ PCSTR Name
     )
 {
-    static char Header[1 << 17];
-    static char Row[1 << 17];
-    FILE *File;
-    const char *Cursor;
-    const char *End;
-    SIZE_T Length = strlen(Name);
-    ULONG Column = 0;
-    ULONG Target = 0;
-    BOOLEAN Found = FALSE;
+    CHAR Key[64];
+    INT Length;
+    PCSTR Match;
 
-    Value[0] = '\0';
-    File = fopen(Path, "r");
-    if (!File) {
+    Length = snprintf(Key, sizeof(Key), "\"%s\":", Name);
+    if (Length <= 0 || (SIZE_T)Length >= sizeof(Key)) {
+        return NULL;
+    }
+    Match = strstr(Row, Key);
+    return Match ? Match + Length : NULL;
+}
+
+static
+BOOLEAN
+ReadJsonInteger(
+    _In_opt_ PCSTR Value,
+    _Out_ PULONGLONG Integer,
+    _Out_opt_ PCSTR *Next
+    )
+{
+    PSTR End;
+
+    if (!Value || *Value < '0' || *Value > '9') {
         return FALSE;
     }
-    if (!fgets(Header, sizeof(Header), File) ||
-        !fgets(Row, sizeof(Row), File)) {
-        fclose(File);
+    errno = 0;
+    *Integer = strtoull(Value, &End, 10);
+    if (errno == ERANGE) {
         return FALSE;
     }
-    fclose(File);
-
-    for (Cursor = Header; *Cursor; Cursor = *End ? End + 1 : End) {
-        End = Cursor + strcspn(Cursor, ",\r\n");
-        if ((SIZE_T)(End - Cursor) == Length &&
-            strncmp(Cursor, Name, Length) == 0) {
-            Target = Column;
-            Found = TRUE;
-            break;
-        }
-        Column++;
+    if (Next) {
+        *Next = End;
+        return (*End == ',' || *End == ']');
     }
-    if (!Found) {
-        return FALSE;
-    }
-
-    //
-    // No field before the ones read here is quoted.
-    //
-
-    Column = 0;
-    for (Cursor = Row; *Cursor; Cursor = *End ? End + 1 : End) {
-        End = Cursor + strcspn(Cursor, ",\r\n");
-        if (Column == Target) {
-            Length = (SIZE_T)(End - Cursor);
-            if (Length >= Size) {
-                Length = Size - 1;
-            }
-            memcpy(Value, Cursor, Length);
-            Value[Length] = '\0';
-            return TRUE;
-        }
-        Column++;
-    }
-    return FALSE;
+    return (*End == ',' || *End == '}');
 }
 
 static
@@ -1872,20 +1857,24 @@ RunCreate(
     )
 {
     static const char *Columns[] = {
-        "CuIsAcyclicMicroseconds",
-        "CuAssignMicroseconds",
+        "cu_is_acyclic_microseconds",
+        "cu_assign_microseconds",
         NULL,
-        "CuAddKeysMicroseconds",
-        "CuVerifyMicroseconds",
-        "SolveMicroseconds",
+        "cu_add_keys_microseconds",
+        "cu_verify_microseconds",
+        "solve_microseconds",
     };
     static char Command[16384];
     static char Output[1024];
-    static char CsvPath[1280];
+    static CHAR JsonPath[1280];
+    static CHAR Row[1 << 17];
     static char ErrPath[1280];
-    char Field[256];
-    char Seed[64];
-    FILE *Pipe;
+    PCSTR Field;
+    PCSTR End;
+    FILE *File;
+    BOOLEAN Valid;
+    ULONGLONG Value;
+    ULONGLONG Attempt;
     double Start;
     ULONG Index;
     ULONG Solves;
@@ -1899,6 +1888,8 @@ RunCreate(
     CHECK(Length > 0 && (SIZE_T)Length < sizeof(Output));
     Length = snprintf(ErrPath, sizeof(ErrPath), "%s/stderr.txt", Output);
     CHECK(Length > 0 && (SIZE_T)Length < sizeof(ErrPath));
+    Length = snprintf(JsonPath, sizeof(JsonPath), "%s/result.jsonl", Output);
+    CHECK(Length > 0 && (SIZE_T)Length < sizeof(JsonPath));
 
     //
     // A single Philox shard keeps both solvers on the same draws.
@@ -1906,15 +1897,15 @@ RunCreate(
     //
 
     Length = snprintf(Command, sizeof(Command),
-             "mkdir -p \"%s\" && rm -f \"%s\"/*.csv && \"%s\" \"%s\" \"%s\" "
+             "mkdir -p \"%s\" && \"%s\" \"%s\" \"%s\" "
              "Chm02 %s And 1 --CuConcurrency=1 --CuDevices=%d --NoFileIo "
-             "--Quiet --DoNotTryUseHash16Impl "
+             "--Quiet --DoNotTryUseHash16Impl --JsonOutput=\"%s\" "
              "--SkipMemoryCoverageInFirstGraphWinsMode %s "
              "--CuAttemptShard=0,1 --MaxSolveAttempts=%u "
              "--Rng=Philox43210 --RngSeed=20261227 --CuRngSeed=20261227 "
              "> \"%s/stdout.txt\" 2> \"%s\"",
-             Output, Output, Options.Create, KeysPath, Output,
-             Options.Hash->Name, State.Device,
+             Output, Options.Create, KeysPath, Output,
+             Options.Hash->Name, State.Device, JsonPath,
              Options.Layout == PH_CU_LINK64_LAYOUT_FAST_RANGE ?
                  "--UseFastRange" :
              Options.Layout == PH_CU_LINK64_LAYOUT_BIPARTITE_POW2 ?
@@ -1943,47 +1934,50 @@ RunCreate(
         return 1;
     }
 
-    //
-    // The program names its CSV after the time of the run.
-    //
+    File = fopen(JsonPath, "rb");
+    CHECK(File != NULL);
+    Valid = (fgets(Row, sizeof(Row), File) && strchr(Row, '\n') &&
+             fgetc(File) == EOF && !ferror(File));
+    fclose(File);
+    CHECK(Valid);
 
-    Length = snprintf(Command, sizeof(Command), "ls \"%s\"/*.csv", Output);
-    CHECK(Length > 0 && (SIZE_T)Length < sizeof(Command));
-    Pipe = popen(Command, "r");
-    CHECK(Pipe != NULL);
-    CHECK(fgets(CsvPath, sizeof(CsvPath), Pipe) != NULL);
-    pclose(Pipe);
-    CsvPath[strcspn(CsvPath, "\r\n")] = '\0';
-
-    CHECK(ReadCsvField(CsvPath, "TableCreateResult", Field, sizeof(Field)));
-    CHECK(strcmp(Field, "S_OK") == 0);
+    Field = FindJsonField(Row, "table_create_result");
+    CHECK(Field && strncmp(Field, "\"S_OK\"", 6) == 0);
     for (Index = 0; Index < ARRAYSIZE(Columns); Index++) {
         if (!Columns[Index]) {
             continue;
         }
-        CHECK(ReadCsvField(CsvPath, Columns[Index], Field, sizeof(Field)));
-        Report->Metrics[Index] = atof(Field);
+        Field = FindJsonField(Row, Columns[Index]);
+        CHECK(ReadJsonInteger(Field, &Value, NULL));
+        Report->Metrics[Index] = (double)Value;
     }
     Report->Metrics[CreateSolver] = Report->Metrics[CreateIsAcyclic] +
                                     Report->Metrics[CreateAssign];
-    CHECK(ReadCsvField(CsvPath, "NumberOfVertices", Report->Vertices,
-                       sizeof(Report->Vertices)));
+
+    Field = FindJsonField(Row, "number_of_vertices");
+    CHECK(ReadJsonInteger(Field, &Value, NULL));
+    Length = snprintf(Report->Vertices, sizeof(Report->Vertices), "%llu",
+                      (unsigned long long)Value);
+    CHECK(Length > 0 && (SIZE_T)Length < sizeof(Report->Vertices));
 
     //
-    // The attempt that won, and its seeds.
+    // Compare the winning attempt and the complete seed array.
     //
 
-    CHECK(ReadCsvField(CsvPath, "Attempts", Field, sizeof(Field)));
-    snprintf(Report->Winner, sizeof(Report->Winner), "attempt %s seeds",
-             Field);
-    for (Index = 1; Index <= Options.Hash->NumberOfSeeds; Index++) {
-        snprintf(Seed, sizeof(Seed), "Seed%u", (unsigned)Index);
-        CHECK(ReadCsvField(CsvPath, Seed, Field, sizeof(Field)));
-        CHECK(strlen(Report->Winner) + strlen(Field) + 2 <
-              sizeof(Report->Winner));
-        strcat(Report->Winner, Index > 1 ? "," : " ");
-        strcat(Report->Winner, Field);
+    Field = FindJsonField(Row, "attempts");
+    CHECK(ReadJsonInteger(Field, &Attempt, NULL));
+    Field = FindJsonField(Row, "seeds");
+    CHECK(Field && *Field == '[');
+    End = Field;
+    for (Index = 0; Index < Options.Hash->NumberOfSeeds; Index++) {
+        CHECK(*End == (Index ? ',' : '['));
+        CHECK(ReadJsonInteger(End + 1, &Value, &End) && Value <= UINT32_MAX);
     }
+    CHECK(*End == ']');
+    Length = snprintf(Report->Winner, sizeof(Report->Winner),
+                      "attempt %llu seeds %.*s", (unsigned long long)Attempt,
+                      (INT)(End - Field - 1), Field + 1);
+    CHECK(Length > 0 && (SIZE_T)Length < sizeof(Report->Winner));
     return 0;
 }
 

@@ -365,7 +365,7 @@ Fields to check:
 
 `SaveTableInfoStreamChm01` runs on a file work thread. After it returns, `Context->Table->TableInfoOnDisk` points at a heap copy that the table owns from then on.
 
-The same values appear in the CSV row that `PerfectHashCreate` appends in the output directory, and in the header of every generated source file.
+For a comparison outside the debugger, pass `--JsonOutput=results.jsonl` to `PerfectHashCreate`. Check `number_of_keys`, `number_of_vertices` and the winning `seeds` array against the info stream.
 
 ## Watching a RawDog compile {#sec-dbg-rawdog}
 

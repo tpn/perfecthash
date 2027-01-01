@@ -4,13 +4,14 @@
 """Reproduce a Chm02 cache placement win with fixed FastRange dimensions."""
 
 import argparse
-import csv
 import os
 import struct
 import subprocess
 import tempfile
 import time
 from pathlib import Path
+
+from telemetry_json_schema import read_single_result
 
 # Each row is a new record on the same search stream under both objectives.
 # Attempt, line score, sector score, used lines, Seed1, Seed2, Seed3.
@@ -36,53 +37,34 @@ LINK64_RECORDS = [
 
 def check(row, objective, attempts, solutions, history):
     records = [r for r in history if r[0] <= attempts]
-    index = 1 if objective == "HighestScore" else 2
-    winner, score, _, used, *seeds = records[-1]
+    winner, score, sectors, used, *seeds = records[-1]
     expected = {
-        "TableCreateResult": "S_OK",
-        "Algorithm": "Chm02",
-        "HashFunction": "MultiplyShiftR",
-        "FindBestMemoryCoverage": "Y",
-        "BestCoverageType": objective,
-        "RngName": "Philox43210",
-        "RngStartSeed": 11,
-        "RngStartSubsequence": 0,
-        "RngStartOffset": 0,
-        "NumberOfVertices": 65152,
-        "NumberOfKeys": 31016,
-        "UsedAssigned16": "N",
-        "FixedAttempts": attempts,
-        "Attempts": attempts,
-        "NumberOfSolutionsFound": solutions,
-        "NewBestGraphCount": len(records),
-        "AttemptThatFoundBestGraph": winner,
-        "NumberOfUsedCacheLines": used,
-        "Score": score,
+        "table_create_result": "S_OK",
+        "algorithm": "Chm02",
+        "hash_function": "MultiplyShiftR",
+        "find_best_graph": True,
+        "best_coverage_type": objective,
+        "rng_name": "Philox43210",
+        "rng_start_seed": 11,
+        "rng_start_subsequence": 0,
+        "rng_start_offset": 0,
+        "number_of_vertices": 65152,
+        "number_of_keys": 31016,
+        "used_assigned16": False,
+        "fixed_attempts": attempts,
+        "attempts": attempts,
+        "number_of_solutions_found": solutions,
+        "new_best_graph_count": len(records),
+        "attempt_that_found_best_graph": winner,
+        "number_of_used_cache_lines": used,
+        "score": score,
+        "best_coverage_value": score if objective == "HighestScore" else sectors,
+        "number_of_seeds": len(seeds),
+        "seeds": seeds,
     }
-    for i, seed in enumerate(seeds, 1):
-        expected[f"Seed{i}"] = seed
-    for i, record in enumerate(records, 1):
-        prefix = f"BestGraph{i}_"
-        expected[prefix + "Attempt"] = record[0]
-        expected[prefix + "Value"] = record[index]
-        expected[prefix + "NumberOfUsedCacheLines"] = record[3]
-        for j, seed in enumerate(record[4:], 1):
-            expected[prefix + f"Seed{j}"] = seed
-        # Reconstruct the line score from the occupancy histogram even
-        # when selection used sectors. Each 64-byte line holds 16 words.
-        bins = [
-            int(row[prefix + f"CountOfCacheLinesWithNumberOfAssigned_{k}"])
-            for k in range(17)
-        ]
-        if (
-            sum(bins) != 4072
-            or sum(bins[1:]) != record[3]
-            or sum(k * k * count for k, count in enumerate(bins)) != record[1]
-        ):
-            raise ValueError(f"Invalid histogram for record {i}: {bins}")
     for field, value in expected.items():
-        actual = row[field].strip()
-        if (int(actual, 0) if isinstance(value, int) else actual) != value:
+        actual = row[field]
+        if type(actual) is not type(value) or actual != value:
             raise ValueError(f"{field}: expected {value}, got {actual}")
 
 
@@ -132,24 +114,19 @@ def run_solver(exe, root, device, library_dir, solver, history):
                 "--CuRngSeed=11",
                 f"--BestCoverageType={objective}",
                 f"--FixedAttempts={attempts}",
+                f"--JsonOutput={out / 'results.jsonl'}",
             ]
             start = time.perf_counter()
             subprocess.run(command, check=True, env=env, timeout=120)
             elapsed = time.perf_counter() - start
-            (report,) = out.glob("PerfectHash*.csv")
-            with report.open(
-                encoding="utf-8", errors="surrogateescape", newline=""
-            ) as stream:
-                (row,) = csv.DictReader(stream)
+            row = read_single_result(out)
             check(row, objective, attempts, solutions, history)
-            best = f"BestGraph{int(row['NewBestGraphCount'])}_"
             print(
                 f"{solver} {objective} {attempts} attempts, {solutions} solutions, "
-                f"best #{row['AttemptThatFoundBestGraph']}, "
-                f"line score {row['Score']}, {row['NumberOfUsedCacheLines']} "
-                f"used lines, objective {row[best + 'Value']}, "
-                f"record at {row[best + 'ElapsedMilliseconds']} ms, "
-                f"solve {row['SolveMicroseconds']} us, process {elapsed:.3f} s",
+                f"best #{row['attempt_that_found_best_graph']}, "
+                f"line score {row['score']}, {row['number_of_used_cache_lines']} "
+                f"used lines, objective {row['best_coverage_value']}, "
+                f"solve {row['solve_microseconds']} us, process {elapsed:.3f} s",
                 flush=True,
             )
 
@@ -177,25 +154,18 @@ def run_solver(exe, root, device, library_dir, solver, history):
             "--CuRngSeed=11",
             "--BestCoverageType=HighestScore",
             "--FixedAttempts=16",
+            f"--JsonOutput={skew_out / 'results.jsonl'}",
         ],
         check=True,
         env=env,
         timeout=120,
     )
-    (skew_report,) = skew_out.glob("PerfectHash*.csv")
-    with skew_report.open(
-        encoding="utf-8", errors="surrogateescape", newline=""
-    ) as stream:
-        (skew_row,) = csv.DictReader(stream)
-    if int(skew_row["NumberOfVertices"], 0) != 66592:
-        got = skew_row["NumberOfVertices"]
-        raise ValueError(f"Expected auto-skewed NumberOfVertices=66592, got {got}")
-    skew_bins = [
-        int(skew_row[f"BestGraph1_CountOfCacheLinesWithNumberOfAssigned_{k}"])
-        for k in range(17)
-    ]
-    if sum(skew_bins) != 4162:
-        raise ValueError(f"Expected 4162 skewed cache lines, got {sum(skew_bins)}")
+    skew = read_single_result(skew_out)
+    if skew["table_create_result"] != "S_OK":
+        raise ValueError(f"Auto-skew failed: {skew['table_create_result']}")
+    dimensions = skew["number_of_vertices"], skew["total_number_of_cache_lines"]
+    if dimensions != (66592, 4162):
+        raise ValueError(f"Expected shape (66592, 4162), got {dimensions}")
 
 
 def main():
@@ -206,7 +176,7 @@ def main():
         type=Path,
         help="Prepend this build directory to LD_LIBRARY_PATH",
     )
-    parser.add_argument("--output", type=Path, help="Fresh directory for the raw CSVs")
+    parser.add_argument("--output", type=Path, help="Fresh directory for JSONL")
     parser.add_argument("--device", type=int, default=0)
     args = parser.parse_args()
     if args.device < 0:

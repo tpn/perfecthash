@@ -29,6 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_cuda_chm02_fastrange_peeling as chm02
+from telemetry_json_schema import read_single_result
 
 HASHES = (
     "MultiplyShiftR",
@@ -50,17 +51,17 @@ TRACE = "PH_CHM02_CUDA_LINK64_ASSIGN_OK"
 # The attempt history and the winner.  Scores and coverage are absent on
 # purpose: they depend on which vertex of each tree holds zero.
 SAME = (
-    "TableCreateResult",
-    "Attempts",
-    "FailedAttempts",
-    "NumberOfSolutionsFound",
-    "NumberOfVertices",
-    "NumberOfKeys",
-    "NumberOfTableResizeEvents",
-    "UsedAssigned16",
+    "table_create_result",
+    "attempts",
+    "failed_attempts",
+    "number_of_solutions_found",
+    "number_of_vertices",
+    "number_of_keys",
+    "number_of_table_resize_events",
+    "used_assigned16",
 )
 
-SEEDS = tuple(f"Seed{index}" for index in range(1, 9))
+SEEDS = ("number_of_seeds", "seeds")
 
 
 def clean_environment() -> None:
@@ -94,47 +95,48 @@ def solve(exe, keys, out, hash_name, flags, *, link64, extra_env=None):
 
 def expect_same(label, peel, link, fields):
     for field in fields:
-        if field in peel and peel[field] != link.get(field):
+        if peel[field] != link[field]:
             raise AssertionError(
                 f"{label}: {field} differs, peel {peel[field]!r}, "
-                f"Link64 {link.get(field)!r}"
+                f"Link64 {link[field]!r}"
             )
 
 
 def compare_chm01(exe, keys, out, row, table, layout, *, narrow=False):
     """Replay the winner with the same shape and compare all assigned bytes."""
     out.mkdir()
-    count = int(row["NumberOfSeeds"])
-    seeds = ",".join(row[name] for name in SEEDS[:count])
+    seeds = ",".join(map(str, row["seeds"]))
     flags = [
         "--BinaryOnly",
         "--GraphImpl=3",
+        f"--JsonOutput={out / 'results.jsonl'}",
         "--MaxAttempts=1",
         "--SkipMemoryCoverageInFirstGraphWinsMode",
         f"--Seeds={seeds}",
-        f"--TableElements={row['NumberOfVertices']}",
+        f"--TableElements={row['number_of_vertices']}",
         *layout,
     ]
     if not narrow:
         flags.append("--DoNotTryUseHash16Impl")
     subprocess.run(
-        [exe, str(keys), str(out), "Chm01", row["HashFunction"], "And", "1", *flags],
+        [exe, str(keys), str(out), "Chm01", row["hash_function"], "And", "1", *flags],
         check=True,
         timeout=180,
     )
-    reference = chm02.read_single_csv_row(out)
+    reference = read_single_result(out)
     expect_same(
         str(keys),
         reference,
         row,
-        ("NumberOfVertices", "NumberOfKeys", "UsedAssigned16"),
+        ("table_create_result", "number_of_vertices", "number_of_keys",
+         "used_assigned16", "number_of_seeds"),
     )
     # Seed3's top byte carries unused normalization entropy. The CLI
     # preserves random bytes for zero-valued byte overrides.
-    for name in SEEDS[:count]:
-        mask = 0xFFFFFF if name == "Seed3" else 0xFFFFFFFF
-        if (int(reference[name], 0) ^ int(row[name], 0)) & mask:
-            raise AssertionError(f"Chm01 replay changed {name}")
+    for index, seed in enumerate(row["seeds"]):
+        mask = 0xFFFFFF if index == 2 else 0xFFFFFFFF
+        if (reference["seeds"][index] ^ seed) & mask:
+            raise AssertionError(f"Chm01 replay changed seed {index + 1}")
     (host,) = out.rglob("*.pht1")
     if host.read_bytes() != table.read_bytes():
         raise AssertionError(f"Chm01 and Link64 assigned bytes differ for {keys}")
@@ -173,8 +175,8 @@ def check_first_solution(exe, root, name, keys_path, keys, hash_name, layout):
         rows[mode] = row
     expect_same(label, rows["peel"], rows["link64"], SAME + SEEDS)
     print(
-        f"{label}: attempt {rows['link64']['Attempts']} won under both "
-        f"solvers, {rows['link64']['NumberOfVertices']} vertices",
+        f"{label}: attempt {rows['link64']['attempts']} won under both "
+        f"solvers, {rows['link64']['number_of_vertices']} vertices",
         flush=True,
     )
 
@@ -217,7 +219,7 @@ def check_best_graph(exe, root, keys_path, keys):
             link64=True,
         )
         expect_same(label, saved, rows["link64"], SAME + SEEDS)
-        solutions = int(rows["link64"]["NumberOfSolutionsFound"])
+        solutions = rows["link64"]["number_of_solutions_found"]
         if solutions < 2:
             raise AssertionError(f"{label}: only {solutions} solutions")
         if traces["peel"] != 0 or traces["link64"] != solutions:
@@ -304,7 +306,7 @@ def check_narrow_and_hot(exe, root):
             extra_env={"PH_CUDA_LINK64_TRACE": "1"},
             require_debug_tokens=False,
         )
-        if TRACE not in trace or row["UsedAssigned16"] != "Y":
+        if TRACE not in trace or row["used_assigned16"] is not True:
             raise AssertionError(f"Expected a narrow Link64 table: {trace}")
         (table,) = out.rglob("*.pht1")
         chm02.verify_loaded_pht1_via_table_index(exe, table, keys)
@@ -315,17 +317,17 @@ def check_narrow_and_hot(exe, root):
             continue
         if "PH_CHM02_MONOTONE_BANK" not in trace or "PH_CHM02_HOT_PINS" not in trace:
             raise AssertionError(f"Missing hot assignment: {trace}")
-        bank = int(row["NumberOfVertices"]) // 2
-        scale = int(row["Seed1"], 0)
+        bank = row["number_of_vertices"] // 2
+        scale = row["seeds"][0]
         quotient = 0xFFFFFFFF // max(keys)
         expected_scale = quotient if quotient & 1 else quotient - 1
-        if int(row["Attempts"]) != 1 or scale != expected_scale:
+        if row["attempts"] != 1 or scale != expected_scale:
             raise AssertionError(f"Expected a monotone first bank: {scale}")
         assigned = table.read_bytes()
         # The first bank is injective. Keys 841 and 12000 share the
         # same second vertex, so the larger endpoint starts at 11159.
         # Pinning it to zero must move the smaller endpoint as well.
-        second = int(row["Seed2"], 0)
+        second = row["seeds"][1]
         cold, hot_key = 841, keys[-1]
         cold_b = (((cold * second) & 0xFFFFFFFF) * bank) >> 32
         hot_b = (((hot_key * second) & 0xFFFFFFFF) * bank) >> 32
@@ -377,9 +379,9 @@ def check_contract(exe, root):
         extra_env={"PH_CUDA_LINK64_TRACE": "1"},
         require_debug_tokens=False,
     )
-    if TRACE not in trace or int(row["Attempts"]) != 5:
+    if TRACE not in trace or row["attempts"] != 5:
         raise AssertionError(f"Unexpected winning draw: {trace}")
-    if int(row["HighestDeletedEdgesCount"]):
+    if row["highest_deleted_edges_count"]:
         raise AssertionError("A rejected Link64 draw has no partial peel")
     for draw in range(1, 4):
         if f"PH_CHM02_CONTRACT attempt={draw + 2} draw={draw} " not in trace:
@@ -408,7 +410,7 @@ def check_contract(exe, root):
         extra_env={"PH_CUDA_LINK64_TRACE": "1"},
         require_debug_tokens=False,
     )
-    if TRACE not in trace or "PH_CHM02_CONTRACT" in trace or int(raw["Attempts"]) != 13:
+    if TRACE not in trace or "PH_CHM02_CONTRACT" in trace or raw["attempts"] != 13:
         raise AssertionError(f"Changed raw retry sequence: {trace}")
 
 

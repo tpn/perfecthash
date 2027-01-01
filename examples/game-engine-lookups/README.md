@@ -166,8 +166,8 @@ For cuco add `-DCUCO_ROOT=/path/to/cucollections`. The example uses
 the toolkit's CCCL. The CUDA build was tested with Toolkit 13.5 and
 cuCollections `e7283ed941badd33cbffcf820bcc47a65545f07d`.
 Use the same CUDA device for cooking and lookup. The Python CUDA tests
-launch target binaries directly and run only in native builds. Keep the raw solver CSV
-files local. They include machine information.
+launch target binaries directly and run only in native builds. Keep each solver
+`results.jsonl` file local. It includes machine information.
 
 ### Shader permutation lookup
 
@@ -265,8 +265,8 @@ The first Chm02 solution and the 32-attempt `HighestGpuSectorScore` search
 use identical dimensions and Philox seed 11. The first solve skips
 coverage collection. With `--CuAttemptShard=0,2` it visits the same odd
 Philox subsequences as the coverage search, up to 32 candidates.
-The cooker verifies that the first successful seeds match and that
-the first solve reported no page or cache-line coverage. It reconstructs
+The cooker verifies that the first solve reported no page or cache-line
+coverage and that the search scored at least as high. It reconstructs
 the winning score as the sum of squared nonzero assignment counts per
 32-byte sector. A higher score can leave empty sectors that rays still read. The
 `.occupancy` files contain one byte per sector, each from 0 to 8.
@@ -275,15 +275,18 @@ Re-cook older scenes for the Chm01 controls. The SDK requires
 host vertex pairs for `LowestWindowedEndpointCacheLines`. It rejects
 this objective on Chm02. A single CPU worker compares the first solution
 against a search over 32 consecutive Philox attempts, again with seed 11.
-The cooker matches the first solution within each solver. Comparing the
-two searches directly would also change the sequence of candidates.
+The cooker checks that the winning mean is at most the first mean. If
+either search retains its first solution, the winning seeds must match
+that solver’s separate first solve. Comparing the two solvers directly
+would also change the sequence of candidates.
 
 For each shard the cooker reconstructs both FastRange endpoints for
 every build key, even when the assignment is zero. It reports the mean
 distinct 64-byte lines per 256 consecutive Morton ranks (stride 128
 with a final window anchored at the end), and the number of distinct
 all-zero 32-byte sectors touched by those endpoints. It checks the
-winning objective against each solver's CSV. These are address counts
+winning objective against `best_coverage_value` in each solver’s
+`--JsonOutput` record. These are address counts
 on build keys. The GPU may cache, combine or skip requests during a walk.
 
 For assignment tables larger than 32 KiB per shard, the +33 controls

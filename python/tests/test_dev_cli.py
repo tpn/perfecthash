@@ -403,7 +403,7 @@ def test_raw_cstrings_round_trip_and_orphan_detection(
 
     (comp / "Makefile").write_text("all:\n\t@true\n", encoding="utf-8")
     (comp / "Sample.c").write_text('#define A \\\n    "hello"\n', encoding="utf-8")
-    (inc / "CompiledPerfectHash.props").write_text("<Project />\n", encoding="utf-8")
+    (inc / "CompiledPerfectHash.props.in").write_text("<Project />\n", encoding="utf-8")
     (inc / "no_sal2.h").write_text("#define _In_\n", encoding="utf-8")
     (inc / "CompiledPerfectHash.h").write_text("typedef int X;\n", encoding="utf-8")
     (inc / "CompiledPerfectHashMacroGlue.h").write_text(

@@ -4,8 +4,7 @@
 """Cook matched first, sector and endpoint controls for a thin shell."""
 
 import argparse
-import csv
-import io
+import json
 import math
 import os
 import re
@@ -46,26 +45,9 @@ def shell(dim):
 
 
 def read_metrics(report):
-    # Each new output directory has one solve. All metrics we use precede
-    # KeysFullPath. That unquoted field and the following command line
-    # can contain commas or even record separators after UTF-16 narrowing.
-    header, _, row = report.read_bytes().partition(b"\n")
-    fields = header.decode("ascii").rstrip("\r").split(",")
-    stop = fields.index("KeysFullPath")
-    if sys.platform == "linux" and "ComputerName" in fields:
-        # GetComputerNameA copies up to 63 bytes from gethostname().
-        # The CSV writer leaves this field unquoted, even with commas.
-        host = os.fsencode(os.uname().nodename)[:63]
-        parts = row.split(b",", fields.index("ComputerName"))
-        if parts[-1].startswith(host + b","):
-            quoted = b'"' + host.replace(b'"', b'""') + b'"'
-            parts[-1] = quoted + parts[-1][len(host):]
-            row = b",".join(parts)
-    text = row.decode("latin-1").replace("\0", "?")
-    values = next(csv.reader(io.StringIO(text, newline="")), [])
-    if len(values) < stop:
-        raise ValueError(f"truncated solver metrics in {report}")
-    return {fields[i]: values[i] for i in range(stop)}
+    with report.open(encoding="utf-8") as stream:
+        row, = map(json.loads, stream)
+    return row
 
 
 SDK_LIBRARIES = ("libPerfectHash.so", "libPerfectHashCuda.so")
@@ -133,7 +115,7 @@ def solver_command(exe, path, out, mode="first", vertices=None):
     algorithm, objective = MODES[mode]
     args = [
         str(exe), str(path), str(out), algorithm, "MultiplyXorShiftMultiplyRX",
-        "And", "1", "--BinaryOnly",
+        "And", "1", "--BinaryOnly", f"--JsonOutput={out / 'results.jsonl'}",
         "--SkipTestAfterCreate", "--UseFastRange", "--DoNotTryUseHash16Impl",
         "--MinNumberOfKeysForFindBestGraph=1", "--Rng=Philox43210", "--RngSeed=11",
     ]
@@ -288,39 +270,40 @@ def solve(exe, path, out, mode, env, vertices):
     algorithm, objective = MODES[mode]
     args = solver_command(exe, path, out, mode, vertices)
     subprocess.run(args, check=True, timeout=180, env=env)
-    report, = out.glob("PerfectHash*.csv")
+    report = out / "results.jsonl"
     row = read_metrics(report)
     expected = {
-        "TableCreateResult": "S_OK",
-        "UsedAssigned16": "N",
-        "Algorithm": algorithm,
-        "HashFunction": "MultiplyXorShiftMultiplyRX",
-        "BenchmarkAttempts": "0",
-        "BenchmarkWarmups": "0",
+        "table_create_result": "S_OK",
+        "used_assigned16": False,
+        "algorithm": algorithm,
+        "hash_function": "MultiplyXorShiftMultiplyRX",
+        "number_of_seeds": 5,
+        "find_best_graph": bool(objective),
+        "first_graph_wins": not objective,
     }
+    counters = ("number_of_vertices", "number_of_keys", "attempts",
+                "failed_attempts", "number_of_solutions_found", "new_best_graph_count")
+    if (any(type(row[k]) is not int for k in counters)
+            or not isinstance(row["seeds"], list) or len(row["seeds"]) != 5
+            or any(type(seed) is not int for seed in row["seeds"])):
+        raise ValueError(f"invalid solver counters or seeds in {report}")
     if vertices:
-        expected.update(NumberOfVertices=str(vertices))
+        expected.update(number_of_vertices=vertices)
     if objective:
-        expected.update(BestCoverageType=objective, FixedAttempts="32",
-                        FindBestMemoryCoverage="Y")
+        expected.update(best_coverage_type=objective, fixed_attempts=32)
         if algorithm == "Chm02":
-            expected.update(Attempts="32")
+            expected.update(attempts=32)
         else:
-            # Chm01 includes the GraphReset stop check in Attempts.
-            completed = int(row["FailedAttempts"]) + int(row["SuccessfulAttempts"])
+            # Chm01 includes the GraphReset stop check in attempts.
+            completed = row["failed_attempts"] + row["number_of_solutions_found"]
             if completed != 32:
                 raise ValueError(f"incomplete search in {report}")
     else:
-        expected.update(FirstGraphWins="Y", FindBestMemoryCoverage="N",
-                        NumberOfUsedCacheLines="0", NumberOfUsedPages="0")
-    if any(row[k].strip() != v for k, v in expected.items()):
+        expected.update(number_of_used_cache_lines=0, number_of_used_pages=0)
+    if any(type(row[k]) is not type(v) or row[k] != v for k, v in expected.items()):
         raise ValueError(f"unexpected solver result in {report}")
     table, = out.rglob("*.pht1")
     return row, np.fromfile(table, dtype="<u4")
-
-
-def seeds(row, prefix=""):
-    return tuple(int(row[f"{prefix}Seed{i}"], 0) for i in range(1, 6))
 
 
 def endpoint_metrics(keys, half, seed, occupancy):
@@ -481,25 +464,31 @@ def write_scene(root, exe, dim, keys, env, create):
                     vertices = skewed_vertices(int(hi - lo))
                 row, table = solve(exe, path, out, mode, env, vertices)
                 elapsed += time.perf_counter_ns() - begin
-                if len(table) % 32 or len(table) != int(row["NumberOfVertices"]) or (
-                        int(row["NumberOfKeys"]) != hi - lo):
+                if len(table) % 32 or len(table) != row["number_of_vertices"] or (
+                        row["number_of_keys"] != hi - lo):
                     raise ValueError("unexpected graph dimensions")
                 # Each row represents one 32-byte assignment sector.
                 occupancy = (table.reshape(-1, 8) != 0).sum(axis=1)
                 occupancy.astype("u1").tofile(root / f"{mode}{shard}.occupancy")
+                seeds = row["seeds"]
                 window, blind = endpoint_metrics(keys[lo:hi], len(table) // 2,
-                                                 seeds(row), occupancy)
+                                                 seeds, occupancy)
                 score = window if algorithm == "Chm01" else int(occupancy @ occupancy)
                 if objective:
-                    record = int(row["NewBestGraphCount"])
-                    reported = float(row[f"BestGraph{record}_Value"])
-                    initial = (len(table), seeds(row, "BestGraph1_"))
-                    if (first[algorithm, sized, shard] != initial or
+                    # JSONL reports only the winner. Compare its seeds to the
+                    # first solve when no later candidate improved on it.
+                    size, initial, base = first[algorithm, sized, shard]
+                    count = row["new_best_graph_count"]
+                    reported = row["best_coverage_value"]
+                    worse = score > base if algorithm == "Chm01" else score < base
+                    if (size != len(table) or count < 1 or worse or
+                            (count == 1 and seeds != initial) or
+                            type(reported) is not type(score) or
                             not math.isclose(score, reported, rel_tol=0, abs_tol=1e-6)):
                         raise ValueError(f"unmatched candidates or score in {out}")
                 else:
-                    first[algorithm, sized, shard] = (len(table), seeds(row))
-                image.write(struct.pack("<7I", hi - lo, len(table), *seeds(row)))
+                    first[algorithm, sized, shard] = (len(table), seeds, score)
+                image.write(struct.pack("<7I", hi - lo, len(table), *seeds))
                 table.tofile(image)
                 print(mode, shard, hi - lo, score, f"lines={window:.6f}",
                       f"zero_sectors_read={blind}", flush=True)

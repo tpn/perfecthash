@@ -1,7 +1,7 @@
 # PerfectHash UI
 
 Build Create and Bulk Create commands, configure a native build, run CTest
-and interpret the resulting CSV files. The UI and the native tools are
+and interpret optional JSONL telemetry. The UI and the native tools are
 separate builds.
 
 ## Getting started
@@ -79,9 +79,12 @@ It does not grant access to the local runner.
    endpoint objectives. Chm02 requires a CUDA build and GPU.
 4. Choose table and source files, binary only, or no table output. Use a
    fresh destination. A failed full-source run can replace existing files.
-   CSV output is independent. A zero
-   exit code can include an unsolved search. Check each row's
-   `TableCreateResult` for `S_OK` before comparing results.
+5. To collect telemetry, set **JSONL output** to a path without whitespace
+   such as `results.jsonl` (`--JsonOutput=results.jsonl`). Each run replaces
+   the file and writes one JSON object per completed solve, even with
+   `--NoFileIo`. Enter `-` for standard output or leave the field blank to
+   skip telemetry. A zero exit code can include an unsolved search. Check
+   `table_create_result === "S_OK"` in each record before comparing results.
 
 For **FastRange**, choose **Auto** to size the first bank for cache, or
 target L1, L2 or L3. For manual sizing, set each bank under **Advanced
@@ -151,4 +154,5 @@ Playwright starts the runner and Vite on loopback ports 7071 and 4173.
 To include the Linux native tests, run
 `PERFECTHASH_UI_CLI_DIR=build/bin npm run test:e2e`. This path is
 relative to the repository root. CI builds the tools and runs these tests
-on UI changes and changes to the CLI, key fixtures and build configuration. They exercise both executables and check the generated CSVs.
+on UI changes and changes to the CLI, key fixtures and build configuration.
+They exercise both executables and check the generated JSONL records.

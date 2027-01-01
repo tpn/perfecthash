@@ -119,10 +119,10 @@
     <polygon points="260.5,816.0 269.5,816.0 265.0,823.0" fill="var(--ph-diag-arrow, #93a8be)"/>
     <line x1="775.0" y1="801.0" x2="775.0" y2="816.0" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55"/>
     <polygon points="770.5,816.0 779.5,816.0 775.0,823.0" fill="var(--ph-diag-arrow, #93a8be)"/>
-    <g data-node="7a. Generated project, .pht1 mmap file &amp; CSV row">
+    <g data-node="7a. Project, .pht1 file &amp; optional JSONL">
       <rect x="24.0" y="823.0" width="482.0" height="48.0" rx="8.0" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-amber-border, #38bdf8)" stroke-width="1.35"/>
       <path d="M 30.8 823.6 H 29.5 Q 24.6 823.6 24.6 829.4 V 864.6 Q 24.6 870.4 29.5 870.4 H 30.8 Z" fill="var(--ph-diag-amber-bar, #38bdf8)"/>
-      <text x="43.0" y="851.8" font-size="13.8px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">7a. Generated project, .pht1 mmap file &amp; CSV row</text>
+      <text x="43.0" y="851.8" font-size="13.8px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">7a. Project, .pht1 file &amp; optional JSONL</text>
     </g>
     <g data-node="7b. PhOnlineJitIndex32Batch() &amp; LookupExact (&lt; 1 ns)">
       <rect x="534.0" y="823.0" width="482.0" height="48.0" rx="8.0" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-violet-border, #38bdf8)" stroke-width="1.35"/>
@@ -207,7 +207,7 @@
       <text x="29.0" y="842.0" font-size="13.4px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">6a. Save generated project &amp; .pht1</text>
       <text x="29.0" y="862.0" font-family="&#x27;Comic Mono NF&#x27;, &#x27;Comic Mono&#x27;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.2px" font-weight="700" fill="var(--ph-diag-amber-code, #7dd3fc)">FileWorkCallbackChm01()</text>
       <text x="29.0" y="882.5" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">Write C/C++17/Rust sources,</text>
-      <text x="29.0" y="900.3" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">.pht1 table, and CSV row.</text>
+      <text x="29.0" y="900.3" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">.pht1 table and optional JSONL.</text>
     </g>
     <line x1="180.0" y1="931.0" x2="180.0" y2="962.0" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55" stroke-dasharray="5 3.5"/>
     <polygon points="175.5,962.0 184.5,962.0 180.0,969.0" fill="var(--ph-diag-arrow, #93a8be)"/>

@@ -1440,8 +1440,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         add_test(NAME perfecthash.cli.chm01.file_failure
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/check_chm01_file_failure.py
-                $<TARGET_FILE:perfecthash_chm01_file_failure>
-                $<BOOL:${PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS}>)
+                $<TARGET_FILE:perfecthash_chm01_file_failure>)
         set_tests_properties(perfecthash.cli.chm01.file_failure PROPERTIES TIMEOUT 60)
     endif()
 
@@ -2255,8 +2254,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     if(PERFECTHASH_HAS_CUDA)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND
-               Python3_VERSION VERSION_GREATER_EQUAL "3.10" AND
-               PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS)
+               Python3_VERSION VERSION_GREATER_EQUAL "3.10")
                 add_test(
                     NAME perfecthash.cuda.chm02.bulk-sharded
                     COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_bulk_create_sharded.py
@@ -2295,7 +2293,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                 -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
                 -DTEST_KEYS=${TEST_KEYS_FILE}
                 -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cuda-chm02-hologram-nofileio
-                "-DTEST_FLAGS=--NoFileIo;--DisableCsvOutputFile"
+                "-DTEST_FLAGS=--NoFileIo"
                 -DREQUIRE_GPU_ASSIGN=1
                 -DREQUIRE_GPU_ORDER_VALID=1
                 -DREQUIRE_GPU_VERIFY=1
@@ -2434,8 +2432,8 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         file(WRITE "${ph_subset_test}" [=[
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
-import csv
 import ctypes
+import json
 import os
 from pathlib import Path
 import struct
@@ -2443,7 +2441,7 @@ import subprocess
 import sys
 import tempfile
 
-exe, fixture, strings = sys.argv[1:]
+exe, fixture = sys.argv[1:]
 driver = (ctypes.WinDLL("nvcuda.dll") if os.name == "nt" else
           ctypes.CDLL("libcuda.so.1"))
 device, coop = ctypes.c_int(), ctypes.c_int()
@@ -2458,25 +2456,32 @@ env = {k: v for k, v in os.environ.items()
 def solve(budget, *flags, start=0, exhaust=False):
     output = Path(tempfile.mkdtemp(dir=root))
     probes = struct.unpack_from("<512I", data, start * 4)
+    report = output / "results.jsonl"
     subprocess.run([
         exe, keys, output, "Chm02", "MultiplyShiftRX", "And", "1",
         "--CuConcurrency=1", "--TableElements=131072",
         "--DoNotTryUseHash16Impl", "--FindBestGraph", "--Rng=Philox43210",
         "--RngSeed=50903", "--CuRngSeed=50903", f"--FixedAttempts={budget}",
         "--BestCoverageType=LowestGpuSectorsThenCacheLines",
-        "--KeysSubset=" + ",".join(map(str, probes)), "--BinaryOnly", *flags,
+        "--KeysSubset=" + ",".join(map(str, probes)), "--BinaryOnly",
+        f"--JsonOutput={report}", *flags,
     ], env=env, check=True, timeout=120)
-    report, = output.glob("*.csv")
-    with report.open(newline="") as stream:
-        row, = csv.DictReader(stream)
-    status = "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"
-    expected = ("Unknown" if strings == "0" else status) if exhaust else "S_OK"
-    if row["TableCreateResult"] != expected:
-        raise AssertionError((budget, flags, row["TableCreateResult"]))
-    solutions = int(row["NumberOfSolutionsFound"])
-    attempts = int(row["Attempts"])
+    with report.open(encoding="utf-8") as stream:
+        row, = map(json.loads, stream)
+    expected = "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION" if exhaust else "S_OK"
+    if (row["table_create_result"] != expected or
+            row["solution_found"] is not (expected == "S_OK")):
+        raise AssertionError((budget, flags, row["table_create_result"]))
+    solutions = row["number_of_solutions_found"]
+    attempts = row["attempts"]
+    if (type(solutions) is not int or type(attempts) is not int or
+            type(row["new_best_graph_count"]) is not int or
+            type(row["predicted_attempts"]) is not int or
+            type(row["solutions_found_ratio"]) not in (int, float) or
+            not isinstance(row["seeds"], list)):
+        raise AssertionError(row)
     if exhaust:
-        if attempts != budget or solutions:
+        if attempts != budget or solutions or row["seeds"] != []:
             raise AssertionError((attempts, solutions))
         return
     table, = output.rglob("*.pht1")
@@ -2484,12 +2489,15 @@ def solve(budget, *flags, start=0, exhaust=False):
     if len(assignment) != 131072 * 4:
         raise AssertionError(len(assignment))
     if not flags and coop.value and (solutions != 1 or
-            float(row["SolutionsFoundRatio"]) or int(row["PredictedAttempts"])):
+            row["solutions_found_ratio"] or row["predicted_attempts"]):
         raise AssertionError("Expected one winner without a feasibility estimate")
-    record = int(row["NewBestGraphCount"])
-    winner = tuple(int(row[k]) for k in (
-        "Attempts", "AttemptThatFoundBestGraph", f"BestGraph{record}_Value",
-        "NumberOfUsedCacheLines", "Seed1", "Seed2", "Seed3"))
+    if row["new_best_graph_count"] < 1 or len(row["seeds"]) != 3:
+        raise AssertionError(row)
+    winner = (attempts, row["attempt_that_found_best_graph"],
+              row["best_coverage_value"], row["number_of_used_cache_lines"],
+              *row["seeds"])
+    if any(type(value) is not int for value in winner):
+        raise AssertionError((winner, solutions))
     return winner, assignment, solutions
 
 with tempfile.TemporaryDirectory() as root:
@@ -2520,7 +2528,6 @@ with tempfile.TemporaryDirectory() as root:
             NAME perfecthash.cuda.chm02.subset-refill
             COMMAND ${Python3_EXECUTABLE} "${ph_subset_test}"
                 $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE}
-                $<BOOL:${PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS}>
         )
 
         add_test(

@@ -301,12 +301,36 @@ describe("Create command controls", () => {
     expect(preview).not.toHaveTextContent("--Compile");
     await user.selectOptions(screen.getByLabelText("Artifacts"), "--NoFileIo");
     expect(preview).not.toHaveTextContent("--BinaryOnly");
-    expect(preview).not.toHaveTextContent("--DisableCsvOutputFile");
-    await user.click(screen.getByLabelText("Disable CSV output"));
-    expect(preview).toHaveTextContent("--NoFileIo --DisableCsvOutputFile");
+    expect(preview).not.toHaveTextContent("--JsonOutput");
+    await user.type(screen.getByLabelText(/JSONL output/), "results.jsonl");
+    expect(preview).toHaveTextContent("--NoFileIo '--JsonOutput=results.jsonl'");
     await user.click(screen.getByRole("button", { name: "Reset defaults" }));
     expect(run).toBeDisabled();
     expect(preview).toHaveTextContent("And 8 --MaxSolveAttempts=128");
+    expect(preview).not.toHaveTextContent("--JsonOutput");
+  });
+
+  it("validates JSONL output from the form and Extra arguments together", () => {
+    for (const mode of ["create", "bulk"]) {
+      const form = { ...defaults, mode, keys: mode === "bulk" ? "keys/" : "sample.keys" };
+      for (const jsonOutput of ["-", "out/report.jsonl"]) {
+        const command = createCommand({ ...form, jsonOutput });
+        expect(command.error).toBe("");
+        expect(command.args.at(-1)).toBe("--JsonOutput=" + jsonOutput);
+        const extra = "--jsonoutput=" + jsonOutput;
+        expect(createCommand({ ...form, extra }).args).toEqual(command.args);
+        expect(createCommand({ ...form, jsonOutput, extra }).error).toMatch(/only once/);
+      }
+      for (const jsonOutput of [" ", "bad path", "bad\npath", "bad\rpath"]) {
+        expect(createCommand({ ...form, jsonOutput }).error).toMatch(/JsonOutput/);
+        expect(createCommand({ ...form, extra: `--JsonOutput="${jsonOutput}"` }).error).toMatch(/JsonOutput/);
+        expect(createCommand({ ...form, extra: `--JsonOutput=${jsonOutput}` }).error).toMatch(/JsonOutput/);
+      }
+      expect(createCommand({ ...form, extra: "--JsonOutput=out.jsonl --Quiet" }).error).toBe("");
+      for (const extra of ["--JsonOutput", "--JsonOutput=", '--jsonoutput=""']) {
+        expect(createCommand({ ...form, extra }).error).toMatch(/JsonOutput/);
+      }
+    }
   });
 
   it("builds a bounded CUDA search and sends raw argv", async () => {

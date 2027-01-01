@@ -4,7 +4,6 @@
 """Run fixed-size Chm02 searches with one Linux BulkCreate process per GPU."""
 
 import argparse
-import csv
 import ctypes
 import fcntl
 import os
@@ -146,6 +145,7 @@ def command(args, rank, folder, limit):
         "--CuConcurrency=1",
         f"--CuDevices={ordinal}",
         "--NoFileIo",
+        f"--JsonOutput={folder / 'results.jsonl'}",
         "--SkipTestAfterCreate",
         "--UseFastRange",
         f"--MaxSolveAttempts={limit}",
@@ -158,21 +158,18 @@ def command(args, rank, folder, limit):
 
 
 def check_row(row, case, rank, width, stop):
-    def number(key):
-        return int(row[key], 0)
-
-    count = number("Attempts")
+    count = chm02.integer(row, "attempts")
     if not 0 <= count <= case.limit:
         raise ValueError(f"invalid local attempt count {count}")
     next_position = 1 + rank + count * width
-    winner = number("RngWinningSubsequence")
+    winner = chm02.integer(row, "rng_winning_subsequence")
     if winner:
         if stop or not count or winner != next_position - width:
             raise ValueError("winner does not match the final local attempt")
         seeds, offset = chm02.winning_seeds(case, winner)
         status, code = "S_OK", 0
     else:
-        seeds, offset = [0, 0, 0], 0
+        seeds, offset = [], 0
         if stop:
             if stop >= next_position or count == case.limit:
                 raise ValueError("unsafe or redundant cancellation")
@@ -184,57 +181,53 @@ def check_row(row, case, rank, width, stop):
 
     won = int(bool(winner))
     failures = [
-        number(k)
+        chm02.integer(row, k)
         for k in (
-            "VertexCollisionFailures",
-            "WarpVertexCollisionFailures",
-            "CyclicGraphFailures",
+            "vertex_collision_failures",
+            "warp_vertex_collision_failures",
+            "cyclic_graph_failures",
         )
     ]
     if min(failures) < 0 or sum(failures) != count - won:
         raise ValueError("incomplete rejection counts")
-    for key in ("VerifyMicroseconds", "CuVerifyMicroseconds"):
-        timer = number(key)
+    for key in ("verify_microseconds", "cu_verify_microseconds"):
+        timer = chm02.integer(row, key)
         if timer < 0 or bool(timer) != bool(winner):
             raise ValueError(f"unexpected {key}")
     expected = {
-        "Algorithm": "Chm02",
-        "HashFunction": case.algorithm,
-        "MaskFunction": "And",
-        "MaximumConcurrency": 1,
-        "RngName": "Philox43210",
-        "RngFlags": 0,
-        "RngStartSeed": case.seed,
-        "RngStartSubsequence": 0,
-        "RngStartOffset": 0,
-        "RngWinningSeed": case.seed * won,
-        "RngWinningOffset": 0,
-        "RngWinningCurrentOffset": offset,
-        "NumberOfSeeds": 3,
-        "NumberOfUserSeeds": 0,
-        "Seed1": seeds[0],
-        "Seed2": seeds[1],
-        "Seed3": seeds[2],
-        "NumberOfKeys": case.size,
-        "NumberOfEdges": case.dimensions[0],
-        "NumberOfVertices": case.dimensions[1],
-        "FirstGraphWins": "Y",
-        "TableCreateResult": status,
-        "SolutionFound": "Y" if won else "N",
-        "SuccessfulAttempts": won,
-        "NumberOfSolutionsFound": won,
-        "FailedAttempts": count - won,
-        "AttemptThatFoundBestGraph": count * won,
-        "GpuAddKeysSuccessButCpuAddKeysFailures": 0,
-        "GpuIsAcyclicButCpuIsCyclicFailures": 0,
-        "LowMemory": "N",
-        "OutOfMemory": "N",
-        "OtherMemoryIssue": "N",
+        "algorithm": "Chm02",
+        "hash_function": case.algorithm,
+        "mask_function": "And",
+        "maximum_concurrency": 1,
+        "rng_name": "Philox43210",
+        "rng_flags": 0,
+        "rng_start_seed": case.seed,
+        "rng_start_subsequence": 0,
+        "rng_start_offset": 0,
+        "rng_winning_seed": case.seed * won,
+        "rng_winning_offset": 0,
+        "rng_winning_current_offset": offset,
+        "number_of_seeds": 3,
+        "number_of_user_seeds": 0,
+        "user_seeds": [],
+        "seeds": seeds,
+        "number_of_keys": case.size,
+        "number_of_edges": case.dimensions[0],
+        "number_of_vertices": case.dimensions[1],
+        "first_graph_wins": True,
+        "table_create_result": status,
+        "solution_found": bool(won),
+        "number_of_solutions_found": won,
+        "failed_attempts": count - won,
+        "attempt_that_found_best_graph": count * won,
+        "gpu_add_keys_success_but_cpu_add_keys_failures": 0,
+        "gpu_is_acyclic_but_cpu_is_cyclic_failures": 0,
+        "low_memory": False,
+        "out_of_memory": False,
+        "other_memory_issue": False,
     }
-    for key, wanted in expected.items():
-        actual = number(key) if isinstance(wanted, int) else row[key]
-        if actual != wanted:
-            raise ValueError(f"{key} was {actual!r}, expected {wanted!r}")
+    chm02.read_seeds(row)
+    chm02.check_fields(row, expected)
     return code, {
         "attempts": count,
         "winner": winner or None,
@@ -246,30 +239,18 @@ def check_row(row, case, rank, width, stop):
 def check_rank(args, files, rank, limit, argv, code, check=None):
     folder = Path(argv[2])
     bounds = stop_bounds(folder, files, args.cancel, check)
-    paths = list(folder.glob("PerfectHashBulkCreate*.csv"))
-    if len(paths) != 1:
-        raise ValueError(f"expected one BulkCreate CSV in {folder}")
     results = {}
     first_status = 0
-    with paths[0].open(newline="", errors="surrogateescape") as stream:
-        rows = csv.DictReader(stream, strict=True)
-        if not rows.fieldnames or len(rows.fieldnames) != len(set(rows.fieldnames)):
-            raise ValueError("empty or duplicate CSV header")
-        for row in rows:
+    with (folder / "results.jsonl").open(encoding="utf-8") as stream:
+        for row in chm02.read_results(stream, "bulk_create"):
             if check is not None:
                 check()
-            if None in row or None in row.values():
-                raise ValueError("malformed CSV row")
-            path = Path(row["KeysFullPath"])
-            # BulkCreate appends a separator even to the root directory.
-            # Linux treats // as /, but pathlib keeps that second slash.
-            if path.root == "//":
-                path = Path("/", *path.parts[1:])
+            path = Path(row["keys_full_path"])
             name = path.name
             if name not in files or path != args.keys / name or name in results:
                 raise ValueError(f"unexpected or duplicate input {path}")
-            if row["CommandLineW"] not in ("".join(argv), " ".join(argv)):
-                raise ValueError(f"{name} wrong command in CSV")
+            if row["command_line"] not in ("".join(argv), " ".join(argv)):
+                raise ValueError(f"{name} wrong command in JSONL")
             case = chm02.Case("bulk", files[name][0], "fastrange", args.seed, limit)
             try:
                 status, results[name] = check_row(
@@ -280,7 +261,9 @@ def check_rank(args, files, rank, limit, argv, code, check=None):
             # BulkCreate returns the first informational status in traversal order.
             first_status = first_status or status
     if results.keys() != files.keys():
-        raise ValueError(f"missing CSV inputs: {sorted(files.keys() - results.keys())}")
+        raise ValueError(
+            f"missing JSONL inputs: {sorted(files.keys() - results.keys())}"
+        )
     if code != first_status:
         raise ValueError(f"expected exit {first_status}, got {code}")
     return results
@@ -347,7 +330,7 @@ def run_workers(args, files, env, fd, check_interrupted):
                 workers[rank].returncode,
                 check_validation,
             )
-        except (ValueError, KeyError, csv.Error) as error:
+        except (ValueError, KeyError) as error:
             raise ValueError(f"rank {rank}: {error}") from error
 
     def check_stop():
@@ -436,7 +419,7 @@ def combine(files, ranks, fd):
             offset = HEADER.size + slot * RECORD.size
             record = os.pread(fd, RECORD.size, offset)
             if record != RECORD.pack(name.encode("ascii"), first or 0):
-                raise ValueError(f"{name}: shared minimum disagrees with CSV")
+                raise ValueError(f"{name}: shared minimum disagrees with JSONL")
         tables[name] = {
             "winner": first,
             "rank": owner,
@@ -538,9 +521,7 @@ def main():
             if not (lib / name).is_file():
                 parser.error(f"missing library: {lib / name}")
     env = chm02.environment(str(lib))
-    # Multiple inputs are staged under output with CSV-safe alias names.
-    native_base = directories[0] if len(directories) == 1 else args.output
-    chm02.check_paths(native_base, args.output, [args.exe])
+    chm02.check_output(args.output)
     with (
         defer_interrupts() as check_interrupted,
         group_inputs(directories, args.output) as (keys, files, sources),
@@ -574,5 +555,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, RuntimeError, KeyError, ValueError, csv.Error) as error:
+    except (OSError, RuntimeError, KeyError, ValueError) as error:
         sys.exit(f"BulkCreate failed: {error}")

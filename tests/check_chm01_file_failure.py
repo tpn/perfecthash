@@ -3,7 +3,6 @@
 
 """Exercise CHM01 file rollback and synchronous close after a rejected job."""
 
-import csv
 import os
 import struct
 import subprocess
@@ -11,8 +10,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+from telemetry_json_schema import read_single_result
 
-def check(exe, stage, embedded_strings):
+
+def check(exe, stage):
     with tempfile.TemporaryDirectory() as tmp:
         keys = Path(tmp) / "Test.keys"
         count = 64
@@ -28,6 +29,7 @@ def check(exe, stage, embedded_strings):
             "And",
             "1",
             "--Quiet",
+            f"--JsonOutput={out / 'results.jsonl'}",
             "--Rng=Philox43210",
             "--RngSeed=0",
         ]
@@ -70,18 +72,19 @@ def check(exe, stage, embedded_strings):
             raise AssertionError(
                 f"{stage} returned {result.returncode}\n{result.stderr}"
             )
-        if timeout:
-            (report,) = out.glob("*.csv")
-            with report.open(newline="") as stream:
-                (row,) = csv.DictReader(stream)
-            status = row["TableCreateResult"]
-            if embedded_strings and status != "PH_I_SOLVE_TIMEOUT_EXPIRED":
+        if solver_failure:
+            status = read_single_result(out)["table_create_result"]
+            expected_status = (
+                "PH_I_SOLVE_TIMEOUT_EXPIRED" if timeout
+                else "PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS"
+            )
+            if status != expected_status:
                 raise AssertionError(f"{stage} reported {status}")
         elif stage == "close":
             (table,) = out.rglob("*.pht1")
             if not table.stat().st_size or not Path(f"{table}:Info").stat().st_size:
                 raise AssertionError("Missing table data after synchronous close")
-        elif not solver_failure and stage != "close_error" and any(out.iterdir()):
+        elif stage != "close_error" and any(out.iterdir()):
             raise AssertionError(f"{stage} left files behind after rollback")
 
 
@@ -96,4 +99,4 @@ for fault in (
     "allocation",
     "allocation_timeout",
 ):
-    check(sys.argv[1], fault, sys.argv[2] == "1")
+    check(sys.argv[1], fault)

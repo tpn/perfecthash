@@ -20,6 +20,7 @@ file(REMOVE_RECURSE "${test_output_native}")
 file(MAKE_DIRECTORY "${test_output_native}")
 include("${CMAKE_CURRENT_LIST_DIR}/copy_cli_test_keys.cmake")
 
+file(TO_NATIVE_PATH "${TEST_OUTPUT}/results.jsonl" report)
 set(test_args
   Chm02
   Mulshrolate2RX
@@ -29,6 +30,7 @@ set(test_args
   --FixedAttempts=2
   --Seeds=0x36B166E3,0x059700B5,0x1C080110
   --NoFileIo
+  "--JsonOutput=${report}"
   --SkipTestAfterCreate
 )
 
@@ -45,32 +47,16 @@ if(NOT result EQUAL 0)
   message(FATAL_ERROR "Command failed with exit code ${result}")
 endif()
 
-file(GLOB csv_files "${test_output_native}/*.csv")
-list(LENGTH csv_files csv_count)
-if(NOT csv_count EQUAL 1)
-  message(FATAL_ERROR "Expected exactly one CSV output file, found ${csv_count}")
-endif()
-
-set(csv_path "${csv_files}")
-
 execute_process(
-  COMMAND "${TEST_PYTHON}" -c
-          "import csv, sys; \
-path = sys.argv[1]; \
-required = ['CuAddKeysMicroseconds', 'CuIsAcyclicMicroseconds', 'CuAssignMicroseconds', 'CuVerifyMicroseconds']; \
-row = next(csv.DictReader(open(path, newline=''))); \
-missing = [name for name in required if name not in row]; \
-assert not missing, f'Missing timing field(s): {missing}'; \
-negative = [name for name in required if int(row[name]) < 0]; \
-assert not negative, f'Negative timing field(s): {negative}'; \
-assert int(row['CuVerifyMicroseconds']) > 0, 'GPU verification took zero microseconds'" "${csv_path}"
-  RESULT_VARIABLE parse_result
-  OUTPUT_VARIABLE parse_stdout
-  ERROR_VARIABLE parse_stderr
+  COMMAND "${TEST_PYTHON}" -c [=[
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as stream:
+    row, = map(json.loads, stream)
+assert row["table_create_result"] == "S_OK", row
+for name in ("cu_add_keys_microseconds", "cu_is_acyclic_microseconds",
+             "cu_assign_microseconds", "cu_verify_microseconds"):
+    assert type(row[name]) is int and row[name] >= 0, (name, row[name])
+assert row["cu_verify_microseconds"] > 0, "GPU verification took zero microseconds"
+]=] "${report}"
+  COMMAND_ERROR_IS_FATAL ANY
 )
-
-if(NOT parse_result EQUAL 0)
-  message(STATUS "stdout: ${parse_stdout}")
-  message(STATUS "stderr: ${parse_stderr}")
-  message(FATAL_ERROR "CSV timing validation failed (exit ${parse_result})")
-endif()

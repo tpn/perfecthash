@@ -51,8 +51,9 @@ Each row links to the section of the [flags guide](../cli-flags/index.qmd) that 
 | `--TryInferKeySizeFromKeysFilename` | Keys | For binary files, read a final 8, 16, 32 or 64 in the base name as the bit width. `Ids64.keys` selects 64 bits. Overrides `--KeySizeInBytes`. | [Keys](../cli-flags/index.qmd#sec-flags-keys-when) |
 | `--DisableImplicitKeyDownsizing` | Keys | Keep 8-byte keys at full width. | [Keys](../cli-flags/index.qmd#sec-flags-keys-when) |
 | `--IndexOnly` | Codegen | Emit `CPH_INDEX_ONLY`. Omits the values array and the `Insert`, `Lookup` and `Delete` helpers. | [Output](../cli-flags/index.qmd#sec-flags-output-when) |
-| `--BinaryOnly` | Output | Write only the [`.pht1`]{.ph-term-tip data-ph-tip="pht1"} table, its `:Info` metadata stream and the CSV row. | [Output](../cli-flags/index.qmd#sec-flags-output-when) |
-| `--NoFileIo` | Output | Solve in memory with no table or source files. Add `--DisableCsvOutputFile` for zero writes. | [Output](../cli-flags/index.qmd#sec-flags-output-when) |
+| `--BinaryOnly` | Output | Write only the [`.pht1`]{.ph-term-tip data-ph-tip="pht1"} table and its `:Info` metadata stream. | [Output](../cli-flags/index.qmd#sec-flags-output-when) |
+| `--NoFileIo` | Output | Solve in memory with no table or source files. | [Output](../cli-flags/index.qmd#sec-flags-output-when) |
+| `--JsonOutput=<path>` | Output | Write one JSONL record per completed table. Use `--JsonOutput=-` for stdout. Telemetry is off by default. | [JSON Lines](../cli-flags/index.qmd#sec-flags-json-output) |
 | `--IncludeNumberOfTableElementsInOutputPath` | Output | Include the vertex count in the output directory name. | [Output](../cli-flags/index.qmd#sec-flags-output-when) |
 | `--Compile` | Build | Compile the generated C output after creation, or combine with `--Jit` for an in-memory compile. | [JIT](../cli-flags/index.qmd#sec-flags-jit) |
 | `--SkipTestAfterCreate` | Create | Skip the post-create verification and benchmark pass. | [Output](../cli-flags/index.qmd#sec-flags-output-when) |

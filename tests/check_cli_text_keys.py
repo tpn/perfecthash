@@ -3,7 +3,6 @@
 
 """Check text loading through both native CLIs and the emitted C key arrays."""
 
-import csv
 import ctypes
 import os
 import re
@@ -13,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+from telemetry_json_schema import read_results
 
 E_INVALIDARG = 0x80070057
 PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED = 0x60040082
@@ -30,10 +31,13 @@ PH_E_TEXT_KEY_OVERFLOW = 0xE0040427
 
 
 def solve(exe, source, output, *flags, error=0, error_file=None,
-          hash_function="MultiplyShiftR", csv_fields=None):
+          hash_function="MultiplyShiftR", fields=None, telemetry=True):
     output.mkdir()
-    args = [exe, source, output, "Chm01", hash_function, "And", "1",
-            "--Quiet", *flags]
+    report = output / "results.jsonl"
+    args = [exe, source, output, "Chm01", hash_function, "And", "1", "--Quiet"]
+    if telemetry:
+        args.append(f"--JsonOutput={report}")
+    args.extend(flags)
     result = subprocess.run(args, timeout=60, stderr=subprocess.PIPE)
     expected = error if sys.platform == "win32" else error & 0xff
     if result.returncode != expected:
@@ -47,31 +51,22 @@ def solve(exe, source, output, *flags, error=0, error_file=None,
         prefix = f"Informational result {error:#x} for ".encode()
         if prefix not in result.stderr:
             raise AssertionError(f"Unlabeled status in {result.stderr!r}")
+    # A failed bulk run can already have completed earlier inputs.
+    rows = read_results(output) if report.exists() else []
+    if not telemetry and any(output.iterdir()):
+        raise AssertionError(f"Unexpected output without --JsonOutput in {output}")
     if error:
         return
-    report, = output.glob("*.csv")
-    if b"\0" in report.read_bytes():
-        raise AssertionError(f"Embedded NUL in {report}")
-    with report.open(encoding="utf-8", newline="") as stream:
-        rows = list(csv.DictReader(stream, strict=True))
-    unchecked = ("--SkipKeysVerification" in flags and
-                 "--TextKeys" not in flags and source.suffix.lower() != ".txt")
     for row in rows:
-        if None in row or None in row.values():
-            raise AssertionError(f"Wrong column count in {report}")
-        for field, value in (csv_fields or {}).items():
+        command = "table_create" if exe == create else "bulk_create"
+        if row["command"] != command:
+            raise AssertionError(f"Incorrect command in {report}: {row['command']}")
+        for field, value in (fields or {}).items():
             if row[field] != value:
                 raise AssertionError(f"Incorrect {field} in {report}: {row[field]!r}")
-        for bits in (32, 64):
-            bitmap = row[f"KeysBitmapString{bits}"]
-            if unchecked:
-                if bitmap:
-                    raise AssertionError(f"Unexpected bitmap in {report}")
-            elif not re.fullmatch(rf"0b[01]{{{bits}}}", bitmap):
-                raise AssertionError(f"Invalid {bits}-bit bitmap in {report}")
-    if not rows or any(row["TableCreateResult"] != "S_OK" for row in rows):
+    if not rows or any(row["table_create_result"] != "S_OK" for row in rows):
         raise AssertionError(f"Unsolved input in {report}")
-    return sorted((row["KeysName"], int(row["NumberOfKeys"])) for row in rows)
+    return sorted((row["keys_name"], row["number_of_keys"]) for row in rows)
 
 
 def check_keys(source, output, width, expected, *flags):
@@ -183,7 +178,7 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
           error=PH_E_NO_KEYS_FOUND_IN_DIRECTORY)
     (keys / "A.txt").write_bytes(b"3\n5\n1")
     budget = ("--TextKeys", "--NoFileIo", "--MaxSolveAttempts=1",
-              "--Seeds=1,1,0x1010", "--DisableCsvOutputFile")
+              "--Seeds=1,1,0x1010")
     solve(bulk, keys, root / "budget", *budget, error_file="A.txt",
           error=PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED)
     if sys.platform != "win32":
@@ -200,8 +195,8 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
 
         common = [root / "budget", "Chm01", "MultiplyShiftR", "And", "1", "--Quiet"]
         source.write_bytes(b"0x\n")
-        check_closed_pipe([create, source, *common, "--NoFileIo",
-                           "--DisableCsvOutputFile"], PH_E_INVALID_TEXT_KEY & 0xff)
+        check_closed_pipe([create, source, *common, "--NoFileIo"],
+                          PH_E_INVALID_TEXT_KEY & 0xff)
         args = [bulk, keys, *common, *budget]
         expected = PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED & 0xff
         check_closed_pipe(args, expected)
@@ -246,11 +241,11 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
                     f"Expected {original} -> {working} bytes in {path}"
                 )
 
-    solve(bulk, keys, root / "bulk4-no-csv", "--TextKeys", "--KeySizeInBytes=4",
-          "--DisableCsvOutputFile", "--NoFileIo",
+    solve(bulk, keys, root / "bulk4-no-report", "--TextKeys", "--KeySizeInBytes=4",
+          "--NoFileIo", telemetry=False,
           error=PH_E_TEXT_KEY_OVERFLOW, error_file="B.tXt")
 
-    # Exercise all four CSV layouts with commas and embedded quotes.
+    # Exercise both commands and solve modes with commas and embedded quotes.
     directory = root / ('D,"E-\u00e9' if sys.platform != "win32" else "D,E")
     directory.mkdir()
     quoted = directory / "A,B.txt"
@@ -261,10 +256,10 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     for name, exe, path, flags in (("single", create, quoted, ()),
                                    ("bulk", bulk, directory, ("--TextKeys",))):
         for mode, options in (("first", ()), ("best", best)):
-            fields = {"KeysFullPath": str(quoted), "Remark": remark,
-                      "BestCoverageType": "HighestScore" if options else "N/A"}
+            fields = {"keys_full_path": str(quoted), "remark": remark,
+                      "best_coverage_type": "HighestScore" if options else "N/A"}
             solve(exe, path, root / f"{name}-{mode}", *flags, *options,
-                  "--NoFileIo", f"--Remark={remark}", csv_fields=fields)
+                  "--NoFileIo", f"--Remark={remark}", fields=fields)
         solve(exe, path, root / f"{name}-comma", *flags, "--Remark=first,second",
               error=PH_E_INVALID_REMARK)
         for label, control in (("cr", "\r"), ("lf", "\n")):
@@ -285,18 +280,18 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
               f"--Remark={remark}x", error=E_INVALIDARG)
         flags = ["--NoFileIo", f"--Remark={remark}"]
         args = [create, quoted, output, "Chm01", "MultiplyShiftR", "And",
-                "1", "--Quiet", *flags]
+                "1", "--Quiet", f"--JsonOutput={output / 'results.jsonl'}", *flags]
         size = 32766 - len(" ".join(map(str, args)).encode())
         padding = ["--Quiet"] * (size // len(" --Quiet"))
         command = " ".join(map(str, [*args, *padding]))
         solve(create, quoted, output, *flags, *padding,
-              csv_fields={"Remark": remark, "CommandLineW": command})
+              fields={"remark": remark, "command_line": command})
 
         # Even the smallest graphs embed the full C++ support code.
         source.write_text("1\n2\n")
         output = root / "tiny"
         solve(create, source, output, "--TableElements=16", "--Remark=tail\\",
-              hash_function="MultiplyShiftRX", csv_fields={"Remark": "tail\\"})
+              hash_function="MultiplyShiftRX", fields={"remark": "tail\\"})
         for extension in ("h", "cpp"):
             generated, = output.glob(f"*/*_And.{extension}")
             if b"--Remark=tail\\]\n" not in generated.read_bytes():

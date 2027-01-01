@@ -27,7 +27,7 @@ Abstract:
 #include <intrin.h>
 #endif
 
-extern PERFECT_HASH_CUDA_COVERAGE GraphCuAssignedCoverageV3;
+extern PERFECT_HASH_CUDA_COVERAGE GraphCuAssignedCoverageV4;
 
 #define MAX_HOT_KEYS 65536u
 #define MAX_BYTES ((MAX_HOT_KEYS + 1) * CACHE_LINE_SIZE)
@@ -363,10 +363,10 @@ RunCase(
 
         ResetCoverage(&Gpu, &Actual, 0xcc);
         Subset.NumberOfValues = KeyCount + 1;
-        CHECK(GraphCuAssignedCoverageV3(&Gpu, CuCoveragePrepare) == S_FALSE);
+        CHECK(GraphCuAssignedCoverageV4(&Gpu, CuCoveragePrepare) == S_FALSE);
         Subset.NumberOfValues = HotKeys;
         Hot[0] = 0;
-        CHECK(GraphCuAssignedCoverageV3(&Gpu, CuCoveragePrepare) == S_FALSE);
+        CHECK(GraphCuAssignedCoverageV4(&Gpu, CuCoveragePrepare) == S_FALSE);
         Hot[0] = Keys[0];
         if (HotKeys == KeyCount) {
             //
@@ -376,21 +376,21 @@ RunCase(
 
             HostAssigned[0] = 0xffffffffu;
             Gpu.NumberOfVertices++;
-            CHECK(GraphCuAssignedCoverageV3(&Gpu, CuCoveragePrepare) ==
+            CHECK(GraphCuAssignedCoverageV4(&Gpu, CuCoveragePrepare) ==
                   S_FALSE);
             CHECK(HostAssigned[0] == 0xffffffffu);
             Gpu.NumberOfVertices--;
             Info.SubsetHitsPerGpuSectorSizeInBytes += Vertices * 8;
-            CHECK(GraphCuAssignedCoverageV3(&Gpu, CuCoveragePrepare) ==
+            CHECK(GraphCuAssignedCoverageV4(&Gpu, CuCoveragePrepare) ==
                   S_FALSE);
             Info.SubsetHitsPerGpuSectorSizeInBytes -= Vertices * 8;
             Info.AssignedSizeInBytes = (HotKeys - 1) * sizeof(ULONG);
-            CHECK(GraphCuAssignedCoverageV3(&Gpu, CuCoveragePrepare) ==
+            CHECK(GraphCuAssignedCoverageV4(&Gpu, CuCoveragePrepare) ==
                   S_FALSE);
             CHECK(HostAssigned[0] == 0xffffffffu);
             Info.AssignedSizeInBytes = Bytes;
         }
-        CHECK(GraphCuAssignedCoverageV3(&Gpu, CuCoveragePrepare) == S_OK);
+        CHECK(GraphCuAssignedCoverageV4(&Gpu, CuCoveragePrepare) == S_OK);
     }
 
     LocksSize = CU_COVERAGE_SCRATCH_BYTES(&Info);
@@ -415,13 +415,13 @@ RunCase(
     // Reject the old endpoint operation codes before touching it.
     //
 
-    CHECK(GraphCuAssignedCoverageV3(&Gpu, (CU_COVERAGE_OPERATION)4) ==
+    CHECK(GraphCuAssignedCoverageV4(&Gpu, (CU_COVERAGE_OPERATION)4) ==
           E_INVALIDARG);
-    CHECK(GraphCuAssignedCoverageV3(&Gpu, (CU_COVERAGE_OPERATION)5) ==
+    CHECK(GraphCuAssignedCoverageV4(&Gpu, (CU_COVERAGE_OPERATION)5) ==
           E_INVALIDARG);
 
     if (HotKeys) {
-        CHECK(GraphCuAssignedCoverageV3(&Gpu, CuCoverageUpload) == S_OK);
+        CHECK(GraphCuAssignedCoverageV4(&Gpu, CuCoverageUpload) == S_OK);
         CUDA_CHECK(cudaMemsetAsync(Gpu.CuVertexLocks, 0xa5,
                                    (Vertices + KeyCount) * sizeof(ULONG),
                                    Stream));
@@ -446,9 +446,9 @@ RunCase(
             //
 
             Gpu.CuHostSpareGraph = &Spare;
-            CHECK(GraphCuAssignedCoverageV3(&Gpu, CuCoverageUpload) ==
+            CHECK(GraphCuAssignedCoverageV4(&Gpu, CuCoverageUpload) ==
                   E_INVALIDARG);
-            CHECK(GraphCuAssignedCoverageV3(&Gpu, CuCoverageCalculate) ==
+            CHECK(GraphCuAssignedCoverageV4(&Gpu, CuCoverageCalculate) ==
                   E_UNEXPECTED);
             Spare.CuVertexLocks = Gpu.CuVertexLocks;
             CUDA_CHECK(cudaMalloc((PVOID *)&Gpu.CuVertexLocks,
@@ -493,7 +493,7 @@ RunCase(
                 GraphCalculateAssignedMemoryCoverage(&Cpu);
             }
         }
-        CHECK(GraphCuAssignedCoverageV3(&Gpu, CuCoverageCalculate) == S_OK);
+        CHECK(GraphCuAssignedCoverageV4(&Gpu, CuCoverageCalculate) == S_OK);
         GraphCuFinalizeCoverage(&Gpu);
         CHECK(CompareSummary() == 0);
         CHECK(((PBYTE)HostAssigned)[0] == 0xcc);
@@ -501,7 +501,7 @@ RunCase(
         CHECK(Actual.Pages[0] == 0xcccc);
         CHECK(Actual.LargePages[0] == 0xcccccccc);
         CHECK(Actual.Sectors[0] == 0xcccccccc);
-        CHECK(GraphCuAssignedCoverageV3(&Gpu, CuCoverageCopy) == S_OK);
+        CHECK(GraphCuAssignedCoverageV4(&Gpu, CuCoverageCopy) == S_OK);
         CHECK(CompareDetails() == 0);
         if (!Narrow && !HotKeys && HostSupportsAvx2()) {
             ResetCoverage(&Cpu, &Expected, 0);

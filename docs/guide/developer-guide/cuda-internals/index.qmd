@@ -104,7 +104,7 @@ The screen peels with `GraphCuWalkLeaves`, using `cuda::atomic_ref` with device 
 
 Widening applies to FastRange first-winner solves that skip memory coverage. When the solver grows its scratch, it keeps the original allocation until the new one succeeds, and continues with the smaller one if memory is short. The original allocation is 32 rows of 32,768 eight-byte vertices, or 8 MiB. That figure follows from the constants. The source has no named constant for it.
 
-The host consumes results in attempt order and caps each wave at the remaining attempt budget. A screened row counts as an attempt only when the solver admits it, so `Attempts` in the CSV means the same thing as for a serial solve.
+The host consumes results in attempt order and caps each wave at the remaining attempt budget. A screened row counts as an attempt only when the solver admits it, so `attempts` in the [JSONL record](../../api/cli-flags/index.qmd#sec-flags-json-output) means the same thing as for a serial solve.
 
 ### Checking the GPU against the CPU {#sec-cuda-compare}
 
@@ -119,9 +119,9 @@ Winning graphs are verified on the GPU unless the caller disables verification. 
 
 With `PH_DEBUG_CUDA_CHM02` set, the solver prints three tokens that the regression tests match: `PH_CHM02_CUDA_ORDER_OK`, `PH_CHM02_CUDA_ASSIGN_OK` and `PH_CHM02_CUDA_VERIFY_OK`. They are a test contract and not a stable user interface.
 
-The CSV records comparison counters per table: `GpuAndCpuAddKeysSuccess`, `GpuAndCpuIsAcyclicSuccess` and `GpuIsAcyclicButCpuIsCyclicFailures`. The last two stay zero unless the CPU acyclicity check runs. If comparison scratch cannot be allocated, the solve returns `PH_I_OUT_OF_MEMORY` and saves no table.
+Pass `--JsonOutput=results.jsonl` to record the comparison counters `gpu_and_cpu_add_keys_success`, `gpu_and_cpu_is_acyclic_success` and `gpu_is_acyclic_but_cpu_is_cyclic_failures` for each table. The last two stay zero unless the CPU acyclicity check runs. If comparison scratch cannot be allocated, the solve returns `PH_I_OUT_OF_MEMORY` and saves no table.
 
-Four timing columns cover the device phases: `CuAddKeysMicroseconds`, `CuIsAcyclicMicroseconds`, `CuAssignMicroseconds` and `CuVerifyMicroseconds`. Each is a synchronized wall time around the host wrapper for that phase. They are not kernel-only device times.
+The fields `cu_add_keys_microseconds`, `cu_is_acyclic_microseconds`, `cu_assign_microseconds` and `cu_verify_microseconds` cover the device phases. Each is a synchronized wall time around the host wrapper for that phase. They are not kernel-only device times.
 
 A cyclic graph is a normal non-success result and is not an internal error. A build without CUDA compiles none of these paths.
 
@@ -143,7 +143,8 @@ Rank 3 of 8 visits attempts 4, 12, 20 and so on:
 CUDA_VISIBLE_DEVICES=3 PerfectHashCreate "$PWD/keys.keys" "$PWD/out3" Chm02 Mulshrolate2RX And 1 \
     --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
     --Rng=Philox43210 --RngSeed=12345 --CuAttemptShard=3,8 \
-    --SkipMemoryCoverageInFirstGraphWinsMode --MaxSolveAttempts=125000
+    --SkipMemoryCoverageInFirstGraphWinsMode --MaxSolveAttempts=125000 \
+    --JsonOutput=rank3.jsonl
 ```
 
 Rules:
@@ -155,7 +156,7 @@ Rules:
 - RNG offsets and `--CuRngSubsequence` must be zero. `--CuRngSeed`, if given, must equal `--RngSeed`. Random or pinned seeds, deadlines and alternate stopping rules are rejected.
 - Each shard uses the 4 KiB page rule for FastRange sizing, so all shards compute the same dimensions.
 
-The CSV reports local `Attempts` and `AttemptThatFoundBestGraph`. On success, `RngWinningSubsequence` is the common `--RngSubsequence` plus the global attempt.
+Each rank writes its local `attempts` and `attempt_that_found_best_graph` to a separate JSONL file. On success, `rng_winning_subsequence` is the common `--RngSubsequence` plus the global attempt.
 
 Throughput differs by rank. With eight shards and default normalization, ranks 3 and 7 own every fourth global position and so use only raw draws after attempt 64. This preserves the single-process sequence.
 
@@ -184,11 +185,11 @@ For `Long.keys`, both commands report winner 2,409,991 on rank 0.
 - The search is `Chm02 Mulshrolate2RX And` with fixed FastRange sizing and `--NoFileIo`. GPU verification stays on. The Philox seed defaults to 12345 and the global cap per file to 1,000,000.
 - `--no-cancel` runs each rank to its own first hit or limit.
 - `--timeout N` requires all workers to exit within `N` seconds.
-- The launcher needs Python 3.10 or later, `scripts/benchmark_chm02.py` beside it, and a build with embedded error strings. Pass `--lib-dir` when `libPerfectHash.so` and `libPerfectHashCuda.so` are outside `lib` or `lib64`.
+- The launcher needs Python 3.10 or later and `scripts/benchmark_chm02.py` beside it. Pass `--lib-dir` when `libPerfectHash.so` and `libPerfectHashCuda.so` are outside `lib` or `lib64`.
 
-Read the tabular output or `summary.json` after a successful exit. `winner` is the earliest global position, and `attempts` sums committed work across ranks. A fully exhausted file has a null winner. Each numbered directory keeps that rank's command, stdout, stderr and CSV.
+Read the tabular output or `summary.json` after a successful exit. `winner` is the earliest global position, and `attempts` sums committed work across ranks. A fully exhausted file has a null winner. Each numbered directory keeps that rank's command, stdout, stderr and `results.jsonl`.
 
-To search several directories with one CUDA initialization per rank, list them all before the output directory. `inputs.json` then maps the short names in the CSVs to a directory index and file name.
+To search several directories with one CUDA initialization per rank, list them all before the output directory. `inputs.json` then maps the short `keys_name` values in the JSONL records to a directory index and file name.
 
 The launcher sets `PH_BULK_BOUND_FD` for its shared-memory descriptor. Leave that variable unset when you call `PerfectHashBulkCreate` yourself.
 
@@ -207,10 +208,10 @@ python3 scripts/benchmark_chm02.py --exe build-cuda/bin/Release/PerfectHashCreat
 ### Before you time anything {#sec-cuda-benchmark-setup}
 
 - Use a fresh install prefix per build with `bin/PerfectHashCreate` and one matching pair of `libPerfectHash.so` and `libPerfectHashCuda.so`. The runner checks `lib` before `lib64`, so a stale library under `lib` overrides a newer one under `lib64`. Check the paths and hashes in `plan.json`.
-- Build with embedded error strings, so the CSV names the negative-control statuses.
+- Use builds with `--JsonOutput` support for both the candidate and the baseline. The runner checks `table_create_result` on the negative controls.
 - Unset `LD_PRELOAD`, `LD_AUDIT`, `LD_DEBUG`, `PH_DEBUG_CUDA_CHM02`, `PH_VERIFY_CUDA_BATCH`, `CUDA_LAUNCH_BLOCKING` and the `PH_FORCE_CUDA_*` overrides.
 - Use Python 3.10 or later. Generating uniform inputs needs NumPy. A staged run on a prepared directory needs only the standard library.
-- Keep commas, line breaks and double quotes out of paths. The CLI does not quote them in its CSV.
+- Keep line breaks out of telemetry paths.
 
 ### Workloads {#sec-cuda-benchmark-workloads}
 
@@ -299,7 +300,7 @@ The table shows the peeling run (`PH_CUDA_LINK64=0`). Its eighth solution wins a
 
 Each score sums the squares of nonzero assignment counts per line or sector. Concentrating assignments raises the score. It can also raise the number of used lines, as on attempt 10. The winning layout leaves 1,729 of 4,072 lines empty, but a lookup can still read a zero entry, so measure cache misses and throughput separately.
 
-Seed 11 was chosen by screening seeds from zero for a clear early improvement. The fixture is a deterministic demonstration and does not estimate the usual time to a good graph. `BestGraph5_ElapsedMilliseconds` gives the time to the winning record and `BestGraph1_ElapsedMilliseconds` the time to the first solution. CUDA startup can dominate a process this small.
+Seed 11 was chosen by screening seeds from zero for a clear early improvement. The fixture is a deterministic demonstration and does not estimate the usual time to a good graph. Use `attempt_that_found_best_graph`, `new_best_graph_count` and `best_coverage_value` to compare the final winners. For timings of individual improvements on Windows, capture [ETW events](../windows-etw/index.qmd). CUDA startup can dominate a process this small.
 
 To bound a ranked search by attempts and solutions, replace `--FixedAttempts=4096` with `--MaxAttempts=4096 --TargetNumberOfSolutions=128 --BestCoverageAttempts=4096`. Without `--FixedAttempts`, supply `--BestCoverageAttempts` or `--BestCoverageTargetValue`.
 

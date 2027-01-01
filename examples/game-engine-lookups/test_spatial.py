@@ -5,6 +5,7 @@
 
 import argparse
 import csv
+import json
 import os
 import re
 import shutil
@@ -301,8 +302,8 @@ def check(bench, root, cuco):
     # A single non-empty shard at this size. Check actual padding against
     # the solver's unmodified bank width, independently of the host loader.
     for method in graphs:
-        report, = (root / (method[4:] + "0")).glob("PerfectHash*.csv")
-        half = int(read_metrics(report)["NumberOfVertices"]) // 2
+        report = root / (method[4:] + "0") / "results.jsonl"
+        half = read_metrics(report)["number_of_vertices"] // 2
         gap = (33 * 64 - 4 * half) % 4096
         if not gap:
             raise ValueError("test scene needs a non-trivial skew")
@@ -369,21 +370,12 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=scratch) as tmp:
         directory = Path(tmp)
         exe = args.exe.resolve(strict=True)
-        report = directory / "path.csv"
-        report.write_bytes(b'Seed1,KeysFullPath,CommandLineW\n7,a,b\r\0,"x"\n')
-        if read_metrics(report) != {"Seed1": "7"}:
-            raise ValueError("path corrupted solver metrics")
-        report.write_bytes(b'Seed1,KeysFullPath,CommandLineW\n7,path,""a \rb""\n')
-        if read_metrics(report) != {"Seed1": "7"}:
-            raise ValueError("command line corrupted solver metrics")
-        if sys.platform == "linux":
-            report.write_bytes(b"Hash,ComputerName,Seed1,KeysFullPath\n"
-                               b"abc,build,box,7,a,b\n")
-            with patch("cook.os.uname") as uname:
-                uname.return_value.nodename = "build,box"
-                row = read_metrics(report)
-                if row["Seed1"] != "7" or row["ComputerName"] != "build,box":
-                    raise ValueError("machine name corrupted solver metrics")
+        report = directory / "path.jsonl"
+        row = {"seeds": [7], "keys_full_path": "café-不,a,b\r\0",
+               "command_line": '"a \rb"\n', "computer_name": "build,box"}
+        report.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+        if read_metrics(report) != row:
+            raise ValueError("path or command line corrupted solver metrics")
         flags = FORCED + LOADER + ("PH_DEBUG_CUDA_CHM02", "CUDA_LAUNCH_BLOCKING")
         for flag in flags:
             os.environ.pop(flag, None)
@@ -466,15 +458,15 @@ if __name__ == "__main__":
                      static_cudart=args.static_cudart)
             finally:
                 os.chdir(previous)
-        if not (scene / "Shell0.keys").is_file() or not any(
-                (scene / "sector0").glob("PerfectHash*.csv")):
+        if not (scene / "Shell0.keys").is_file() or not (
+                scene / "sector0" / "results.jsonl").is_file():
             raise ValueError("solver diagnostics missing from scene")
         # Reuse the real reports with only the relevant counter damaged.
-        for mode, field in (("sector", "Attempts"), ("endpoint", "FailedAttempts")):
+        for mode, field in (("sector", "attempts"), ("endpoint", "failed_attempts")):
             out = scene / (mode + "0")
-            report, = out.glob("PerfectHash*.csv")
+            report = out / "results.jsonl"
             row = read_metrics(report)
-            row[field] = str(int(row[field]) + 1)
+            row[field] += 1
             metrics = patch("cook.read_metrics", return_value=row)
             with patch("cook.subprocess.run"), metrics:
                 try:

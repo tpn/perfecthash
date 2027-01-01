@@ -152,7 +152,7 @@ Both native tools take six positional arguments, in this order, before any flag.
 | Position | Name | Values | Notes |
 |---|---|---|---|
 | 1 | `KeysPath` or `KeysDirectory` | A `.keys` or `.txt` file for `PerfectHashCreate`. A directory for `PerfectHashBulkCreate`. | Binary `.keys` files hold fixed-width little-endian integers. Text files hold one decimal or `0x` hexadecimal value per line. |
-| 2 | `OutputDirectory` | A directory path | Each table gets its own subdirectory named after the keys file, algorithm, hash function and mask function. The CSV row is appended to a file in this directory. |
+| 2 | `OutputDirectory` | A directory path | Each table gets its own subdirectory named after the keys file, algorithm, hash function and mask function. |
 | 3 | `Algorithm` | `Chm01` or `Chm02` | `Chm01` solves on the CPU. `Chm02` solves on CUDA devices and needs `--CuConcurrency`. See [CUDA solving](#sec-flags-cuda). |
 | 4 | `HashFunction` | `MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX`, `MultiplyXorShiftMultiplyRX` | The six curated functions. The first three and `XorShiftMultiplyRX` use three seeds. `Mulshrolate4RX` and `MultiplyXorShiftMultiplyRX` use five. See [Hash Functions](../../user-guide/hash-functions/index.qmd). |
 | 5 | `MaskFunction` | `And` | Always `And`. With `--UseFastRange` the generated lookup uses a multiply-high range reduction, and the argument is still spelled `And`. |
@@ -384,7 +384,7 @@ One easy key set built repeatedly on a large machine can waste most of its worke
 
 A long search that shares a workstation with interactive work can run at `--MainWorkThreadpoolPriority=Low`. `--FileWorkThreadpoolPriority` adjusts the file writers the same way. Both accept `High`, `Normal` or `Low`.
 
-When you only need the table, `--SkipMemoryCoverageInFirstGraphWinsMode` skips the cache-line and page statistics, and the matching CSV columns report 0. If you suspect the solver itself, for example while changing graph code, `--Paranoid` adds redundant checks to the acyclic test.
+When you only need the table, `--SkipMemoryCoverageInFirstGraphWinsMode` skips the cache-line and page statistics, and the matching JSONL fields report 0. If you suspect the solver itself, for example while changing graph code, `--Paranoid` adds redundant checks to the acyclic test.
 
 #### Key hashing routines
 
@@ -396,7 +396,7 @@ The hashing flags choose how the keys become vertex pairs.
 | `--DoNotHashAllKeysFirst` | Off | Reproducing the original edge-at-a-time behavior. Turns off the SIMD and JIT hash routines too. |
 | `--TryUseAvx2HashFunction`, `--TryUseAvx512HashFunction` | On | Never needed explicitly. Each is used when the CPU supports it. |
 | `--DoNotTryUseAvx2HashFunction`, `--DoNotTryUseAvx512HashFunction`, `--DoNotTryUseNeonHashFunction` | Off | Measuring scalar solve speed, or isolating a suspected SIMD defect. |
-| `--TryUseJitHashFunction` | Off | Experiments with key hashing routines that the LLVM JIT compiles for the table. Chm01, 32-bit keys, the `And` mask and the curated hashes only. Falls back to the SIMD routines when LLVM is absent. The `UsedJitHashFunction` CSV column reports which ran. `--DoNotTryUseJitHashFunction` clears it. |
+| `--TryUseJitHashFunction` | Off | Experiments with key hashing routines that the LLVM JIT compiles for the table. Chm01, 32-bit keys, the `And` mask and the curated hashes only. Falls back to the SIMD routines when LLVM is absent. The `used_jit_hash_function` JSONL field reports whether the JIT ran. `--DoNotTryUseJitHashFunction` clears it. |
 | `--DoNotTryUseAvx2MemoryCoverageFunction` | Off | Comparing the AVX2 and scalar coverage routines. |
 | `--DoNotTryUseHash16Impl` | Off | Debugging or timing the 32-bit solver on a graph that would use the 16-bit one (Chm01, `--GraphImpl=3`, at most 65,534 vertices). The generated C still uses 16-bit types. |
 | `--UseNonTemporalAvx2Routines` | Off | Experiments with non-temporal page copy and fill on very large graphs. |
@@ -520,7 +520,7 @@ With no budget, tuning uses `--MaxAttempts=256`. The default primary rule is `Lo
 
 `--UseKeyDeltaPreFilter` can shorten a windowed search on sorted 32-bit keys with regular spacing. After the first winner, it screens `MultiplyShiftR` and `MultiplyShiftRX` multipliers using the most frequent differences between adjacent keys. It applies to `LowestWindowedEndpointCacheLines` and `LowestWindowedEndpointPages` on Chm01.
 
-To measure solve rates, use `--TargetNumberOfSolutions=N`, `--MinAttempts=N` and `--MaxAttempts=N` without `--FindBestGraph`. These keep an unranked search running past the first solution so that the CSV reports how many attempts succeeded. `--MinAttempts` supplied alone also sets `--MaxAttempts` to the same value, and the search ends when that many attempts complete.
+To measure solve rates, use `--TargetNumberOfSolutions=N`, `--MinAttempts=N` and `--MaxAttempts=N` without `--FindBestGraph`. These keep an unranked search running past the first solution so that `number_of_solutions_found` in the JSONL record counts successful attempts. `--MinAttempts` supplied alone also sets `--MaxAttempts` to the same value, and the search ends when that many attempts complete.
 
 ### Ranked search pitfalls {#sec-flags-search-when-not}
 
@@ -714,7 +714,7 @@ By default a successful create writes a complete source tree: the binary table, 
 
 `--BinaryOnly` is the flag for a table that another program will load. It writes the [`.pht1`]{.ph-term-tip data-ph-tip="pht1"} file and its `:Info` metadata stream and skips every generated source and build file. The pair is staged in a temporary directory and published after a successful solve, so a failed solve leaves the prior table intact. On file systems without alternate streams, `:Info` is a separate file. Keep the two together.
 
-To measure solving alone, `--NoFileIo` writes nothing for the table. Add `--DisableCsvOutputFile` and the run performs no writes at all.
+Use `--NoFileIo` to solve in memory without writing a table or source files. You can still request a solve summary with `--JsonOutput`.
 
 #### Shape of the generated library
 
@@ -731,17 +731,28 @@ With `--DoNotIncludeKeysInCompiledDll`, the generated `_Keys.c` and `_Unity.c` s
 
 #### Testing and compiling
 
-Automated builds can pass `--SkipTestAfterCreate` once a configuration is trusted. It skips the post-create test and benchmark. The CSV row then has no lookup timings. The flag also sets `--CreateOnly`, which omits buffers that only a usable in-memory table needs.
+Automated builds can pass `--SkipTestAfterCreate` once a configuration is trusted. It skips the post-create test and benchmark. The flag also sets `--CreateOnly`, which omits buffers that only a usable in-memory table needs.
 
 On Windows, `--Compile` builds the generated project in the same step. It runs `msbuild`, which must be on the `PATH`. On Linux and macOS, build the generated `CMakeLists.txt` project with CMake.
 
-#### CSV rows and console output
+#### Collect JSON Lines {#sec-flags-json-output}
 
-Every run appends a row to a shared CSV file, and concurrent writers conflict. `--DisableCsvOutputFile` is therefore required whenever several processes write to one output directory.
+By default neither create tool writes telemetry. Pass `--JsonOutput=<path>` to write one UTF-8 JSON object per completed table, each followed by a newline. The tool truncates the file once at the start of the run. Give concurrent processes different paths. Use `--JsonOutput=-` for standard output without progress markers or best-graph banners.
 
-A bulk CSV can be narrowed in either direction. `--OmitCsvRowIfTableCreateFailed` leaves a file of successes for analysis. `--OmitCsvRowIfTableCreateSucceeded` leaves a list of the key sets that need attention. `--Remark="text"` labels runs in the CSV, for example with an experiment name. The text must not contain commas or line breaks.
+```bash
+PerfectHashBulkCreate ./keys ./out Chm01 XorShiftMultiplyRX And 1 \
+    --UseFastRange --NoFileIo --JsonOutput=results.jsonl
+```
 
-`--Quiet` fits bulk runs: it prints the progress markers and drops the best-graph details. `--Silent` fits scripts and prints nothing. When you sweep `--TableElements`, `--IncludeNumberOfTableElementsInOutputPath` gives each size its own directory.
+Check `table_create_result` for `"S_OK"` on every line, even when the bulk process exits zero. An informational status such as `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED` produces a record with `solution_found` set to `false` and an empty `seeds` array. A hard error or Ctrl-C skips the interrupted table. Earlier completed tables in the same run keep their records.
+
+Each version 1 `table_result` uses the fields in [the JSON schema](https://github.com/tpn/perfecthash/blob/main/schemas/table-create-result.schema.json). The `command` is `table_create` or `bulk_create`. Use `keys_full_path` to identify the input, `attempts` and `number_of_solutions_found` to compare solve rates, and `seeds` to replay a winner. For `--FindBestGraph`, `best_coverage_value` holds the winning predicate value and `attempt_that_found_best_graph` identifies its attempt. Use [ETW](../../developer-guide/windows-etw/index.qmd) on Windows to trace intermediate solutions.
+
+`--Remark="text"` labels the record in `remark`. Commas and line breaks are invalid. The record also includes `command_line`, so check it and the input paths before sharing results.
+
+The C equivalent of `--JsonOutput` is `TableCreateParameterJsonOutputId`. To receive a `PERFECT_HASH_TABLE_CREATE_RESULTS` value directly, use [`GetCreateResults`](../c-compiled-and-com/index.qmd#sec-com-create-results) or register a [callback](../c-compiled-and-com/index.qmd#sec-com-results-callback) with `TableCreateParameterResultsCallbackId`. The callback parameter is available only to native callers.
+
+`--Quiet` keeps progress markers and drops best-graph details. `--Silent` suppresses normal console output. When you sweep `--TableElements`, `--IncludeNumberOfTableElementsInOutputPath` gives each size its own directory.
 
 ### Protecting existing output {#sec-flags-output-when-not}
 
@@ -756,7 +767,7 @@ Two expectations about these flags are often wrong. `--IndexOnly` does not remov
 | Combination | Result |
 |---|---|
 | `--BinaryOnly --SkipTestAfterCreate` | Valid. The fastest way to produce a loadable table. |
-| `--NoFileIo --DisableCsvOutputFile` | Valid. No writes. |
+| `--NoFileIo --JsonOutput=-` | Valid. Write JSONL to stdout without generating files. |
 | `--BinaryOnly --NoFileIo` | [`PH_E_INVALID_TABLE_CREATE_FLAGS`](../errors/index.qmd#PH_E_INVALID_TABLE_CREATE_FLAGS) (`0xE004025C`) |
 | `--BinaryOnly --Compile` with no JIT flag | [`PH_E_INVALID_TABLE_COMPILE_FLAGS`](../errors/index.qmd#PH_E_INVALID_TABLE_COMPILE_FLAGS) (`0xE0040227`). There is no source to compile. |
 | `--BinaryOnly --Compile --Jit` | Valid. The table is compiled in memory. |
@@ -766,7 +777,7 @@ Two expectations about these flags are often wrong. `--IndexOnly` does not remov
 | `--Silent --Quiet` | [`PH_E_SILENT_INCOMPATIBLE_WITH_QUIET`](../errors/index.qmd#PH_E_SILENT_INCOMPATIBLE_WITH_QUIET) (`0xE00403D7`) |
 | `--Remark` containing a comma | [`PH_E_INVALID_REMARK`](../errors/index.qmd#PH_E_INVALID_REMARK) (`0xE00403D3`) |
 | `--Remark` containing a line break | `E_INVALIDARG` (`0x80070057`) |
-| `--OmitCsvRowIfTableCreateFailed` or `--OmitCsvRowIfTableCreateSucceeded` with `--DisableCsvOutputFile` | Accepted. The omit flags are ignored. |
+| `--JsonOutput=` with an empty value or a path containing a line break | `E_INVALIDARG` (`0x80070057`) |
 
 : Output flags used together, and the resulting status. {#tbl-flags-output-combinations}
 
@@ -930,7 +941,7 @@ PerfectHashCreate ./keys/Ids.keys ./out-shard2 Chm02 MultiplyShiftRX And 1 \
     --CuAttemptShard=2,8 \
     --SkipMemoryCoverageInFirstGraphWinsMode \
     --MaxSolveAttempts=100000 \
-    --DisableCsvOutputFile
+    --JsonOutput=shard2.jsonl
 ```
 
 Chm02 evaluates up to 128 candidates per device in each wave and widens the wave after 1,024 failed attempts on graphs of at most 32,768 vertices. When `--MaxSolveTimeInSeconds` is set, Chm02 retains cooperative GPU batching while keeping waves capped at 32 candidates so solve deadlines trigger promptly. Details are in [Chm02 architecture](../../developer-guide/cuda-internals/index.qmd#sec-cuda-chm02).
@@ -1012,7 +1023,7 @@ A standard build has no use for these parameters. Without `_penter` instrumentat
 
 ### Console progress markers {#sec-flags-console-markers}
 
-Without `--Silent`, the tools print one character per table. In a bulk run the row of characters is the quickest health check available.
+By default, the tools print one character per table. Both `--Silent` and `--JsonOutput=-` suppress these markers. In a bulk run the row of characters is the quickest health check available.
 
 | Marker | Result code | Meaning | What to do |
 |---|---|---|---|
@@ -1075,9 +1086,9 @@ Some names appear in older notes, in issue threads or in the C API and are easy 
 
 ## Flag finder {#sec-flags-finder}
 
-The table lists all 157 flags and parameters from the inventory, plus the four `PerfectHashBenchmarks` placement flags. Type in the box to match on names and descriptions. Choose a category or a surface to narrow the list. The address bar updates as you filter, for example `/api/cli-flags/?q=large+pages&group=Memory`, and each row has a permalink such as `/api/cli-flags/#flag-UseFastRange`.
+The table lists native flags and parameters, plus the four `PerfectHashBenchmarks` placement flags. Type in the box to match on names and descriptions. Choose a category or a surface to narrow the list. The address bar updates as you filter, for example `/api/cli-flags/?q=large+pages&group=Memory`, and each row has a permalink such as `/api/cli-flags/#flag-UseFastRange`.
 
-Rows marked "C API only" are fields of the flag structures in `PerfectHash.h` that the command-line parser does not accept.
+Rows marked "C API only" are flags or parameters in `PerfectHash.h` that the command-line parser does not accept.
 
 <!-- BEGIN GENERATED: flags-table (gen_flags_table.py; do not edit by hand) -->
 
@@ -1087,12 +1098,12 @@ Rows marked "C API only" are fields of the flag structures in `PerfectHash.h` th
   <input type="search" data-ph-filter-query placeholder="Filter by flag name or words, for example FastRange or large pages" aria-label="Filter flags">
   <label>Category
     <select data-ph-filter-field="group" aria-label="Flag category">
-      <option value="all">All categories (161)</option>
+      <option value="all">All categories (160)</option>
       <option value="Layout">Layout and sizing (13)</option>
       <option value="Solver">Solver, RNG and seeds (34)</option>
       <option value="Search">Ranked search and attempts (18)</option>
       <option value="Keys">Key loading (8)</option>
-      <option value="Output">Output and codegen (19)</option>
+      <option value="Output">Output and codegen (18)</option>
       <option value="JIT">JIT (34)</option>
       <option value="CUDA">CUDA (Chm02) (17)</option>
       <option value="Memory">Memory backing (9)</option>
@@ -1101,10 +1112,10 @@ Rows marked "C API only" are fields of the flag structures in `PerfectHash.h` th
     </select>
   </label>
   <button type="button" data-ph-filter-btn="surface" data-ph-filter-val="all">All</button>
-  <button type="button" data-ph-filter-btn="surface" data-ph-filter-val="cli">Command line (150)</button>
-  <button type="button" data-ph-filter-btn="surface" data-ph-filter-val="api">C API only (7)</button>
+  <button type="button" data-ph-filter-btn="surface" data-ph-filter-val="cli">Command line (148)</button>
+  <button type="button" data-ph-filter-btn="surface" data-ph-filter-val="api">C API only (8)</button>
   <button type="button" data-ph-filter-btn="surface" data-ph-filter-val="bench">PerfectHashBenchmarks (4)</button>
-  <span data-ph-filter-count>161 of 161</span>
+  <span data-ph-filter-count>160 of 160</span>
 </div>
 <div class="table-responsive">
 <table class="table table-sm ph-flag-catalog">
@@ -1148,7 +1159,7 @@ Rows marked "C API only" are fields of the flag structures in `PerfectHash.h` th
 <tr id="flag-Seed3Byte2MaskCounts" data-ph-filter-item data-group="Solver" data-surface="cli" data-search="Seed3Byte2MaskCounts TABLE_CREATE_PARAMETERS"><td><code>--Seed3Byte2MaskCounts=&lt;n1,...,n32&gt;</code><a class="ph-anchor-link" href="#flag-Seed3Byte2MaskCounts" aria-label="Permalink to --Seed3Byte2MaskCounts">#</a></td><td>Solver, RNG and seeds</td><td>Parameter</td><td>Weights the draw for byte 2 of seed 3 with exactly 32 counts. Experimental.</td><td><a href="#sec-flags-solver">Solver and seeds</a></td></tr>
 <tr id="flag-Seeds" data-ph-filter-item data-group="Solver" data-surface="cli" data-search="Seeds TABLE_CREATE_PARAMETERS"><td><code>--Seeds=&lt;n1,...,n8&gt;</code><a class="ph-anchor-link" href="#flag-Seeds" aria-label="Permalink to --Seeds">#</a></td><td>Solver, RNG and seeds</td><td>Parameter</td><td>Fixes up to eight seed values for every attempt. A zero leaves that position random. Hash seed masks still apply.</td><td><a href="#sec-flags-solver">Solver and seeds</a></td></tr>
 <tr id="flag-SkipGraphVerification" data-ph-filter-item data-group="Solver" data-surface="cli" data-search="SkipGraphVerification TABLE_CREATE_FLAGS"><td><code>--SkipGraphVerification</code><a class="ph-anchor-link" href="#flag-SkipGraphVerification" aria-label="Permalink to --SkipGraphVerification">#</a></td><td>Solver, RNG and seeds</td><td>Flag</td><td>Skips the internal check that the solved graph maps every key to a distinct index.</td><td><a href="#sec-flags-solver">Solver and seeds</a></td></tr>
-<tr id="flag-SkipMemoryCoverageInFirstGraphWinsMode" data-ph-filter-item data-group="Solver" data-surface="cli" data-search="SkipMemoryCoverageInFirstGraphWinsMode TABLE_CREATE_FLAGS"><td><code>--SkipMemoryCoverageInFirstGraphWinsMode</code><a class="ph-anchor-link" href="#flag-SkipMemoryCoverageInFirstGraphWinsMode" aria-label="Permalink to --SkipMemoryCoverageInFirstGraphWinsMode">#</a></td><td>Solver, RNG and seeds</td><td>Flag</td><td>Skips the memory coverage calculation for a first-winner solve. The coverage columns in the CSV report 0.</td><td><a href="#sec-flags-solver">Solver and seeds</a></td></tr>
+<tr id="flag-SkipMemoryCoverageInFirstGraphWinsMode" data-ph-filter-item data-group="Solver" data-surface="cli" data-search="SkipMemoryCoverageInFirstGraphWinsMode TABLE_CREATE_FLAGS"><td><code>--SkipMemoryCoverageInFirstGraphWinsMode</code><a class="ph-anchor-link" href="#flag-SkipMemoryCoverageInFirstGraphWinsMode" aria-label="Permalink to --SkipMemoryCoverageInFirstGraphWinsMode">#</a></td><td>Solver, RNG and seeds</td><td>Flag</td><td>Skips the memory coverage calculation for a first-winner solve. The corresponding JSONL fields report 0.</td><td><a href="#sec-flags-solver">Solver and seeds</a></td></tr>
 <tr id="flag-SolutionsFoundRatio" data-ph-filter-item data-group="Solver" data-surface="cli" data-search="SolutionsFoundRatio TABLE_CREATE_PARAMETERS"><td><code>--SolutionsFoundRatio=&lt;double&gt;</code><a class="ph-anchor-link" href="#flag-SolutionsFoundRatio" aria-label="Permalink to --SolutionsFoundRatio">#</a></td><td>Solver, RNG and seeds</td><td>Parameter</td><td>Supplies the solve ratio measured by a prior run. The solver uses it to predict the attempts a table needs.</td><td><a href="#sec-flags-solver">Solver and seeds</a></td></tr>
 <tr id="flag-TryUseAvx2HashFunction" data-ph-filter-item data-group="Solver" data-surface="cli" data-search="TryUseAvx2HashFunction TABLE_CREATE_FLAGS"><td><code>--TryUseAvx2HashFunction</code><a class="ph-anchor-link" href="#flag-TryUseAvx2HashFunction" aria-label="Permalink to --TryUseAvx2HashFunction">#</a></td><td>Solver, RNG and seeds</td><td>Flag</td><td>Hashes keys with AVX2 routines when the CPU supports them. Default. Applies with <code>--HashAllKeysFirst</code>.</td><td><a href="#sec-flags-solver">Solver and seeds</a></td></tr>
 <tr id="flag-TryUseAvx512HashFunction" data-ph-filter-item data-group="Solver" data-surface="cli" data-search="TryUseAvx512HashFunction TABLE_CREATE_FLAGS"><td><code>--TryUseAvx512HashFunction</code><a class="ph-anchor-link" href="#flag-TryUseAvx512HashFunction" aria-label="Permalink to --TryUseAvx512HashFunction">#</a></td><td>Solver, RNG and seeds</td><td>Flag</td><td>Hashes keys with AVX-512 routines when the CPU supports them. Default. Applies with <code>--HashAllKeysFirst</code>.</td><td><a href="#sec-flags-solver">Solver and seeds</a></td></tr>
@@ -1186,20 +1197,19 @@ Rows marked "C API only" are fields of the flag structures in `PerfectHash.h` th
 <tr id="flag-BinaryOnly" data-ph-filter-item data-group="Output" data-surface="cli" data-search="BinaryOnly TABLE_CREATE_FLAGS"><td><code>--BinaryOnly</code><a class="ph-anchor-link" href="#flag-BinaryOnly" aria-label="Permalink to --BinaryOnly">#</a></td><td>Output and codegen</td><td>Flag</td><td>Writes only the <code>.pht1</code> table and its <code>:Info</code> metadata. Skips generated source and build files.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
 <tr id="flag-Compile" data-ph-filter-item data-group="Output" data-surface="cli" data-search="Compile CONTEXT_BULK_CREATE_FLAGS CONTEXT_TABLE_CREATE_FLAGS"><td><code>--Compile</code><a class="ph-anchor-link" href="#flag-Compile" aria-label="Permalink to --Compile">#</a></td><td>Output and codegen</td><td>Flag</td><td>Compiles the generated project after creation. Combined with <code>--Jit</code>, it compiles the table in memory.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
 <tr id="flag-CreateOnly" data-ph-filter-item data-group="Output" data-surface="cli" data-search="CreateOnly TABLE_CREATE_FLAGS"><td><code>--CreateOnly</code><a class="ph-anchor-link" href="#flag-CreateOnly" aria-label="Permalink to --CreateOnly">#</a></td><td>Output and codegen</td><td>Flag</td><td>Omits the buffers a usable in-memory table needs. Requires <code>--SkipTestAfterCreate</code>, which sets it for you.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
-<tr id="flag-DisableCsvOutputFile" data-ph-filter-item data-group="Output" data-surface="cli" data-search="DisableCsvOutputFile TABLE_CREATE_FLAGS"><td><code>--DisableCsvOutputFile</code><a class="ph-anchor-link" href="#flag-DisableCsvOutputFile" aria-label="Permalink to --DisableCsvOutputFile">#</a></td><td>Output and codegen</td><td>Flag</td><td>Writes no CSV row. Required when several processes share one output directory.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
 <tr id="flag-DoNotIncludeKeysInCompiledDll" data-ph-filter-item data-group="Output" data-surface="cli" data-search="DoNotIncludeKeysInCompiledDll TABLE_CREATE_FLAGS"><td><code>--DoNotIncludeKeysInCompiledDll</code><a class="ph-anchor-link" href="#flag-DoNotIncludeKeysInCompiledDll" aria-label="Permalink to --DoNotIncludeKeysInCompiledDll">#</a></td><td>Output and codegen</td><td>Flag</td><td>Omits the keys and <code>IndexBsearch()</code> from the compiled library. The <code>_Keys.c</code> and <code>_Unity.c</code> sources still contain the keys.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
 <tr id="flag-DoNotUseRwsSectionForTableValues" data-ph-filter-item data-group="Output" data-surface="cli" data-search="DoNotUseRwsSectionForTableValues TABLE_CREATE_FLAGS"><td><code>--DoNotUseRwsSectionForTableValues</code><a class="ph-anchor-link" href="#flag-DoNotUseRwsSectionForTableValues" aria-label="Permalink to --DoNotUseRwsSectionForTableValues">#</a></td><td>Output and codegen</td><td>Flag</td><td>Gives each process a private values array.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
 <tr id="flag-IgnoreAssembly" data-ph-filter-item data-group="Output" data-surface="api" data-search="IgnoreAssembly TABLE_COMPILE_FLAGS"><td><code>IgnoreAssembly</code><a class="ph-anchor-link" href="#flag-IgnoreAssembly" aria-label="Permalink to IgnoreAssembly">#</a></td><td>Output and codegen</td><td>C API only</td><td>Table compile flag in the C API. Compiles the C routines even when an assembly routine exists for the configuration. No command-line spelling.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
 <tr id="flag-IncludeKeysInCompiledDll" data-ph-filter-item data-group="Output" data-surface="cli" data-search="IncludeKeysInCompiledDll TABLE_CREATE_FLAGS"><td><code>--IncludeKeysInCompiledDll</code><a class="ph-anchor-link" href="#flag-IncludeKeysInCompiledDll" aria-label="Permalink to --IncludeKeysInCompiledDll">#</a></td><td>Output and codegen</td><td>Flag</td><td>Includes the keys in the compiled library so <code>IndexBsearch()</code> works. Default.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
 <tr id="flag-IncludeNumberOfTableElementsInOutputPath" data-ph-filter-item data-group="Output" data-surface="cli" data-search="IncludeNumberOfTableElementsInOutputPath TABLE_CREATE_FLAGS"><td><code>--IncludeNumberOfTableElementsInOutputPath</code><a class="ph-anchor-link" href="#flag-IncludeNumberOfTableElementsInOutputPath" aria-label="Permalink to --IncludeNumberOfTableElementsInOutputPath">#</a></td><td>Output and codegen</td><td>Flag</td><td>Adds the vertex count to the output directory name.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
 <tr id="flag-IndexOnly" data-ph-filter-item data-group="Output" data-surface="cli" data-search="IndexOnly TABLE_CREATE_FLAGS"><td><code>--IndexOnly</code><a class="ph-anchor-link" href="#flag-IndexOnly" aria-label="Permalink to --IndexOnly">#</a></td><td>Output and codegen</td><td>Flag</td><td>Generates a library that defines <code>CPH_INDEX_ONLY</code>. It omits the values array and the <code>Insert</code>, <code>Lookup</code> and <code>Delete</code> routines.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
-<tr id="flag-NoFileIo" data-ph-filter-item data-group="Output" data-surface="cli" data-search="NoFileIo TABLE_CREATE_FLAGS"><td><code>--NoFileIo</code><a class="ph-anchor-link" href="#flag-NoFileIo" aria-label="Permalink to --NoFileIo">#</a></td><td>Output and codegen</td><td>Flag</td><td>Solves in memory and writes no table or source files. Add <code>--DisableCsvOutputFile</code> for zero writes.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
-<tr id="flag-OmitCsvRowIfTableCreateFailed" data-ph-filter-item data-group="Output" data-surface="cli" data-search="OmitCsvRowIfTableCreateFailed TABLE_CREATE_FLAGS"><td><code>--OmitCsvRowIfTableCreateFailed</code><a class="ph-anchor-link" href="#flag-OmitCsvRowIfTableCreateFailed" aria-label="Permalink to --OmitCsvRowIfTableCreateFailed">#</a></td><td>Output and codegen</td><td>Flag</td><td>Leaves failed tables out of the CSV.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
-<tr id="flag-OmitCsvRowIfTableCreateSucceeded" data-ph-filter-item data-group="Output" data-surface="cli" data-search="OmitCsvRowIfTableCreateSucceeded TABLE_CREATE_FLAGS"><td><code>--OmitCsvRowIfTableCreateSucceeded</code><a class="ph-anchor-link" href="#flag-OmitCsvRowIfTableCreateSucceeded" aria-label="Permalink to --OmitCsvRowIfTableCreateSucceeded">#</a></td><td>Output and codegen</td><td>Flag</td><td>Leaves solved tables out of the CSV, so the file lists failures only.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
+<tr id="flag-JsonOutput" data-ph-filter-item data-group="Output" data-surface="cli" data-search="JsonOutput TABLE_CREATE_PARAMETERS"><td><code>--JsonOutput=&lt;path|-&gt;</code><a class="ph-anchor-link" href="#flag-JsonOutput" aria-label="Permalink to --JsonOutput">#</a></td><td>Output and codegen</td><td>Parameter</td><td>Writes one JSONL record per completed table to a file or to stdout with <code>-</code>.</td><td><a href="#sec-flags-json-output">JSON Lines</a></td></tr>
+<tr id="flag-NoFileIo" data-ph-filter-item data-group="Output" data-surface="cli" data-search="NoFileIo TABLE_CREATE_FLAGS"><td><code>--NoFileIo</code><a class="ph-anchor-link" href="#flag-NoFileIo" aria-label="Permalink to --NoFileIo">#</a></td><td>Output and codegen</td><td>Flag</td><td>Solves in memory and writes no table or source files. Telemetry is opt-in.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
 <tr id="flag-Quiet" data-ph-filter-item data-group="Output" data-surface="cli" data-search="Quiet TABLE_CREATE_FLAGS"><td><code>--Quiet</code><a class="ph-anchor-link" href="#flag-Quiet" aria-label="Permalink to --Quiet">#</a></td><td>Output and codegen</td><td>Flag</td><td>Prints the progress markers only and drops best-graph details. Cannot be combined with <code>--Silent</code>.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
-<tr id="flag-Remark" data-ph-filter-item data-group="Output" data-surface="cli" data-search="Remark TABLE_CREATE_PARAMETERS"><td><code>--Remark="&lt;text&gt;"</code><a class="ph-anchor-link" href="#flag-Remark" aria-label="Permalink to --Remark">#</a></td><td>Output and codegen</td><td>Parameter</td><td>Adds a free-text column to the CSV row. Commas and line breaks are rejected.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
+<tr id="flag-Remark" data-ph-filter-item data-group="Output" data-surface="cli" data-search="Remark TABLE_CREATE_PARAMETERS"><td><code>--Remark="&lt;text&gt;"</code><a class="ph-anchor-link" href="#flag-Remark" aria-label="Permalink to --Remark">#</a></td><td>Output and codegen</td><td>Parameter</td><td>Labels the JSONL record. Commas and line breaks are rejected.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
+<tr id="flag-ResultsCallback" data-ph-filter-item data-group="Output" data-surface="api" data-search="ResultsCallback TABLE_CREATE_PARAMETERS"><td><code>ResultsCallback</code><a class="ph-anchor-link" href="#flag-ResultsCallback" aria-label="Permalink to ResultsCallback">#</a></td><td>Output and codegen</td><td>C API only</td><td>Receives each completed solve via <code>TableCreateParameterResultsCallbackId</code>.</td><td><a href="#sec-flags-json-output">JSON Lines</a></td></tr>
 <tr id="flag-Silent" data-ph-filter-item data-group="Output" data-surface="cli" data-search="Silent TABLE_CREATE_FLAGS"><td><code>--Silent</code><a class="ph-anchor-link" href="#flag-Silent" aria-label="Permalink to --Silent">#</a></td><td>Output and codegen</td><td>Flag</td><td>Prints nothing to the console, including progress markers. Cannot be combined with <code>--Quiet</code>.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
-<tr id="flag-SkipTestAfterCreate" data-ph-filter-item data-group="Output" data-surface="cli" data-search="SkipTestAfterCreate CONTEXT_BULK_CREATE_FLAGS CONTEXT_TABLE_CREATE_FLAGS"><td><code>--SkipTestAfterCreate</code><a class="ph-anchor-link" href="#flag-SkipTestAfterCreate" aria-label="Permalink to --SkipTestAfterCreate">#</a></td><td>Output and codegen</td><td>Flag</td><td>Skips the post-create test and benchmark pass. The CSV has no lookup timings.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
+<tr id="flag-SkipTestAfterCreate" data-ph-filter-item data-group="Output" data-surface="cli" data-search="SkipTestAfterCreate CONTEXT_BULK_CREATE_FLAGS CONTEXT_TABLE_CREATE_FLAGS"><td><code>--SkipTestAfterCreate</code><a class="ph-anchor-link" href="#flag-SkipTestAfterCreate" aria-label="Permalink to --SkipTestAfterCreate">#</a></td><td>Output and codegen</td><td>Flag</td><td>Skips the post-create test and benchmark pass.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
 <tr id="flag-UseRwsSectionForTableValues" data-ph-filter-item data-group="Output" data-surface="cli" data-search="UseRwsSectionForTableValues TABLE_CREATE_FLAGS"><td><code>--UseRwsSectionForTableValues</code><a class="ph-anchor-link" href="#flag-UseRwsSectionForTableValues" aria-label="Permalink to --UseRwsSectionForTableValues">#</a></td><td>Output and codegen</td><td>Flag</td><td>Places the values array in a shared read-write section, so processes that load the same DLL share it. Default.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
 <tr id="flag-ValueSizeInBytes" data-ph-filter-item data-group="Output" data-surface="cli" data-search="ValueSizeInBytes TABLE_CREATE_PARAMETERS"><td><code>--ValueSizeInBytes=4|8</code><a class="ph-anchor-link" href="#flag-ValueSizeInBytes" aria-label="Permalink to --ValueSizeInBytes">#</a></td><td>Output and codegen</td><td>Parameter</td><td>Sets the width of each element in the generated values array. Default 4.</td><td><a href="#sec-flags-output">Output and codegen</a></td></tr>
 <tr id="flag-Jit" data-ph-filter-item data-group="JIT" data-surface="cli" data-search="Jit TABLE_COMPILE_FLAGS"><td><code>--Jit</code><a class="ph-anchor-link" href="#flag-Jit" aria-label="Permalink to --Jit">#</a></td><td>JIT</td><td>Flag</td><td>Compiles an in-memory lookup for the created table with LLVM. Pair it with <code>--Compile</code>.</td><td><a href="#sec-flags-jit">JIT</a></td></tr>

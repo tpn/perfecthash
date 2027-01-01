@@ -39,6 +39,7 @@ def test_render_create_command_replaces_program_name(tmp_path: Path) -> None:
     request = CreateRequest(
         keys_path=Path("keys/example.keys"),
         output_dir=Path("out"),
+        json_output=Path("out") / "results file.jsonl",
         hash_function=GoodHashFunction.MultiplyShiftR,
     )
 
@@ -52,6 +53,7 @@ def test_render_create_command_replaces_program_name(tmp_path: Path) -> None:
         "MultiplyShiftR",
         "And",
         "0",
+        f"--JsonOutput={request.json_output}",
         "--UseFastRange",
     ]
 
@@ -154,6 +156,7 @@ def test_render_bulk_create_command_replaces_program_name(tmp_path: Path) -> Non
     request = BulkCreateRequest(
         keys_dir=Path("keys"),
         output_dir=Path("out"),
+        json_output="-",
         hash_function=GoodHashFunction.MultiplyShiftR,
     )
 
@@ -170,6 +173,7 @@ def test_render_bulk_create_command_replaces_program_name(tmp_path: Path) -> Non
         "MultiplyShiftR",
         "And",
         "0",
+        "--JsonOutput=-",
         "--UseFastRange",
     ]
 
@@ -245,3 +249,13 @@ def test_find_default_bulk_create_binary_path_prefix_override(
     )
 
     assert find_default_bulk_create_binary_path() == bulk_create_binary.resolve()
+
+
+@pytest.mark.parametrize("value", ["", "bad\npath", "bad\rpath", Path("bad\npath")])
+def test_json_output_validation(value: str | Path) -> None:
+    with pytest.raises(ValueError, match="json_output"):
+        CreateRequest(keys_path=Path("keys"), output_dir=Path("out"), json_output=value)
+    with pytest.raises(ValueError, match="json_output"):
+        BulkCreateRequest(
+            keys_dir=Path("keys"), output_dir=Path("out"), json_output=value
+        )

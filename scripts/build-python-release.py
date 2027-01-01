@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import argparse
-import csv
+import json
 import os
 import platform
 import re
@@ -264,16 +264,16 @@ if sys.argv[3] == "1":
         if p.suffix.lower() in {".dll", ".so", ".dylib"}
     ]
     assert cuda_plugins, f"Missing PerfectHashCuda plugin under {package_native_root()}"
-    # PerfectHashCuda must load cleanly and export all required V3 graph
+    # PerfectHashCuda must load cleanly and export all required V4 graph
     # and CompactPilot entry points even on machines with no NVIDIA driver.
     plugin = ctypes.CDLL(str(cuda_plugins[0]))
     for symbol in (
         "PhCudaBuildPilotMphf",
-        "GraphCuAddKeysV3",
-        "GraphCuIsAcyclicV3",
-        "GraphCuAssignV3",
-        "GraphCuVerifyV3",
-        "GraphCuAssignedCoverageV3",
+        "GraphCuAddKeysV4",
+        "GraphCuIsAcyclicV4",
+        "GraphCuAssignV4",
+        "GraphCuVerifyV4",
+        "GraphCuAssignedCoverageV4",
     ):
         assert getattr(plugin, symbol, None) is not None, (
             f"Missing {symbol} in {cuda_plugins[0]}"
@@ -342,7 +342,7 @@ if sys.argv[3] == "1":
             "1" if expect_cuda else "0",
         )
         if sys.platform == "linux":
-            # Exercise the CLI's guard-paged CSV buffers in the wheel.
+            # Exercise opt-in native telemetry through the wheel's CLI.
             keys = Path(temporary) / "First.keys"
             keys.write_bytes(struct.pack("<64I", *range(1, 128, 2)))
             if shutil.which("node", path=smoke_env.get("PATH")):
@@ -359,6 +359,7 @@ if sys.argv[3] == "1":
                     Path(temporary) / "First.phwasm",
                 )
             output = Path(temporary) / "out"
+            report = Path(temporary) / "results.jsonl"
             subprocess.run(
                 [
                     ph_exe,
@@ -371,16 +372,20 @@ if sys.argv[3] == "1":
                     "1",
                     "--binary-only",
                     "--skip-test-after-create",
+                    "--json-output",
+                    report,
                 ],
                 env=smoke_env,
                 check=True,
                 timeout=30,
             )
-            (report,) = output.glob("*.csv")
-            with report.open(newline="") as stream:
-                results = [row["TableCreateResult"] for row in csv.DictReader(stream)]
-            if results != ["S_OK"]:
-                raise RuntimeError(f"Unexpected CLI results: {results}")
+            with report.open(encoding="utf-8") as stream:
+                (row,) = map(json.loads, stream)
+            if (
+                row["table_create_result"] != "S_OK"
+                or row["solution_found"] is not True
+            ):
+                raise RuntimeError(f"Unexpected CLI result: {row}")
 
             # The 33 adjacent pairs require 33 separating bits. Implicit
             # downsizing cannot make this a 32-bit solver input.

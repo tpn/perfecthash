@@ -614,20 +614,6 @@ typedef PERFECT_HASH_TABLE_HASH_JIT *PPERFECT_HASH_TABLE_HASH_JIT;
      TRUE)                                                                 \
 )
 
-FORCEINLINE
-BOOLEAN
-SkipWritingCsvRow(
-    _In_ PERFECT_HASH_TABLE_CREATE_FLAGS Flags,
-    _In_ HRESULT TableCreateResult
-    )
-{
-    return (
-        (Flags.OmitCsvRowIfTableCreateFailed && TableCreateResult != S_OK) ||
-        (Flags.OmitCsvRowIfTableCreateSucceeded && TableCreateResult == S_OK)
-    );
-}
-
-
 #ifdef PH_LINUX
 //
 // BulkCreate lends a single ordered solver the shared minimum for one
@@ -992,8 +978,8 @@ typedef struct _Struct_size_bytes_(sizeof(PERFECT_HASH_TABLE)) _PERFECT_HASH_TAB
     //
     // The V2 LLVM plugin addresses Jit and HashJit by offset.  Keep the
     // original 48 file pointers' space plus the space freed by moving
-    // SlowIndexTimestamp to the end.  This fits all 64 file IDs without
-    // shifting the plugin's fields when a new file type is added.
+    // SlowIndexTimestamp to the end, less one pointer for the appended
+    // GetCreateResults vtable slot. This still fits all 64 file IDs.
     //
 
     union {
@@ -1002,7 +988,7 @@ typedef struct _Struct_size_bytes_(sizeof(PERFECT_HASH_TABLE)) _PERFECT_HASH_TAB
                             EXPAND_AS_FILE,
                             EXPAND_AS_LAST_FILE)
         };
-        BYTE V2FileStorage[48 * sizeof(PPERFECT_HASH_FILE) + sizeof(TIMESTAMP)];
+        BYTE V2FileStorage[47 * sizeof(PPERFECT_HASH_FILE) + sizeof(TIMESTAMP)];
     };
 
     //
@@ -1080,6 +1066,15 @@ typedef struct _Struct_size_bytes_(sizeof(PERFECT_HASH_TABLE)) _PERFECT_HASH_TAB
 
     TIMESTAMP SlowIndexTimestamp;
 
+    //
+    // Context wrappers defer notification until after testing and compiling.
+    //
+
+    PERFECT_HASH_TABLE_CREATE_RESULTS CreateResults;
+    BOOLEAN HasCreateResults;
+    BOOLEAN DeferResultsCallback;
+    BYTE CreateResultsPadding[6];
+
 } PERFECT_HASH_TABLE;
 typedef PERFECT_HASH_TABLE *PPERFECT_HASH_TABLE;
 
@@ -1106,7 +1101,7 @@ C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, HashJit) == 1816);
 C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, JitInterface) == 1824);
 C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, HashJitInterface) == 1840);
 C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, SlowIndexTimestamp) == 1880);
-C_ASSERT(sizeof(PERFECT_HASH_TABLE) == 2032);
+C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, CreateResults) == 2032);
 #endif
 
 //
@@ -1155,8 +1150,6 @@ GetSeedAttempt(
 
 #define PRINT_CHAR_FOR_TABLE_CREATE_RESULT(Result)               \
                                                                  \
-    UnknownTableCreateResult = FALSE;                            \
-                                                                 \
     switch (Result) {                                            \
                                                                  \
         case S_OK:                                               \
@@ -1201,7 +1194,6 @@ GetSeedAttempt(
                                                                  \
         default:                                                 \
             QUESTION();                                          \
-            UnknownTableCreateResult = TRUE;                     \
             break;                                               \
     }
 
@@ -1291,6 +1283,7 @@ VOID PerfectHashTableReleaseFiles(_In_ PPERFECT_HASH_TABLE Table);
 extern PERFECT_HASH_TABLE_CREATE PerfectHashTableCreate;
 extern PERFECT_HASH_TABLE_LOAD PerfectHashTableLoad;
 extern PERFECT_HASH_TABLE_GET_FLAGS PerfectHashTableGetFlags;
+extern PERFECT_HASH_TABLE_GET_CREATE_RESULTS PerfectHashTableGetCreateResults;
 extern PERFECT_HASH_TABLE_COMPILE PerfectHashTableCompile;
 extern PERFECT_HASH_TABLE_TEST PerfectHashTableTest;
 extern PERFECT_HASH_TABLE_INSERT PerfectHashTableInsert;

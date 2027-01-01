@@ -69,8 +69,9 @@ description: Agent companion for the PerfectHash UI: command builder guidance, e
   - `cd ui && npm run test:e2e`
 
 ## Analysis
-- Check `TableCreateResult` for `S_OK` before comparing timings. An exhausted attempt budget can exit zero.
-- `--NoFileIo` still permits CSV output. `--DisableCsvOutputFile` suppresses it.
+- Set **JSONL output** to a path without whitespace (`--JsonOutput=<path>`) or `-` for standard output. Telemetry is off by default.
+- Each run replaces the specified file and writes one JSON object per completed solve, even with `--NoFileIo`.
+- Check `table_create_result === "S_OK"` before comparing timings. An exhausted attempt budget can exit zero.
 - Keep the `.pht1` table and `:Info` together when using `--BinaryOnly`.
 - Use the curated good hash set when benchmarking.
 - Track output DLL size and Index() throughput across runs.

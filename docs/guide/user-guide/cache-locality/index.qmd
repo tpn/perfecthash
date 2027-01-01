@@ -77,13 +77,13 @@ command from the repository root with `PerfectHashCreate` on your path.
 ```bash
 printf '%s\n' '0x98000101, 0x980002b7, 0x980002bb # first three keys' > hot.txt
 PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out-hot" \
-  Chm01 XorShiftMultiplyRX And 1 --GraphImpl=3 --NoFileIo \
+  Chm01 XorShiftMultiplyRX And 1 --GraphImpl=3 --NoFileIo --JsonOutput=- \
   --FastRangeAsymmetryPreset=L1 --FindBestGraph --FixedAttempts=128 \
   --BestCoverageType=LowestNumberOfEndpointUsedCacheLines \
   --KeysSubset=@hot.txt
 ```
 
-The CSV should report `NumberOfKeysInSubset=3` and `NumberOfKeys=31016`.
+In the JSONL record, `number_of_keys_in_subset` should be 3 and `number_of_keys` should be 31,016.
 Replace the last argument with `--KeysSubsetFile=hot.txt` for the same
 search. Omit `--NoFileIo` to generate the table. Use a separate output
 directory for each phase and the same full input file for every run.
@@ -266,11 +266,11 @@ For bulk creation across varying table sizes (`PerfectHashBulkCreate`), raw line
 
 Use `--FindBestGraph --BestCoverageType=LowestGpuSectorsThenCacheLines` with `--KeysSubset` to minimize distinct 32-byte sectors across both endpoint reads. Ties favor fewer distinct 64-byte lines. An exact tie keeps the incumbent. The reported predicate value is the sector count. The existing sector-only predicate still ignores the line count.
 
-An ordered single-worker `Chm02` search can rank the entire attempt budget on the subset before 2-core peeling, testing candidate groups in best-score-first order (breaking ties by original attempt ordinal) until the first acyclic graph is verified or the budget is exhausted. On that pre-peel fast path, `Attempts` counts scored draws, only the winning graph runs assignment and registration, and CSV `SolutionsFoundRatio` / `PredictedAttempts` report `0` because unpeeled draws do not measure global acyclicity rate. Configurations outside the pre-peel fast-path guard evaluate solved graphs post-peel under the exact same `(Sectors, CacheLines, Attempt)` comparison rule.
+An ordered single-worker `Chm02` search can rank the entire attempt budget on the subset before 2-core peeling, testing candidate groups in best-score-first order (breaking ties by original attempt ordinal) until the first acyclic graph is verified or the budget is exhausted. On that pre-peel fast path, the JSONL field `attempts` counts scored draws. Only the winning graph runs assignment and registration. Both `solutions_found_ratio` and `predicted_attempts` report `0` because unpeeled draws do not measure global acyclicity rate. Configurations outside the pre-peel fast-path guard evaluate solved graphs post-peel under the exact same `(Sectors, CacheLines, Attempt)` comparison rule.
 
 ## Example commands
 
-These commands write CSV results only (`keys="$PWD/keys/HologramWorld-31016.keys"`). Omit `--NoFileIo` to generate tables and use a fresh output directory for each layout.
+These commands write JSONL results to stdout (`keys="$PWD/keys/HologramWorld-31016.keys"`). Omit `--NoFileIo` to generate tables and use a fresh output directory for each layout.
 
 ::: {.panel-tabset}
 
@@ -279,7 +279,7 @@ These commands write CSV results only (`keys="$PWD/keys/HologramWorld-31016.keys
 ```bash
 PerfectHashCreate "$keys" "$PWD/out-hw" \
   Chm01 XorShiftMultiplyRX And 1 \
-  --GraphImpl=3 --UseFastRange --NoFileIo \
+  --GraphImpl=3 --UseFastRange --NoFileIo --JsonOutput=- \
   --FindBestGraph \
   --BestCoverageType=HighestHardwareLocalityScore \
   --FixedAttempts=128
@@ -290,7 +290,7 @@ PerfectHashCreate "$keys" "$PWD/out-hw" \
 ```bash
 PerfectHashCreate "$keys" "$PWD/out-tune" \
   Chm01 XorShiftMultiplyRX And 4 \
-  --GraphImpl=3 --UseFastRange --NoFileIo \
+  --GraphImpl=3 --UseFastRange --NoFileIo --JsonOutput=- \
   --TuneBestGraph \
   --TuneBestGraphOrder=Auto \
   --MaxAttempts=256
@@ -301,7 +301,7 @@ PerfectHashCreate "$keys" "$PWD/out-tune" \
 ```bash
 PerfectHashCreate "$keys" "$PWD/out-sameline" \
   Chm01 MultiplyShiftRX And 1 \
-  --GraphImpl=3 --NoFileIo \
+  --GraphImpl=3 --NoFileIo --JsonOutput=- \
   --FindBestGraph \
   --BestCoverageType=HighestNumberOfKeysWithVerticesMappingToSameCacheLine \
   --FixedAttempts=128
@@ -312,7 +312,7 @@ PerfectHashCreate "$keys" "$PWD/out-sameline" \
 ```bash
 PerfectHashCreate "$keys" "$PWD/out-gpu" \
   Chm02 XorShiftMultiplyRX And 1 \
-  --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
+  --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo --JsonOutput=- \
   --Rng=Philox43210 --RngSeed=11 \
   --FindBestGraph \
   --BestCoverageType=HighestGpuSectorScore \

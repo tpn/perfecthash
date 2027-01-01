@@ -19,34 +19,7 @@ Abstract:
 
 #ifndef PH_ONLINE_ONLY
 
-#include "TableCreateCsv.h"
-#include "TableCreateBestCsv.h"
 #include "PerfectHashTls.h"
-
-#define PH_ERROR_EX(Name, Result, ...) \
-    PH_ERROR(Name, Result)
-
-#define PH_KEYS_ERROR(Name, Result) \
-    PH_ERROR(Name, Result)
-
-#define PH_TABLE_ERROR(Name, Result) \
-    PH_ERROR(Name, Result)
-
-//
-// Forward decls.
-//
-
-typedef
-_Must_inspect_result_
-_Success_(return >= 0)
-HRESULT
-(STDAPICALLTYPE PREPARE_TABLE_CREATE_CSV_FILE)(
-    _In_ PPERFECT_HASH_CONTEXT Context,
-    _In_ LONGLONG RowSize,
-    _In_ BOOLEAN FindBestGraph
-    );
-typedef PREPARE_TABLE_CREATE_CSV_FILE *PPREPARE_TABLE_CREATE_CSV_FILE;
-extern PREPARE_TABLE_CREATE_CSV_FILE PrepareTableCreateCsvFile;
 
 //
 // Method implementations.
@@ -138,42 +111,22 @@ Return Value:
 
 --*/
 {
-    PRTL Rtl;
+    PERFECT_HASH_CREATE_OUTPUT CreateOutput = { 0 };
     BOOLEAN Silent;
     BOOLEAN MonitorLowMemory;
-    USHORT NumberOfPages;
-    BOOLEAN FindBestGraph;
-    LONGLONG CsvRowSize = 0;
     HRESULT Result = S_OK;
     HRESULT CleanupResult;
-    HRESULT TableCreateResult;
-    PCHAR RowBuffer = NULL;
-    PALLOCATOR Allocator;
-    PVOID KeysBaseAddress;
-    ULARGE_INTEGER NumberOfKeys;
     HANDLE OutputHandle = NULL;
-    HANDLE ProcessHandle = NULL;
-    ULONGLONG RowBufferSize = 0;
     ULONG BytesWritten = 0;
     ULONG KeySizeInBytes = 0;
-    LARGE_INTEGER CompletedCsvEndOfFile = { 0 };
-    PLARGE_INTEGER EndOfFile;
     PPERFECT_HASH_KEYS Keys = NULL;
     PPERFECT_HASH_TABLE Table = NULL;
-    PPERFECT_HASH_FILE CsvFile = NULL;
-    PPERFECT_HASH_FILE TableFile = NULL;
-    PPERFECT_HASH_PATH TablePath = NULL;
     PPERFECT_HASH_DIRECTORY BaseOutputDir = NULL;
-    PERFECT_HASH_KEYS_FLAGS KeysFlags;
-    PERFECT_HASH_KEYS_BITMAP KeysBitmap;
     PERFECT_HASH_CONTEXT_TABLE_CREATE_FLAGS ContextTableCreateFlags;
     PERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
     PERFECT_HASH_TABLE_COMPILE_FLAGS TableCompileFlags;
     PERFECT_HASH_CPU_ARCH_ID CpuArchId;
-    ASSIGNED_MEMORY_COVERAGE EmptyCoverage;
-    PASSIGNED_MEMORY_COVERAGE Coverage;
-    BOOLEAN UnknownTableCreateResult = FALSE;
 
     //
     // Validate arguments.
@@ -181,9 +134,6 @@ Return Value:
 
     if (!ARGUMENT_PRESENT(Context)) {
         return E_POINTER;
-    } else {
-        Rtl = Context->Rtl;
-        Allocator = Context->Allocator;
     }
 
     VALIDATE_FLAGS(ContextTableCreate, CONTEXT_TABLE_CREATE, ULong);
@@ -260,10 +210,6 @@ Return Value:
     // Arguments have been validated, proceed.
     //
 
-    Silent = (TableCreateFlags.Silent == TRUE);
-    FindBestGraph = (TableCreateFlags.FindBestGraph != FALSE);
-    ZeroStruct(EmptyCoverage);
-
     MonitorLowMemory = (ContextTableCreateFlags.MonitorLowMemory != FALSE);
     Result = PerfectHashContextInitializeLowMemoryMonitor(
         Context,
@@ -288,32 +234,16 @@ Return Value:
     }
 #endif
 
-    //
-    // Create a "row buffer" we can use for the CSV file.
-    //
-
-    if (FindBestGraph) {
-        NumberOfPages = TABLE_CREATE_BEST_CSV_ROW_BUFFER_NUMBER_OF_PAGES;
-    } else {
-        NumberOfPages = TABLE_CREATE_CSV_ROW_BUFFER_NUMBER_OF_PAGES;
-    }
-
-    Result = Rtl->Vtbl->CreateBuffer(Rtl,
-                                     &ProcessHandle,
-                                     NumberOfPages,
-                                     NULL,
-                                     &RowBufferSize,
-                                     &RowBuffer);
-
-    if (FAILED(Result)) {
-        Result = E_OUTOFMEMORY;
-        goto Error;
-    }
-
     SetContextTableCreate(Context);
 
-    Context->RowBuffer = Context->BaseRowBuffer = RowBuffer;
-    Context->RowBufferSize = RowBufferSize;
+    Result = PerfectHashContextPrepareCreateOutput(Context,
+                                                   &CreateOutput,
+                                                   TableCreateParameters,
+                                                   &TableCreateFlags);
+    if (FAILED(Result)) {
+        goto Error;
+    }
+    Silent = (TableCreateFlags.Silent != FALSE);
 
     //
     // Get a reference to the stdout handle.
@@ -329,32 +259,6 @@ Return Value:
 
     OutputHandle = Context->OutputHandle;
 
-    //
-    // Prepare the .csv file if applicable.
-    //
-
-    if (TableCreateFlags.DisableCsvOutputFile == FALSE) {
-        CsvRowSize = PerfectHashContextGetCsvRowSize(
-            Context,
-            (ULONG)(KeysPath->Length / sizeof(WCHAR)),
-            TableCreateParameters,
-            FindBestGraph
-        );
-        Result = PrepareTableCreateCsvFile(Context,
-                                           CsvRowSize,
-                                           FindBestGraph);
-        if (FAILED(Result)) {
-            PH_ERROR(PerfectHashContextTableCreate_PrepareCsvFile, Result);
-            goto Error;
-        }
-        CsvFile = Context->TableCreateCsvFile;
-    }
-
-    ZeroStruct(KeysBitmap);
-
-    Table = NULL;
-    KeysBaseAddress = NULL;
-    NumberOfKeys.QuadPart = 0;
     CpuArchId = PerfectHashGetCurrentCpuArch();
 
     //
@@ -395,25 +299,16 @@ Return Value:
                               KeySizeInBytes);
 
     if (FAILED(Result)) {
-        PH_KEYS_ERROR(PerfectHashKeysLoad, Result);
+        PH_ERROR(PerfectHashKeysLoad, Result);
         goto Error;
     }
 
-    Result = Keys->Vtbl->GetFlags(Keys,
-                                  sizeof(KeysFlags),
-                                  &KeysFlags);
-
+    Result = PerfectHashContextEnsureCreateOutputOpen(&CreateOutput,
+                                                      Context,
+                                                      KeysPath,
+                                                      NULL,
+                                                      FALSE);
     if (FAILED(Result)) {
-        PH_KEYS_ERROR(PerfectHashKeysGetFlags, Result);
-        goto Error;
-    }
-
-    Result = Keys->Vtbl->GetAddress(Keys,
-                                    &KeysBaseAddress,
-                                    &NumberOfKeys);
-
-    if (FAILED(Result)) {
-        PH_KEYS_ERROR(PerfectHashKeysGetAddress, Result);
         goto Error;
     }
 
@@ -444,6 +339,7 @@ Return Value:
         );
     }
 
+    Table->DeferResultsCallback = TRUE;
     Result = Table->Vtbl->Create(Table,
                                  Context,
                                  AlgorithmId,
@@ -453,14 +349,12 @@ Return Value:
                                  &TableCreateFlags,
                                  TableCreateParameters);
 
-    TableCreateResult = Result;
-
     if (FAILED(Result)) {
-        PH_KEYS_ERROR(PerfectHashTableCreate, Result);
+        PH_ERROR(PerfectHashTableCreate, Result);
         goto Error;
     }
 
-    if (CtrlCPressed && Result == S_OK) {
+    if (CtrlCPressed) {
         Result = PH_E_CTRL_C_PRESSED;
         goto Error;
     }
@@ -470,15 +364,12 @@ Return Value:
 
     if (Result != S_OK) {
 
-        Coverage = &EmptyCoverage;
         if (Result == PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION &&
             Context->State.FixedAttemptsReached) {
             Result = S_OK;
         }
 
     } else {
-
-        Coverage = Table->Coverage;
 
         //
         // Test the table, if applicable.
@@ -489,7 +380,7 @@ Return Value:
             Result = Table->Vtbl->Test(Table, Keys, FALSE);
 
             if (FAILED(Result)) {
-                PH_TABLE_ERROR(PerfectHashTableTest, Result);
+                PH_ERROR(PerfectHashTableTest, Result);
                 goto Error;
             }
         }
@@ -505,63 +396,20 @@ Return Value:
                                           CpuArchId);
 
             if (FAILED(Result)) {
-                PH_TABLE_ERROR(PerfectHashTableCompile, Result);
+                PH_ERROR(PerfectHashTableCompile, Result);
                 goto Error;
             }
         }
-        // A cancelled post-solve test or compile must not commit a success row.
-        if (Result == S_OK && CtrlCPressed) {
-            Result = PH_E_CTRL_C_PRESSED;
-            goto Error;
-        }
     }
 
-    //
-    // Write the .csv row if applicable.
-    //
-
-    if (TableCreateFlags.DisableCsvOutputFile != FALSE) {
-        goto End;
+    CleanupResult = PerfectHashContextCommitCreateResult(&CreateOutput,
+                                                         Context,
+                                                         KeysPath,
+                                                         Table,
+                                                         FALSE);
+    if (FAILED(CleanupResult)) {
+        Result = CleanupResult;
     }
-
-    if (SkipWritingCsvRow(TableCreateFlags, TableCreateResult)) {
-        goto End;
-    }
-
-#ifndef PH_WINDOWS
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-value"
-#endif
-    _Analysis_assume_(CsvFile != NULL);
-#ifndef PH_WINDOWS
-#pragma clang diagnostic pop
-#endif
-
-    if (CsvFile->FileInfo.EndOfFile.QuadPart -
-        CsvFile->NumberOfBytesWritten.QuadPart < CsvRowSize) {
-        Result = PH_E_STRING_BUFFER_OVERFLOW;
-        goto Error;
-    }
-
-    //
-    // N.B. The SAL annotations are required to suppress the concurrency
-    //      warnings for accessing the Context->NewBestGraphCount and
-    //      Context->EqualBestGraphCount members outside of the best graph
-    //      critical section.
-    //
-
-    _No_competing_thread_begin_
-    if (FindBestGraph) {
-        WRITE_TABLE_CREATE_BEST_CSV_ROW();
-    } else {
-        WRITE_TABLE_CREATE_CSV_ROW();
-    }
-    _No_competing_thread_end_
-    CompletedCsvEndOfFile = CsvFile->NumberOfBytesWritten;
-
-    //
-    // We're done, finish up.
-    //
 
     goto End;
 
@@ -583,357 +431,16 @@ End:
 
     RELEASE(Keys);
     RELEASE(Table);
-    RELEASE(TablePath);
-    RELEASE(TableFile);
-
-    if (RowBuffer) {
-        ASSERT(Context->RowBuffer);
-        ASSERT(RowBufferSize != 0);
-        CleanupResult = Rtl->Vtbl->DestroyBuffer(Rtl,
-                                                 ProcessHandle,
-                                                 &RowBuffer,
-                                                 RowBufferSize);
-        if (FAILED(CleanupResult)) {
-            SYS_ERROR(VirtualFree);
-            if (Result == S_OK) {
-                Result = PH_E_SYSTEM_CALL_FAILED;
-            }
-        }
-        Context->RowBuffer = RowBuffer = NULL;
-    }
 
     ClearContextTableCreate(Context);
 
-    //
-    // Keep a completed row even when it reports an unsuccessful solve.
-    // Before a row completes, zero restores the file to its original size.
-    //
-
-    if (Result != S_OK) {
-        EndOfFile = &CompletedCsvEndOfFile;
-    } else {
-        EndOfFile = NULL;
+    CleanupResult = CloseTelemetryJson(&CreateOutput.Json,
+                                       FAILED(Result) || CtrlCPressed);
+    if (FAILED(CleanupResult) && SUCCEEDED(Result)) {
+        Result = CleanupResult;
     }
 
-    if (CsvFile) {
-        CleanupResult = CsvFile->Vtbl->Close(CsvFile, EndOfFile);
-        if (FAILED(CleanupResult)) {
-            PH_ERROR(PerfectHashTableCreate_CloseCsvFile, CleanupResult);
-            if (Result == S_OK) {
-                Result = CleanupResult;
-            }
-        }
-    }
-
-    RELEASE(Context->TableCreateCsvFile);
     ReleaseSRWLockShared(&Context->CommandLineLock);
-
-    return Result;
-}
-
-
-PREPARE_TABLE_CREATE_CSV_FILE PrepareTableCreateCsvFile;
-
-_Use_decl_annotations_
-HRESULT
-PrepareTableCreateCsvFile(
-    PPERFECT_HASH_CONTEXT Context,
-    LONGLONG RowSize,
-    BOOLEAN FindBestGraph
-    )
-/*++
-
-Routine Description:
-
-    Prepares the <BaseOutputDir>\PerfectHashTableCreate_<HeaderHash>.csv file.
-    This involves determining the header hash, constructing a path instance,
-    creating a file instance, and opening it for append.
-
-Arguments:
-
-    Context - Supplies the context for which the .csv file is to be prepared.
-
-    RowSize - Supplies the reserved bytes for the row including strings.
-
-    FindBestGraph - Supplies a boolean indicating whether or not the "find
-        best graph" solving mode is active.  This is used to select the base
-        file name used for the .csv file, as well as the header used.
-
-
-Return Value:
-
-    S_OK on success, an appropriate error code otherwise.
-
---*/
-{
-    PRTL Rtl;
-    PCHAR Base;
-    PCHAR Output;
-    PWCHAR WideOutput;
-    STRING Header;
-    STRING HexHash;
-    UNICODE_STRING Suffix;
-    HRESULT Result = S_OK;
-    ULONG_PTR BufferBytesConsumed;
-    PPERFECT_HASH_PATH ExistingPath;
-    PPERFECT_HASH_PATH Path = NULL;
-    PPERFECT_HASH_FILE File = NULL;
-    LARGE_INTEGER EndOfFile;
-    PCUNICODE_STRING BaseName;
-    PCUNICODE_STRING NewDirectory;
-    PERFECT_HASH_FILE_CREATE_FLAGS FileCreateFlags = { 0 };
-
-    //
-    // Validate arguments.
-    //
-
-    if (!ARGUMENT_PRESENT(Context)) {
-        return E_POINTER;
-    }
-
-    //
-    // Initialize aliases.
-    //
-
-    Rtl = Context->Rtl;
-    Header.Buffer = Base = Output = Context->BaseRowBuffer;
-
-    //
-    // Construct an ASCII representation of all column names concatenated
-    // together, wire up a STRING structure, then generate a hash.
-    //
-
-#define EXPAND_AS_COLUMN_NAME_THEN_COMMA(Name, Value, OutputMacro) \
-    OUTPUT_RAW(#Name);                                             \
-    OUTPUT_CHR(',');
-
-#define EXPAND_AS_COLUMN_NAME_THEN_NEWLINE(Name, Value, OutputMacro) \
-    OUTPUT_RAW(#Name);                                               \
-    OUTPUT_CHR('\n');
-
-    if (FindBestGraph) {
-        TABLE_CREATE_BEST_CSV_ROW_TABLE(EXPAND_AS_COLUMN_NAME_THEN_COMMA,
-                                        EXPAND_AS_COLUMN_NAME_THEN_COMMA,
-                                        EXPAND_AS_COLUMN_NAME_THEN_NEWLINE);
-    } else {
-        TABLE_CREATE_CSV_ROW_TABLE(EXPAND_AS_COLUMN_NAME_THEN_COMMA,
-                                   EXPAND_AS_COLUMN_NAME_THEN_COMMA,
-                                   EXPAND_AS_COLUMN_NAME_THEN_NEWLINE);
-    }
-
-    Header.Length = (USHORT)RtlPointerToOffset(Base, Output);
-    Header.MaximumLength = Header.Length;
-
-    HashString(&Header);
-
-    //
-    // Convert the hash into an ASCII hex representation, then wire it up into
-    // a STRING structure.
-    //
-
-    Output = (PSTR)ALIGN_UP(Output, 8);
-    HexHash.Buffer = Base = Output;
-
-    *Output++ = '_';
-
-    AppendIntegerToCharBufferAsHexRaw(&Output, Header.Hash);
-
-    HexHash.Length = (USHORT)RtlPointerToOffset(Base, Output);
-    HexHash.MaximumLength = HexHash.Length;
-
-    //
-    // Convert the ASCII hex representation into a wide character version.
-    //
-
-    Base = Output = (PSTR)ALIGN_UP(Output, 8);
-    Suffix.Buffer = WideOutput = (PWSTR)Output;
-
-    AppendStringToWideCharBufferFast(&WideOutput, &HexHash);
-
-    Output = (PSTR)WideOutput;
-
-    Suffix.Length = (USHORT)RtlPointerToOffset(Base, Output);
-    Suffix.MaximumLength = Suffix.Length;
-
-    //
-    // Capture the total number of bytes of the row buffer we consumed at this
-    // point such that we can zero the memory at the end of this routine.
-    //
-
-    BufferBytesConsumed = RtlPointerToOffset(Context->BaseRowBuffer, Output);
-
-    //
-    // Create a path instance.
-    //
-
-    Result = Context->Vtbl->CreateInstance(Context,
-                                           NULL,
-                                           &IID_PERFECT_HASH_PATH,
-                                           &Path);
-
-    if (FAILED(Result)) {
-        PH_ERROR(PerfectHashPathCreateInstance, Result);
-        goto Error;
-    }
-
-    //
-    // Create the .csv file's path name.
-    //
-
-    if (FindBestGraph) {
-        BaseName = &PerfectHashTableCreateBestCsvBaseName;
-    } else {
-        BaseName = &PerfectHashTableCreateCsvBaseName;
-    }
-
-    ExistingPath = Context->BaseOutputDirectory->Path;
-    NewDirectory = &Context->BaseOutputDirectory->Path->FullPath;
-
-    Result = Path->Vtbl->Create(Path,
-                                ExistingPath,
-                                NewDirectory,   // NewDirectory
-                                NULL,           // DirectorySuffix
-                                BaseName,       // NewBaseName
-                                &Suffix,        // BaseNameSuffix
-                                &CsvExtension,  // NewExtension
-                                NULL,           // NewStreamName
-                                NULL,           // Parts
-                                NULL);          // Reserved
-
-    if (FAILED(Result)) {
-        PH_ERROR(PrepareTableCreateCsvFile_PathCreate, Result);
-        goto Error;
-    }
-
-    //
-    // Create a file instance.
-    //
-
-    Result = Context->Vtbl->CreateInstance(Context,
-                                           NULL,
-                                           &IID_PERFECT_HASH_FILE,
-                                           &File);
-
-    if (FAILED(Result)) {
-        PH_ERROR(PerfectHashFileCreateInstance, Result);
-        goto Error;
-    }
-
-    //
-    // Reserve the header and a complete row, also when extending a file.
-    //
-
-    if (RowSize <= 0 ||
-        RowSize > (LONGLONG)(((ULONG_PTR)-1) >> 1) -
-                  Context->SystemAllocationGranularity - Header.Length) {
-        Result = PH_E_STRING_BUFFER_OVERFLOW;
-        goto Error;
-    }
-    EndOfFile.QuadPart = Header.Length + RowSize;
-    EndOfFile.QuadPart = ALIGN_UP(EndOfFile.QuadPart,
-                                  Context->SystemAllocationGranularity);
-
-    FileCreateFlags.NoTruncate = TRUE;
-    FileCreateFlags.EndOfFileIsExtensionSizeIfFileExists = TRUE;
-
-    Result = File->Vtbl->Create(File,
-                                Path,
-                                &EndOfFile,
-                                NULL,
-                                &FileCreateFlags);
-
-    if (FAILED(Result)) {
-        PH_ERROR(PrepareTableCreateCsvFile_FileCreate, Result);
-        goto Error;
-    }
-
-    if (File->NumberOfBytesWritten.QuadPart > 0) {
-        SIZE_T BytesMatched;
-        BOOLEAN HeaderMatches;
-
-        //
-        // Compare the on-disk CSV header to the header we just constructed.
-        // This should always match unless there's a hash collision between
-        // two header strings, which will hopefully be very unlikely.
-        //
-
-        BytesMatched = Rtl->RtlCompareMemory(Header.Buffer,
-                                             File->BaseAddress,
-                                             Header.Length);
-
-        HeaderMatches = (BytesMatched == Header.Length);
-
-        if (!HeaderMatches) {
-            Result = PH_E_TABLE_CREATE_CSV_HEADER_MISMATCH;
-            goto Error;
-        }
-
-    } else {
-
-        //
-        // Write the header to the newly created file and update the number of
-        // bytes written.
-        //
-
-        CopyMemory(File->BaseAddress,
-                   Header.Buffer,
-                   Header.Length);
-
-        File->NumberOfBytesWritten.QuadPart += Header.Length;
-
-    }
-
-    //
-    // Capture the file pointer in the context and add a reference to offset
-    // the RELEASE(File) at the end of the routine.
-    //
-
-    Context->TableCreateCsvFile = File;
-    File->Vtbl->AddRef(File);
-
-    //
-    // Capture the header hash in the context.
-    //
-
-    Context->HexHeaderHash.Length = sizeof(Context->HexHeaderHashBuffer);
-    Context->HexHeaderHash.MaximumLength = Context->HexHeaderHash.Length;
-    ASSERT(Context->HexHeaderHash.Length >= HexHash.Length - 1);
-
-    ZeroMemory(&Context->HexHeaderHashBuffer, Context->HexHeaderHash.Length);
-    CopyMemory(Context->HexHeaderHashBuffer,
-               HexHash.Buffer + 1,
-               HexHash.Length - 1);
-
-    Context->HexHeaderHash.Buffer = (PCHAR)&Context->HexHeaderHashBuffer;
-    Context->HexHeaderHash.Length =
-        (USHORT)strlen(Context->HexHeaderHash.Buffer);
-
-    //
-    // We're done, finish up.
-    //
-
-    goto End;
-
-Error:
-
-    if (Result == S_OK) {
-        Result = E_UNEXPECTED;
-    }
-
-    //
-    // Intentional follow-on to End.
-    //
-
-End:
-
-    //
-    // Clear the bytes we wrote, release the path if applicable, then return.
-    //
-
-    ZeroMemory(Context->BaseRowBuffer, BufferBytesConsumed);
-
-    RELEASE(Path);
-    RELEASE(File);
 
     return Result;
 }
@@ -1010,9 +517,8 @@ Arguments:
     ArgvW - Supplies a pointer to an array of wide C string arguments.
 
     CommandLineW - Supplies a pointer to the original command line used to
-        construct the ArgvW array above.  This is only used for inclusion in
-        things like CSV output; it is not used programmatically (and is not
-        checked for correctness against ArgvW).
+        construct the ArgvW array above. Telemetry and generated source
+        include this text without checking it against ArgvW.
 
     KeysPath - Supplies a pointer to a UNICODE_STRING structure that will be
         filled out with the keys path.
@@ -1361,6 +867,13 @@ InvalidArg:
     if (SUCCEEDED(Result)) {
         CleanupResult = PerfectHashContextSaveCommandLine(Context,
                                                           CommandLineW);
+        if (SUCCEEDED(CleanupResult)) {
+            CleanupResult = PerfectHashContextSaveKeysSubsetPath(
+                Context,
+                NumberOfArguments,
+                ArgvW
+            );
+        }
         if (FAILED(CleanupResult)) {
             Result = CleanupResult;
         }

@@ -43,8 +43,6 @@ DOUBLE __ieee754_sqrt(DOUBLE x);
 // _dtoa() and _freedtoa(), provided by _dtoa.c.
 //
 
-extern PALLOCATOR _dtoa_Allocator;
-
 char *
 _dtoa(double dd, int mode, int ndigits,
       int *decpt, int *sign, char **rve);

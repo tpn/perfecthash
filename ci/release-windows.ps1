@@ -310,7 +310,7 @@ if (-not $SkipPackage) {
                 "-DTEST_KEYS=$rootDir/keys/HologramWorld-31016.keys",
                 "-DTEST_OUTPUT=$smoke/output",
                 "-DTEST_ARGS=Chm01|Mulshrolate4RX|And|1",
-                "-DTEST_FLAGS=--NoFileIo|--DisableCsvOutputFile|--MaxSolveTimeInSeconds=10",
+                "-DTEST_FLAGS=--NoFileIo|--MaxSolveTimeInSeconds=10",
                 "-P", "$rootDir/tests/run_cli_test.cmake")
         } finally {
             if (-not $DryRun) {

@@ -18,7 +18,7 @@ def exhaust(source, attempts, *flags, hash_name="MultiplyShiftRX", exe=create,
             fast_range=True):
     with tempfile.TemporaryDirectory() as output:
         args = [exe, source, output, "Chm01", hash_name, "And", "1",
-                "--NoFileIo", "--DisableCsvOutputFile",
+                "--NoFileIo",
                 "--Rng=Philox43210", "--RngSeed=0",
                 f"--MaxSolveAttempts={attempts}", *flags]
         if fast_range:

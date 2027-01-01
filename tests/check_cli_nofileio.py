@@ -3,7 +3,6 @@
 
 """Check fixed sizing, attempt budgets and read-only input under --NoFileIo."""
 
-import csv
 import random
 import struct
 import subprocess
@@ -12,6 +11,8 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
+from telemetry_json_schema import read_single_result
+
 PH_E_INVALID_MASK_FUNCTION_ID = 0xE0040209
 
 
@@ -19,7 +20,7 @@ def solve(exe, source, output, *flags, expected_error=0, mask="And",
           hash_name="MultiplyShiftR", workers=1, expected_draws=None):
     output.mkdir()
     args = [exe, source, output, "Chm01", hash_name, mask, str(workers),
-            "--Quiet", *flags]
+            "--Quiet", f"--JsonOutput={output / 'results.jsonl'}", *flags]
     result = subprocess.run(args, timeout=30)
     expected = expected_error if sys.platform == "win32" else expected_error & 0xff
     if result.returncode != expected:
@@ -28,16 +29,14 @@ def solve(exe, source, output, *flags, expected_error=0, mask="And",
         )
     if expected_error:
         return
-    report, = output.glob("*.csv")
-    with report.open(newline="") as stream:
-        row, = csv.DictReader(stream)
-    if row["TableCreateResult"] != "S_OK":
-        raise AssertionError(f"{args} reported {row['TableCreateResult']}")
+    row = read_single_result(output)
+    if row["table_create_result"] != "S_OK":
+        raise AssertionError(f"{args} reported {row['table_create_result']}")
     if expected_draws is not None:
-        draws = (int(row["Attempts"]), int(row["SuccessfulAttempts"]))
+        draws = (row["attempts"], row["number_of_solutions_found"])
         if draws != expected_draws:
             raise AssertionError(f"{args} reported {draws}, expected {expected_draws}")
-    return int(row["NumberOfVertices"])
+    return row["number_of_vertices"]
 
 
 @contextmanager
@@ -437,10 +436,8 @@ with tempfile.TemporaryDirectory() as tmp:
               "--DisableImplicitKeyDownsizing", "--Seeds=1,1", *extra,
               hash_name="MultiplyShiftRX",
               expected_error=0x60040082)
-        report, = output.glob("*.csv")
-        with report.open(newline="") as stream:
-            row, = csv.DictReader(stream)
-        if (int(row["Attempts"]) != attempts or row["TableCreateResult"] !=
+        row = read_single_result(output)
+        if (row["attempts"] != attempts or row["table_create_result"] !=
                 "PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED"):
             raise AssertionError(f"Unexpected retry count or result for {attempts}")
 
@@ -457,10 +454,8 @@ with tempfile.TemporaryDirectory() as tmp:
         output = root / f"no-first-{name}"
         solve(create, pinned, output, "--NoFileIo", "--Seeds=1,1", *flags,
               workers=4, hash_name="MultiplyShiftRX", expected_error=0x60040081)
-        report, = output.glob("*.csv")
-        with report.open(newline="") as stream:
-            row, = csv.DictReader(stream)
-        if (int(row["Attempts"]), int(row["FailedAttempts"])) != (4096, 4096):
+        row = read_single_result(output)
+        if (row["attempts"], row["failed_attempts"]) != (4096, 4096):
             raise AssertionError(f"Unexpected {name} budget: {row}")
 
     # With verified 32-bit binary keys the layout provides the guard.
@@ -473,10 +468,8 @@ with tempfile.TemporaryDirectory() as tmp:
           "--BestCoverageType=HighestNumberOfEmptyCacheLines",
           "--TargetNumberOfSolutions=2", "--Seeds=1,1",
           hash_name="MultiplyShiftRX", expected_error=0x60040081)
-    report, = output.glob("*.csv")
-    with report.open(newline="") as stream:
-        row, = csv.DictReader(stream)
-    if (int(row["Attempts"]), int(row["FailedAttempts"])) != (4096, 4096):
+    row = read_single_result(output)
+    if (row["attempts"], row["failed_attempts"]) != (4096, 4096):
         raise AssertionError(f"Unexpected ranked target budget: {row}")
 
     # Once the first draw succeeds, allow the full solution target.

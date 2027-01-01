@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise two real BulkCreate ranks on a single CUDA device."""
 
-import csv
 import json
 import os
 import struct
@@ -61,7 +60,7 @@ def check_cancellation(exe, lib, early):
         raise AssertionError(f"Missing improvement of the bound: {race}")
 
     tables = ordered([0, 1])
-    # Each remark appears in its own column and in the command. Five
+    # Each remark appears in its own field and in the command. Five
     # rows exceed the old 128 KiB mapping even with 64 KiB alignment.
     repeated = keys.parent / "repeated"
     repeated.mkdir()
@@ -81,12 +80,12 @@ def check_cancellation(exe, lib, early):
         timeout=60,
         check=True,
     )
-    (report,) = wide.glob("PerfectHashBulkCreate*.csv")
-    with report.open(newline="") as stream:
-        rows = list(csv.DictReader(stream, strict=True))
+    with (wide / "results.jsonl").open(encoding="utf-8") as stream:
+        rows = list(bulk.chm02.read_results(stream, "bulk_create"))
     if len(rows) != 5 or any(
-        row["Remark"] != remark
-        or row["CommandLineW"] not in ("".join(cmd), " ".join(cmd))
+        row["remark"] != remark
+        or row["table_create_result"] != "S_OK"
+        or row["command_line"] not in ("".join(cmd), " ".join(cmd))
         for row in rows
     ):
         raise AssertionError("Missing or truncated BulkCreate remarks")
@@ -138,7 +137,7 @@ def main():
         (keys / "Early.keys").write_bytes(data[: 6752 * 4])
         (keys / "Long.keys").write_bytes(data[: 12288 * 4])
 
-        # The launcher checks coverage and all rank CSVs.
+        # The launcher checks coverage and all rank JSONL files.
         # The number of peers still in flight at publication can vary.
         cmd = [
             sys.executable,
@@ -191,7 +190,7 @@ def main():
             or len(matched) != 4
         ):
             raise AssertionError(f"Input directories shared a bound: {matched}")
-        # The grouped directory occurs in KeysFullPath and the command.
+        # The grouped directory occurs in keys_full_path and the command.
         # Together these rows exceed the former header-based mapping.
         many = keys.parent / "many"
         many.mkdir()

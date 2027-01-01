@@ -187,7 +187,11 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
 
         USHORT BestCoverageTargetValueIsDouble:1;
 
-        USHORT Unused:1;
+        //
+        // Reserve stdout for JSON Lines and suppress console messages.
+        //
+
+        USHORT TelemetryStdout:1;
         BOOLEAN Reserved;
         BOOLEAN BestCoverageTargetValueFound:1;
         BOOLEAN RankingStopped:1;
@@ -268,76 +272,20 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 
 #define IsContextBulkCreate(Context) ((Context)->State.IsBulkCreate == TRUE)
 #define SetContextBulkCreate(Context) ((Context)->State.IsBulkCreate = TRUE)
-#define ClearContextBulkCreate(Context) ((Context)->State.IsBulkCreate = FALSE)
+#define ClearContextBulkCreate(Context)        \
+    ((Context)->State.IsBulkCreate = FALSE,    \
+     (Context)->State.TelemetryStdout = FALSE)
 
 #define IsContextTableCreate(Context) ((Context)->State.IsTableCreate == TRUE)
 #define SetContextTableCreate(Context) ((Context)->State.IsTableCreate = TRUE)
-#define ClearContextTableCreate(Context)     \
-    ((Context)->State.IsTableCreate = FALSE)
+#define ClearContextTableCreate(Context)       \
+    ((Context)->State.IsTableCreate = FALSE,   \
+     (Context)->State.TelemetryStdout = FALSE)
 
 #define IsSystemRngId(Id) (Id == PerfectHashRngSystemId)
 #define IsSystemRng(Context) ((Context)->RngId == PerfectHashRngSystemId)
 
 DEFINE_UNUSED_FLAGS(PERFECT_HASH_CONTEXT);
-
-typedef struct _BEST_GRAPH_INFO {
-
-    //
-    // The attempt that found this best graph.
-    //
-
-    LONGLONG Attempt;
-
-    //
-    // Number of elapsed milliseconds for this best graph to be found.
-    //
-
-    ULONGLONG ElapsedMilliseconds;
-
-    //
-    // The value used in the predicate comparison to determine if this was
-    // the best graph (e.g. HighestMaxGraphTraversalDepth).
-    //
-
-    ULONGLONG Value;
-
-    //
-    // Number of times a best graph was found that was equal to this existing
-    // best graph.  (This is useful for depicting how many best graphs were
-    // found for a given value before the next best level was found.)
-    //
-
-    ULONG EqualCount;
-
-    //
-    // Pad out to an 8-byte boundary.
-    //
-
-    ULONG Padding;
-
-    //
-    // Coverage value as a double, if applicable.
-    //
-
-    DOUBLE ValueAsDouble;
-
-    //
-    // Seed values used for this best graph.
-    //
-
-    ULONG Seeds[MAX_NUMBER_OF_SEEDS];
-
-    //
-    // Inline the entire coverage structure.
-    //
-
-    union {
-        ASSIGNED_MEMORY_COVERAGE Coverage;
-        ASSIGNED16_MEMORY_COVERAGE Coverage16;
-    };
-
-} BEST_GRAPH_INFO, *PBEST_GRAPH_INFO;
-#define MAX_BEST_GRAPH_INFO 32
 
 //
 // A zero attempt marks an empty slot. The first three objectives are
@@ -402,29 +350,6 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     //
 
     PPERFECT_HASH_DIRECTORY BaseOutputDirectory;
-
-    //
-    // If a bulk create operation is in progress, a pointer to a file instance
-    // for the <BaseOutputDir>\PerfectHashBulkCreate_<HeaderHash>.csv file.
-    //
-
-    struct _PERFECT_HASH_FILE *BulkCreateCsvFile;
-
-    //
-    // If a table create operation is in progress, a pointer to a file instance
-    // for the <BaseOutputDir>\PerfectHashTableCreate_<HeaderHash>.csv file.
-    //
-
-    struct _PERFECT_HASH_FILE *TableCreateCsvFile;
-
-    //
-    // Pointer to a base buffer and current buffer and size for .csv rows, if
-    // applicable (i.e. if in bulk create mode).
-    //
-
-    PCHAR BaseRowBuffer;
-    PCHAR RowBuffer;
-    ULONGLONG RowBufferSize;
 
     //
     // This counter is incremented every time a low-memory event is observed.
@@ -547,10 +472,12 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     PGUARDED_LIST GraphList;
 
     //
-    // Command line used (for information purposes only).
+    // Command line and optional file-backed keys subset path (for information
+    // and input-collision checks).
     //
 
     LPWSTR CommandLineW;
+    LPWSTR KeysSubsetFilePathW;
 
     //
     // The highest number of deleted edges count encountered by a worker thread.
@@ -699,13 +626,6 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     CHAR ComputerNameBuffer[MAX_COMPUTERNAME_LENGTH+1];
 
     //
-    // Hex string representation of the CSV header hash.
-    //
-
-    STRING HexHeaderHash;
-    CHAR HexHeaderHashBuffer[16];
-
-    //
     // Best and spare graphs.
     //
 
@@ -766,20 +686,10 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     DOUBLE RunningSolutionsFoundRatio;
 
     //
-    // Milliseconds returned by GetTickCount64() when solving starts; this is
-    // use to derive the value for ElapsedMilliseconds in the following array
-    // of BEST_GRAPH_INFO elements.
+    // Start of the solve, used to timestamp graph events.
     //
 
     ULONGLONG StartMilliseconds;
-
-    //
-    // Array of best graph info structs that capture the attempt and time when
-    // a new best graph was found (when in FindBestGraph solving mode).
-    //
-
-    _Guarded_by_(BestGraphCriticalSection)
-    BEST_GRAPH_INFO BestGraphInfo[MAX_BEST_GRAPH_INFO];
 
     //
     // Keep the read-mostly shadow away from the per-solution counters.
@@ -1331,7 +1241,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     ULONGLONG SolveDeadlineMilliseconds;
 
     //
-    // Pin command text from CSV sizing through the final output write.
+    // Keep the command line valid through the final telemetry write.
     //
 
     SRWLOCK CommandLineLock;
@@ -1710,13 +1620,67 @@ extern PERFECT_HASH_CONTEXT_BULK_CREATE_ARGVA
 extern PERFECT_HASH_CONTEXT_EXTRACT_TABLE_CREATE_ARGS_FROM_ARGVW
     PerfectHashContextExtractTableCreateArgsFromArgvW;
 
-LONGLONG
-PerfectHashContextGetCsvRowSize(
-    _In_ PPERFECT_HASH_CONTEXT Context,
-    _In_ ULONG PathChars,
+FORCEINLINE
+BOOLEAN
+IsValidJsonOutputPath(
+    _In_ PCUNICODE_STRING Path
+    )
+{
+    ULONG Index;
+    WCHAR Character;
+
+    if (!Path->Buffer || !Path->Length || Path->Length > Path->MaximumLength ||
+        Path->Length % sizeof(WCHAR) != 0) {
+        return FALSE;
+    }
+
+    for (Index = 0; Index < Path->Length / sizeof(WCHAR); Index++) {
+        Character = Path->Buffer[Index];
+        if (!Character || Character == L'\r' || Character == L'\n') {
+            return FALSE;
+        }
+    }
+
+    return TRUE;
+}
+
+#ifndef PH_ONLINE_ONLY
+#include "PerfectHashTelemetryJson.h"
+
+typedef struct _PERFECT_HASH_CREATE_OUTPUT {
+    PERFECT_HASH_TELEMETRY_JSON Json;
+    PCUNICODE_STRING JsonPath;
+    PCUNICODE_STRING Remark;
+    PERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK_PARAM Callback;
+} PERFECT_HASH_CREATE_OUTPUT, *PPERFECT_HASH_CREATE_OUTPUT;
+
+HRESULT
+PerfectHashContextPrepareCreateOutput(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _Out_ PPERFECT_HASH_CREATE_OUTPUT Output,
     _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters,
-    _In_ BOOLEAN FindBestGraph
+    _Inout_ PPERFECT_HASH_TABLE_CREATE_FLAGS Flags
     );
+
+HRESULT
+PerfectHashContextEnsureCreateOutputOpen(
+    _Inout_ PPERFECT_HASH_CREATE_OUTPUT Output,
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PCUNICODE_STRING KeysPath,
+    _In_opt_ PCUNICODE_STRING BulkDirectoryPath,
+    _In_ BOOLEAN TextKeys
+    );
+
+HRESULT
+PerfectHashContextCommitCreateResult(
+    _Inout_ PPERFECT_HASH_CREATE_OUTPUT Output,
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PCUNICODE_STRING KeysPath,
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ BOOLEAN BulkCreate
+    );
+
+#endif
 
 VOID
 PerfectHashContextClearCommandLine(
@@ -1727,6 +1691,13 @@ HRESULT
 PerfectHashContextSaveCommandLine(
     _Inout_ PPERFECT_HASH_CONTEXT Context,
     _In_ PWSTR CommandLine
+    );
+
+HRESULT
+PerfectHashContextSaveKeysSubsetPath(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ ULONG NumberOfArguments,
+    _In_reads_(NumberOfArguments) LPWSTR *ArgvW
     );
 
 extern PERFECT_HASH_CONTEXT_APPLY_THREADPOOL_PRIORITIES

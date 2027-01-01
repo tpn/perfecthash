@@ -1134,73 +1134,6 @@ Return Value:
     return;
 }
 
-VOID
-AppendCsvFieldToCharBuffer(
-    _Inout_ PCHAR *BufferPointer,
-    _In_reads_(Count) PCWSTR Source,
-    _In_ SIZE_T Count,
-    _In_ BOOLEAN Quote
-    )
-{
-    PCHAR First = *BufferPointer;
-    PCHAR End = First;
-    PCHAR Next;
-    PCHAR Dest;
-    SIZE_T Quotes = 0;
-#ifdef PH_WINDOWS
-    INT Bytes;
-#endif
-
-    //
-    // Convert native wide input to UTF-8 before CSV quoting. Preserve
-    // the original bytes supplied by the POSIX argv and path adapters
-    // (see WidenPosixByte).
-    //
-
-#ifdef PH_WINDOWS
-    if (Count) {
-        Bytes = WideCharToMultiByte(CP_UTF8,
-                                    0,
-                                    Source,
-                                    (INT)Count,
-                                    First,
-                                    (INT)Count * 3,
-                                    NULL,
-                                    NULL);
-        ASSERT(Bytes > 0);
-        End += Bytes;
-    }
-#else
-    End = AppendPosixString(First, 4 * Count, Source, Count);
-#endif
-
-    for (Next = First; Next < End; Next++) {
-        if (*Next == '"') {
-            Quotes++;
-        } else if (*Next == ',' || *Next == '\r' || *Next == '\n') {
-            Quote = TRUE;
-        }
-    }
-    if (!Quote && !Quotes) {
-        *BufferPointer = End;
-        return;
-    }
-
-    //
-    // Expand backwards in the reserved row, doubling each literal quote.
-    //
-
-    *BufferPointer = Dest = End + Quotes + 2;
-    *--Dest = '"';
-    while (End > First) {
-        *--Dest = *--End;
-        if (*Dest == '"') {
-            *--Dest = '"';
-        }
-    }
-    *First = '"';
-}
-
 _Use_decl_annotations_
 VOID
 AppendStringToCharBuffer(
@@ -1573,44 +1506,6 @@ Crc32HashString(
     }
 
     if (TrailingBytes) {
-
-#ifdef PERFECTHASH_CPU_BMI2
-
-        //
-        // There are between 1 and 3 bytes remaining at the end of the string.
-        // We can't use _mm_crc32_u32() here directly on the last ULONG as we
-        // will include the bytes past the end of the string, which will be
-        // random and will affect our hash value.  So, we load the last ULONG
-        // then zero out the high bits that we want to ignore via _bzhi_u32().
-        // This ensures that only the bytes that are part of the input string
-        // participate in the hash value calculation.
-        //
-
-        ULONG Last = 0;
-        ULONG HighBits;
-
-        //
-        // (Sanity check we can math.)
-        //
-
-        ASSERT(TrailingBytes >= 1 && TrailingBytes <= 3);
-
-        //
-        // Initialize our HighBits to the number of bits in a ULONG (32),
-        // then subtract the number of bits represented by TrailingBytes.
-        //
-
-        HighBits = sizeof(ULONG) << 3;
-        HighBits -= (TrailingBytes << 3);
-
-        //
-        // Load the last ULONG, zero out the high bits, then hash.
-        //
-
-        Last = _bzhi_u32(*DoubleWord, HighBits);
-        Hash = _mm_crc32_u32(Hash, Last);
-
-#else
         PBYTE Byte;
 
         Byte = (PBYTE)DoubleWord;
@@ -1619,8 +1514,6 @@ Crc32HashString(
             Byte++;
             TrailingBytes--;
         }
-
-#endif
     }
 
     //

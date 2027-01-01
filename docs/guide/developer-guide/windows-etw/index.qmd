@@ -4,7 +4,7 @@ pagetitle: "Windows ETW Tracing (xperf, logman, wpr and WPA)"
 
 # Windows ETW Tracing (`xperf`, `logman`, `wpr` and WPA) {#sec-dev-etw}
 
-On Windows, `PerfectHash.dll` registers an [ETW]{.ph-term-tip data-ph-tip="etw"} provider that reports what each solver graph is doing: hashing keys, [peeling]{.ph-term-tip data-ph-tip="peeling"}, assigning, and registering solutions. Reach for it when a CSV row is too coarse. A trace shows which attempt found each improvement, how long each phase took on which thread, and what the kernel was doing at the same instant.
+On Windows, `PerfectHash.dll` registers an [ETW]{.ph-term-tip data-ph-tip="etw"} provider that reports what each solver graph is doing: hashing keys, [peeling]{.ph-term-tip data-ph-tip="peeling"}, assigning, and registering solutions. Reach for it when you need more detail than the per-table summary from `--JsonOutput`. A trace shows which attempt found each improvement, how long each phase took on which thread, and what the kernel was doing at the same instant.
 
 The provider exists only in Windows builds. Linux, macOS and WebAssembly builds compile every event macro to nothing. For those platforms use the [debugger and profiling walkthrough](../debugger-walkthrough/index.qmd).
 
@@ -173,7 +173,7 @@ If you add a writer, treat both as per-call firehoses. A lookup costs a few nano
 | `--FindBestGraph` | All of the above plus `GraphFoundEvent`, `GraphFoundNewBestEvent`, `GraphFoundEqualBestEvent` and page counts. |
 | `--FixedAttempts` or `--TargetNumberOfSolutions` without `--FindBestGraph` | `GraphFoundEvent` for each solved graph. No best or equal-best events. |
 | `--GraphImpl=1` or `2` | No `GraphIsAcyclicEvent`. The write in `GraphImpl1.c` is commented out and implementation 2 reuses that routine. |
-| `Chm02` (CUDA) | `GraphFound*` events from the shared registration code. The device phases do not write hash, acyclic or assign events. Use the `Cu*Microseconds` CSV fields for those. |
+| `Chm02` (CUDA) | `GraphFound*` events from the shared registration code. The device phases do not write hash, acyclic or assign events. Use the `cu_*_microseconds` fields in the JSONL summary for those. |
 
 ## Event and payload reference {#sec-etw-events}
 

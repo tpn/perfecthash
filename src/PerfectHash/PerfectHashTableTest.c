@@ -487,8 +487,7 @@ Return Value:
 
     //
     // If the number of warmups, attempts, or iterations indicate 0, use default
-    // values.  We update the corresponding value in the table structure such
-    // that the .csv row generation logic picks up whatever value was used.
+    // values and record the effective settings in the table.
     //
 
     Warmups = Table->BenchmarkWarmups;

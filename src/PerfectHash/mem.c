@@ -9,7 +9,7 @@ Module Name:
 
 Abstract:
 
-    Count matching prefix bytes when validating CSV headers.
+    Count matching prefix bytes in two buffers.
 
 --*/
 

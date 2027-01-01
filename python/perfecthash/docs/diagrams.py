@@ -829,7 +829,7 @@ def build_dev_phases_partial() -> str:
         y=row7_y,
         w=482.0,
         accent="amber",
-        title="7a. Generated project, .pht1 mmap file & CSV row",
+        title="7a. Project, .pht1 file & optional JSONL",
         compact=True,
     )
     desktop.draw_card(
@@ -902,7 +902,7 @@ def build_dev_phases_partial() -> str:
                 "amber",
                 "6a. Save generated project & .pht1",
                 "FileWorkCallbackChm01()",
-                ("Write C/C++17/Rust sources,", ".pht1 table, and CSV row."),
+                ("Write C/C++17/Rust sources,", ".pht1 table and optional JSONL."),
                 "or Online API (No File I/O)",
                 True,
             ),
@@ -1100,11 +1100,11 @@ def build_dev_swimlane_offline_partial() -> str:
         y=row7_y,
         w=w0 - 2 * pad,
         accent="blue",
-        title="7. Self-test table & write CSV",
+        title="7. Test table & report result",
         code="TestPerfectHashTable()",
         lines=(
             "Probe solved table across all keys and",
-            "append the benchmark CSV summary row.",
+            "write JSONL with --JsonOutput.",
         ),
     )
 
@@ -1167,9 +1167,9 @@ def build_dev_swimlane_offline_partial() -> str:
             (
                 "File Work Pool -> Main Thread",
                 "amber",
-                "5. Truncate EOF, test & write CSV",
+                "5. Truncate EOF, test & report",
                 "CloseFileChm01() -> TestPerfectHashTable",
-                ("Trim to NumberOfBytesWritten and", "record benchmark CSV timings."),
+                ("Trim to NumberOfBytesWritten and", "write JSONL with --JsonOutput."),
                 None,
                 False,
             ),
@@ -2029,7 +2029,8 @@ DIAGRAM_LLM_SUMMARIES = {
         "4a. CPU solve (`GraphEnterSolvingLoop`) or 4b. CUDA GPU solve "
         "(`SolveChm02Graph` -> `MaterializeChm02Winner`) -> "
         "5. Host verify (`GraphVerify`) -> split into "
-        "6a. Offline CLI (`FileWorkCallbackChm01` -> project, `.pht1`, CSV) vs "
+        "6a. Offline CLI (`FileWorkCallbackChm01` -> project, `.pht1`) and "
+        "optional `--JsonOutput` vs "
         "6b. Online JIT (`PhOnlineJitCompileTable` -> `PhOnlineJitIndex32Batch`).]"
     ),
     "_dev-swimlane-offline.qmd": (
@@ -2038,7 +2039,7 @@ DIAGRAM_LLM_SUMMARIES = {
         " `PrepareFileChm01` overlaps concurrently with `GraphEnterSolvingLoop`; on"
         " `SucceededEvent`, Main Thread queues `Save` while running `GraphVerify`, then"
         " queues `CloseFileChm01` (truncating to `NumberOfBytesWritten`) and runs"
-        " `TestPerfectHashTable` + CSV output.]"
+        " `TestPerfectHashTable` + optional JSONL output.]"
     ),
     "_dev-swimlane-online.qmd": (
         "[Diagram: Online JIT swimlanes (Caller | Online Context | Solver Workers |"

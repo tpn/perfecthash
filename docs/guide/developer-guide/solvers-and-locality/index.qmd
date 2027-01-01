@@ -142,7 +142,7 @@ More attempts rarely help when the key set is dense with repeated differences. W
 
 ### Reproducing a solve {#sec-solvers-reproduce}
 
-A table's CSV row and its `TABLE_INFO_ON_DISK` record the winning seeds. Pass them back with `--Seeds` to rebuild the identical table. `--DisableOddSeeds` (alias `--UseRawSeeds`) turns normalization off. It exists for A/B experiments and for reproducing seed streams from before normalization was added.
+Find the winning seeds in `TABLE_INFO_ON_DISK` or in the `seeds` array written by `--JsonOutput`. Pass them back with `--Seeds` to rebuild the identical table. `--DisableOddSeeds` (alias `--UseRawSeeds`) turns normalization off. It exists for A/B experiments and for reproducing seed streams from before normalization was added.
 
 ## FastRange bank sizing {#sec-solvers-fastrange}
 
@@ -278,7 +278,7 @@ PerfectHashCreate "$keys" "$PWD/auto" Chm01 MultiplyXorShiftMultiplyRX And 1 \
     --FastRangeAsymmetryPreset=Auto
 ```
 
-`bank1_elements` and `bank2_elements` in the generated `*_CppHeaderOnly.hpp` give the final dimensions. The CSV field `UsedAssigned16` reports whether the output uses 16-bit entries. If a first-graph-wins search exhausts `--MaxSolveAttempts`, try another hash or a higher limit at the same geometry.
+`bank1_elements` and `bank2_elements` in the generated `*_CppHeaderOnly.hpp` give the final dimensions. The JSONL boolean `used_assigned16` reports whether the output uses 16-bit entries. If a first-graph-wins search exhausts `--MaxSolveAttempts`, try another hash or a higher limit at the same geometry.
 
 ### Measured lookups {#sec-solvers-measured}
 
@@ -425,6 +425,6 @@ CompactPilot is not a `PerfectHashCreate` algorithm. `PERFECT_HASH_ALGORITHM_TAB
 ## Changing a solver {#sec-solvers-changing}
 
 - Keep `GraphSolver.hpp` and the CUDA hash templates in step. A table solved on the GPU must verify on the CPU.
-- A new coverage objective needs an enum entry, a comparison in `RegisterSolved`, a CSV column, and an ETW field if the objective should appear in traces. See [adding events](../windows-etw/index.qmd#sec-etw-adding).
+- A new coverage objective needs an enum entry, a comparison in `RegisterSolved` and a test for the winning `best_coverage_value` in JSONL. Add an ETW field if the objective should appear in traces. See [adding events](../windows-etw/index.qmd#sec-etw-adding).
 - Do not add guards that restrict a feature to one worker. Solver state that several graphs share must be made per-graph or locked.
 - Run the fast tests and the CLI tests in [the test matrix](../testing-and-release/index.qmd#sec-testing-matrix). When you touch `RegisterSolved` or the shortlist, also run a find-best solve at high concurrency and compare the winning seeds across repeated runs. The default Philox generator with a fixed `--RngSeed` gives each graph the same seed stream every run.

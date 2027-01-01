@@ -117,7 +117,7 @@ class _CreateOptions(BaseModel):
     binary_only: bool = False
     index_only: bool = False
     skip_test_after_create: bool = False
-    disable_csv_output_file: bool = False
+    json_output: Path | str | None = None
     do_not_try_use_hash16_impl: bool = False
     use_bipartite_graph: bool = False
     use_fast_range: bool = True
@@ -151,6 +151,15 @@ class _CreateOptions(BaseModel):
     fast_range_bank2_elements: _Count | None = None
     use_cache_skew: bool = False
     disable_cache_skew: bool = False
+
+    @field_validator("json_output")
+    @classmethod
+    def validate_json_output(cls, value: Path | str | None) -> Path | str | None:
+        if value is not None:
+            path = str(value)
+            if not path or "\r" in path or "\n" in path:
+                raise ValueError("expected '-' or a nonempty path without line breaks")
+        return value
 
     @field_validator("best_coverage_type")
     @classmethod
@@ -501,5 +510,3 @@ class BulkCreateRequest(_CreateOptions):
     keys_dir: Path
     text_keys: bool = False
     quiet: bool = False
-    omit_csv_row_if_table_create_failed: bool = False
-    omit_csv_row_if_table_create_succeeded: bool = False

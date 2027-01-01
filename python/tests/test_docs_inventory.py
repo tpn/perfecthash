@@ -18,7 +18,7 @@ import typer
 from typer.testing import CliRunner
 
 import perfecthash
-from perfecthash.docs import c_headers, inventory, site
+from perfecthash.docs import c_headers, inventory, native, site
 from perfecthash.docs.research_tooltips import RESEARCH_TOOLTIPS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -212,6 +212,8 @@ def test_errors_against_message_compiler(catalog: dict[str, Any]) -> None:
 def test_flag_aliases_and_reserved_slots(catalog: dict[str, Any]) -> None:
     flags = _named(catalog["flags"])
     assert flags["MinAttempts"]["ordinal"] == 4
+    for name in ("MinAttempts", "RngSeed", "FileWorkThreadpoolPriority", "Seeds"):
+        assert flags[name]["cli"]
     assert flags["JitMaxIsa"]["declarations"][0]["width"] == 3
     assert flags["JitIndex2"]["cli"]
     assert not flags["PreserveKeyOrder"]["cli"]
@@ -223,6 +225,35 @@ def test_flag_aliases_and_reserved_slots(catalog: dict[str, Any]) -> None:
     assert "PH_MSG_PERFECT_HASH_USAGE_CONTINUED_1" in flags["Jit"]["usage_sources"]
     assert "PH_MSG_PERFECT_HASH_USAGE" in flags["Bipartite"]["usage_sources"]
     assert not any(name.startswith(("Unused", "Reserved")) for name in flags)
+
+
+def test_programmatic_create_parameters(tmp_path: Path) -> None:
+    header = tmp_path / "include/PerfectHash/PerfectHash.h"
+    header.parent.mkdir(parents=True)
+    header.write_text(
+        "#define TABLE_CREATE_PARAMETER_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY) "
+        "FIRST_ENTRY(JsonOutput) ENTRY(ResultsCallback) LAST_ENTRY(OtherCallback)\n",
+        encoding="utf-8",
+    )
+    source = tmp_path / "src/PerfectHash"
+    source.mkdir(parents=True)
+    for file in (
+        "PerfectHashContext.h",
+        "PerfectHashTable.h",
+        "PerfectHashKeys.h",
+        "PerfectHashErrors.mc",
+    ):
+        (source / file).touch()
+    (source / "ExtractArg.c").write_text(
+        "if (IS_EQUAL(JsonOutput)) { SET_PARAM_ID(JsonOutput); }\n"
+        "if (IS_EQUAL(ResultsCallback)) { return PH_E_INVALID_COMMANDLINE_ARG; }\n"
+        "// IS_EQUAL(OtherCallback)\n",
+        encoding="utf-8",
+    )
+    flags = _named(native.flags(tmp_path))
+    assert flags["JsonOutput"]["cli"]
+    assert not flags["ResultsCallback"]["cli"]
+    assert not flags["OtherCallback"]["cli"]
 
 
 def test_etw_references(catalog: dict[str, Any]) -> None:

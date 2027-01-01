@@ -337,7 +337,7 @@ app.get("/api/platform", (_req, res) => {
   });
 });
 
-// The native CSV and table writers require a single writer. A dropped HTTP
+// Only one process should write to a table or JSONL file at once. A dropped HTTP
 // connection does not mean the previous child has exited.
 let createRunning = false;
 

@@ -1,7 +1,8 @@
 # Copyright (c) 2026 PerfectHash contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Check file-backed hot subset training with old and new creator reports."""
+"""Check file-backed hot subset training and reported subset size."""
 
+import json
 import os
 import struct
 import sys
@@ -62,6 +63,10 @@ class SolveTests(unittest.TestCase):
         # Include the prefix and leave space for a four-byte WCHAR.
         self.assertTrue(solve.fits_inline(["app", arg(16382)], False))
         self.assertFalse(solve.fits_inline(["app", arg(16383)], False))
+        # The saved command includes separators around the telemetry option.
+        report = "--JsonOutput=".ljust(16379, "x")
+        self.assertTrue(solve.fits_inline(["app", report, arg(16382)], False))
+        self.assertFalse(solve.fits_inline(["app", report + "x", arg(16382)], False))
         # Quoted app name with a supplementary character occupies six
         # UTF-16 units. A single space precedes the subset argument.
         self.assertTrue(solve.fits_inline(["a \U00010000", arg(32759)], True))
@@ -79,19 +84,25 @@ class SolveTests(unittest.TestCase):
                 for arg in command
                 if str(arg).startswith("--BestCoverageType=")
             )
-            column = value = ""
+            count = 0
             if directory.name == "Subset":
                 arg = command[-1]
                 self.assertTrue(arg.startswith("--KeysSubset=@"))
                 path = Path(arg.split("@", 1)[1])
                 self.assertEqual(path.read_bytes(), struct.pack("<3200I", *probes))
-                column = "NumberOfKeysInSubset,"
-                value = f"{reported},"
-            (directory / "report.csv").write_text(
-                "TableCreateResult,BestCoverageType,NumberOfSolutionsFound,"
-                f"{column}NumberOfVertices,Seed1,Seed2,Seed3\n"
-                f"S_OK,{predicate},2,{value}70000,1,3,7\n"
-            )
+                count = reported
+            report = directory / "results.jsonl"
+            self.assertIn(f"--JsonOutput={report}", command)
+            row = {
+                "table_create_result": "S_OK",
+                "best_coverage_type": predicate,
+                "number_of_solutions_found": 2,
+                "number_of_keys_in_subset": count,
+                "number_of_vertices": 70000,
+                "number_of_seeds": 3,
+                "seeds": [1, 3, 7],
+            }
+            report.write_text(json.dumps(row) + "\n", encoding="utf-8")
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -120,7 +131,9 @@ class SolveTests(unittest.TestCase):
 
                 reported = len(probes)
                 solve.main()
-                self.assertEqual(int(result.read_text().splitlines()[2]), keys[-1])
+                lines = result.read_text().splitlines()
+                self.assertEqual(lines[:2], ["70000 1 3 7"] * 2)
+                self.assertEqual(int(lines[2]), keys[-1])
 
 
 if __name__ == "__main__":

@@ -5,7 +5,6 @@
 
 import argparse
 import array
-import csv
 import ctypes
 import hashlib
 import json
@@ -166,6 +165,7 @@ def command(exe, case, devices, keys, output):
         f"--CuConcurrency={width}",
         "--CuDevices=" + ",".join(map(str, devices)),
         "--NoFileIo",
+        f"--JsonOutput={output / 'results.jsonl'}",
         "--SkipTestAfterCreate",
         MODES[case.mode],
         *([] if case.kind == "cyclic" else [f"--MaxSolveAttempts={case.limit}"]),
@@ -180,15 +180,50 @@ def command(exe, case, devices, keys, output):
     ]
 
 
+def read_results(stream, command):
+    def unique_fields(pairs):
+        row = dict(pairs)
+        if len(row) != len(pairs):
+            raise ValueError("duplicate JSON field")
+        return row
+
+    for line in stream:
+        if not line.endswith("\n"):
+            raise ValueError("incomplete JSONL record")
+        row = json.loads(line, object_pairs_hook=unique_fields)
+        if not isinstance(row, dict):
+            raise ValueError("expected a JSON object")
+        check_fields(
+            row, {"schema_version": 1, "type": "table_result", "command": command}
+        )
+        yield row
+
+
 def read_row(folder):
-    files = list(folder.glob("PerfectHashTableCreate*.csv"))
-    if len(files) != 1:
-        raise ValueError(f"expected one result CSV, found {len(files)}")
-    with files[0].open(newline="") as stream:
-        header, values = csv.reader(stream, strict=True)
-    if len(set(header)) != len(header) or len(header) != len(values):
-        raise ValueError("duplicate or mismatched CSV columns")
-    return {k: values[i].strip() for i, k in enumerate(header)}
+    with (folder / "results.jsonl").open(encoding="utf-8") as stream:
+        (row,) = read_results(stream, "table_create")
+    return row
+
+
+def integer(row, key):
+    value = row[key]
+    if type(value) is not int:
+        raise ValueError(f"{key}: expected an integer, got {value!r}")
+    return value
+
+
+def check_fields(row, expected):
+    for key, value in expected.items():
+        actual = row.get(key)
+        if type(actual) is not type(value) or actual != value:
+            raise ValueError(f"{key}: expected {value!r}, got {actual!r}")
+
+
+def read_seeds(row):
+    seeds = row["seeds"]
+    if not isinstance(seeds, list) or any(type(seed) is not int for seed in seeds):
+        raise ValueError("expected an array of integer seeds")
+    return seeds
 
 
 def winning_seeds(case, attempt):
@@ -233,27 +268,24 @@ def winning_seeds(case, attempt):
 def validate(row, case, devices, code, shard=None):
     """Accept negative controls only with their exact status and complete work."""
 
-    def number(key):
-        return int(row[key], 0)
-
     winner = case.kind in ("uniform", "winner")
     prefix = case.kind == "prefix"
     fixed = case.kind == "cyclic"
     edges, vertices = case.dimensions
-    attempts = number("Attempts")
+    attempts = integer(row, "attempts")
     position = attempts
     if shard is not None:
         rank, width = shard
         position = 1 + rank + (attempts - 1) * width
         if winner and position != FIRST_WIN:
             raise ValueError("wrong global winning position")
-    warp = number("WarpVertexCollisionFailures")
-    cyclic = number("CyclicGraphFailures")
-    highest = number("HighestDeletedEdgesCount")
-    solve = number("SolveMicroseconds")
-    verify = number("CuVerifyMicroseconds")
+    warp = integer(row, "warp_vertex_collision_failures")
+    cyclic = integer(row, "cyclic_graph_failures")
+    highest = integer(row, "highest_deleted_edges_count")
+    solve = integer(row, "solve_microseconds")
+    verify = integer(row, "cu_verify_microseconds")
     seed_count = 5 if case.kind == "uniform" else 3
-    seeds = [number(f"Seed{i}") for i in range(1, seed_count + 1)]
+    seeds = read_seeds(row)
     if code != (130 if prefix else 0):
         raise ValueError(f"unexpected process exit {code}")
     if not 1 <= attempts <= case.limit:
@@ -266,87 +298,79 @@ def validate(row, case, devices, code, shard=None):
         raise ValueError(f"unexpected solve timer {solve}")
     offset = 0
     if winner:
-        if verify <= 0 or number("VerifyMicroseconds") <= 0:
+        if verify <= 0 or integer(row, "verify_microseconds") <= 0:
             raise ValueError("missing GPU verification")
         predicted, offset = winning_seeds(case, position)
         if seeds != predicted:
             raise ValueError("invalid winning seeds")
-    elif verify or number("VerifyMicroseconds") or any(seeds):
+    elif verify or integer(row, "verify_microseconds") or seeds:
         raise ValueError("unexpected winner in negative control")
 
-    if not winner and row["TableCreateResult"] == "Unknown":
-        raise ValueError(
-            "unknown negative control status, build with "
-            "PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS=ON"
-        )
     status = PREFIX_LIMIT if prefix else NO_SOLUTION
     expected = {
-        "Algorithm": "Chm02",
-        "HashFunction": case.algorithm,
-        "MaskFunction": "And",
-        "RngName": "Philox43210",
-        "RngFlags": 0,
-        "RngStartSeed": case.seed,
-        "RngStartSubsequence": 0,
-        "RngStartOffset": 0,
-        "RngWinningSeed": case.seed if winner else 0,
-        "RngWinningSubsequence": position if winner else 0,
-        "RngWinningOffset": 0,
-        "RngWinningCurrentOffset": offset,
-        "NumberOfKeys": case.size,
-        "NumberOfEdges": edges,
-        "NumberOfVertices": vertices,
-        "MaximumConcurrency": len(devices),
-        "FixedAttempts": case.limit if fixed else 0,
-        "MinAttempts": 0,
-        "MaxAttempts": 0,
-        "FirstGraphWins": "N" if fixed else "Y",
-        "NumberOfUserSeeds": 0,
-        "NumberOfSeeds": seed_count,
-        "SolutionFound": "Y" if winner else "N",
-        "TableCreateResult": "S_OK" if winner else status,
-        "SuccessfulAttempts": int(winner),
-        "NumberOfSolutionsFound": int(winner),
-        "AttemptThatFoundBestGraph": attempts if winner else 0,
-        "FailedAttempts": attempts - int(winner),
-        "VertexCollisionFailures": 0,
-        "GpuAndCpuAddKeysSuccess": 0,
-        "GpuAndCpuIsAcyclicSuccess": 0,
-        "GpuAddKeysSuccessButCpuAddKeysFailures": 0,
-        "GpuIsAcyclicButCpuIsCyclicFailures": 0,
-        "LowMemory": "N",
-        "OutOfMemory": "N",
-        "OtherMemoryIssue": "N",
+        "algorithm": "Chm02",
+        "hash_function": case.algorithm,
+        "mask_function": "And",
+        "rng_name": "Philox43210",
+        "rng_flags": 0,
+        "rng_start_seed": case.seed,
+        "rng_start_subsequence": 0,
+        "rng_start_offset": 0,
+        "rng_winning_seed": case.seed if winner else 0,
+        "rng_winning_subsequence": position if winner else 0,
+        "rng_winning_offset": 0,
+        "rng_winning_current_offset": offset,
+        "number_of_keys": case.size,
+        "number_of_edges": edges,
+        "number_of_vertices": vertices,
+        "maximum_concurrency": len(devices),
+        "fixed_attempts": case.limit if fixed else 0,
+        "min_attempts": 0,
+        "max_attempts": 0,
+        "first_graph_wins": not fixed,
+        "number_of_user_seeds": 0,
+        "user_seeds": [],
+        "number_of_seeds": seed_count,
+        "solution_found": winner,
+        "table_create_result": "S_OK" if winner else status,
+        "number_of_solutions_found": int(winner),
+        "attempt_that_found_best_graph": attempts if winner else 0,
+        "failed_attempts": attempts - int(winner),
+        "vertex_collision_failures": 0,
+        "gpu_and_cpu_add_keys_success": 0,
+        "gpu_and_cpu_is_acyclic_success": 0,
+        "gpu_add_keys_success_but_cpu_add_keys_failures": 0,
+        "gpu_is_acyclic_but_cpu_is_cyclic_failures": 0,
+        "low_memory": False,
+        "out_of_memory": False,
+        "other_memory_issue": False,
     }
     if fixed:
         expected.update(
-            Attempts=case.limit,
-            CyclicGraphFailures=case.limit,
-            HighestDeletedEdgesCount={256: 1040728, 1024: 1040787, 4096: 1041420}[
+            attempts=case.limit,
+            cyclic_graph_failures=case.limit,
+            highest_deleted_edges_count={256: 1040728, 1024: 1040787, 4096: 1041420}[
                 case.limit
             ],
         )
     elif case.kind != "uniform":
-        expected["Attempts"] = case.limit
+        expected["attempts"] = case.limit
         if shard is None:
             expected.update(
-                WarpVertexCollisionFailures=1863,
-                CyclicGraphFailures=2408127,
-                HighestDeletedEdgesCount=12284,
+                warp_vertex_collision_failures=1863,
+                cyclic_graph_failures=2408127,
+                highest_deleted_edges_count=12284,
             )
         elif len(WARP_FAILURES) % width == 0:
             expected.update(
-                WarpVertexCollisionFailures=sum(WARP_FAILURES[rank::width]),
-                HighestDeletedEdgesCount=max(MOST_DELETED[rank::width]),
+                warp_vertex_collision_failures=sum(WARP_FAILURES[rank::width]),
+                highest_deleted_edges_count=max(MOST_DELETED[rank::width]),
             )
         if winner:
-            expected.update(Seed1=1826357255, Seed2=1890374585, Seed3=286396928)
+            expected["seeds"] = [1826357255, 1890374585, 286396928]
     else:
-        expected["KeysBitmapFlagsHasZero"] = "Y"
-    for key, value in expected.items():
-        actual = number(key) if isinstance(value, int) else row[key]
-        if actual != value:
-            raise ValueError(f"{key}: expected {value}, got {actual}")
+        expected["keys_bitmap_has_zero"] = True
+    check_fields(row, expected)
     return {
         "attempts": attempts,
         "vertices": vertices,
@@ -390,8 +414,8 @@ def environment(lib):
 
 def checked_row(directory, args):
     row = read_row(directory)
-    # The Linux compatibility layer currently concatenates argv without spaces.
-    if row["KeysFullPath"] != args[1] or row["CommandLineW"] not in (
+    # Some baseline builds concatenated argv without spaces on Linux.
+    if row["keys_full_path"] != args[1] or row["command_line"] not in (
         "".join(args),
         " ".join(args),
     ):
@@ -704,14 +728,9 @@ def check_environment():
         raise ValueError("disable CUDA_LAUNCH_BLOCKING before timing")
 
 
-def check_paths(keys, output, executables):
-    # PerfectHashCreate quotes CommandLineW without escaping internal quotes.
-    for path in (keys, output, *executables):
-        if '"' in str(path):
-            raise ValueError(f"unsupported double quote in command path: {path}")
-    # PerfectHashCreate writes KeysFullPath as an unquoted field.
-    if any(c in str(keys) for c in ",\r\n"):
-        raise ValueError(f"unsupported CSV delimiter in keys path: {keys!s}")
+def check_output(output):
+    if any(c in str(output) for c in "\r\n"):
+        raise ValueError("newlines are invalid in --JsonOutput")
 
 
 def main():
@@ -727,7 +746,7 @@ def main():
     builds = {"candidate": args.exe.resolve()}
     if args.baseline_exe:
         builds["baseline"] = args.baseline_exe.resolve()
-    check_paths(keys, output, builds.values())
+    check_output(output)
     files = [Path(__file__).resolve()]
     lib_dirs = {}
     for name, exe in builds.items():

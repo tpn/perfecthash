@@ -297,7 +297,7 @@ static LONG Assignments;
 static LONG Registrations;
 static LONG FullScans;
 static LONG Timestamps;
-static ULONGLONG FirstAssignmentElapsed;
+static BOOLEAN FirstAssignmentUnstamped;
 
 static
 HRESULT
@@ -321,21 +321,11 @@ CountAssignment(
 
     Assignments++;
     if (Assignments == 1 && Context->MaxNumberOfEqualBestGraphs) {
-        HRESULT Result;
-
         //
-        // Make the first promotion span a timer tick.  The winner's
-        // elapsed time must include its deferred assignment.
+        // The winner's timestamp must include deferred assignment.
         //
 
-#ifdef PH_WINDOWS
-        Sleep(25);
-#else
-        usleep(25000);
-#endif
-        Result = OriginalAssign(Graph);
-        FirstAssignmentElapsed = GetTickCount64() - Context->StartMilliseconds;
-        return Result;
+        FirstAssignmentUnstamped = (Graph->SolvedTime.AsULongLong == 0);
     }
     return OriginalAssign(Graph);
 }
@@ -1091,7 +1081,7 @@ Search(
     Registrations = 0;
     FullScans = 0;
     Timestamps = 0;
-    FirstAssignmentElapsed = 0;
+    FirstAssignmentUnstamped = FALSE;
     DeadlineMode = Mode;
     Entries = 0;
     OriginalEnter = GraphInterface.EnterSolvingLoop;
@@ -1291,11 +1281,8 @@ Search(
                      Snapshot->Coverage.SolutionNumber) != 1)) {
         goto End;
     }
-    if (StopOnTies &&
-        (!FirstAssignmentElapsed ||
-         Context->BestGraphInfo[0].ElapsedMilliseconds <
-             FirstAssignmentElapsed)) {
-        fprintf(stderr, "Winner timestamp precedes assignment\n");
+    if (StopOnTies && (!FirstAssignmentUnstamped || !Timestamps)) {
+        fprintf(stderr, "Missing or premature winner timestamp\n");
         goto End;
     }
     if (StopOnTies && (Snapshot->Solutions != 3 ||
@@ -1351,27 +1338,26 @@ Search(
             goto End;
         }
     }
-    if (!Geometry->Fallback && Solve != SolveEager &&
-        Snapshot->NewBest <= MAX_BEST_GRAPH_INFO) {
-        PBEST_GRAPH_INFO Winner;
+    if (!Geometry->Fallback && Solve != SolveEager) {
+        PERFECT_HASH_TABLE_CREATE_RESULTS Winner;
         LONGLONG Attempt;
-        INT Difference;
+        ULONG BestGraphNumber;
 
-        Winner = &Context->BestGraphInfo[Snapshot->NewBest - 1];
         if (Solver16) {
             Attempt = Snapshot->Coverage16.Attempt;
-            Difference = memcmp(&Winner->Coverage16,
-                                &Snapshot->Coverage16,
-                                sizeof(Snapshot->Coverage16));
+            BestGraphNumber = Snapshot->Coverage16.BestGraphNumber;
         } else {
             Attempt = Snapshot->Coverage.Attempt;
-            Difference = memcmp(&Winner->Coverage,
-                                &Snapshot->Coverage,
-                                sizeof(Snapshot->Coverage));
+            BestGraphNumber = Snapshot->Coverage.BestGraphNumber;
         }
-        if (!Attempt || Winner->Attempt != Attempt || Difference ||
-            Winner->EqualCount != Snapshot->CurrentEqual ||
-            memcmp(Winner->Seeds, Snapshot->Seeds,
+        if (Table->Vtbl->GetCreateResults(Table, sizeof(Winner), &Winner) !=
+                S_OK ||
+            !Attempt ||
+            Winner.AttemptThatFoundBestGraph != (ULONGLONG)Attempt ||
+            BestGraphNumber != (ULONG)Snapshot->NewBest ||
+            Winner.EqualBestGraphCount != (ULONGLONG)Snapshot->EqualBest ||
+            Winner.NumberOfSeeds != Snapshot->NumberOfSeeds ||
+            memcmp(Winner.Seeds, Snapshot->Seeds,
                    Snapshot->NumberOfSeeds * sizeof(ULONG)) != 0) {
             goto End;
         }

@@ -689,7 +689,7 @@ GraphCuSupportsAsymmetricBipartite(
 EXTERN_C
 HOST
 HRESULT
-GraphCuAddKeysV3(
+GraphCuAddKeysV4(
     _In_ PGRAPH Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -2923,7 +2923,7 @@ GraphCuAssignLink64(
 EXTERN_C
 HOST
 HRESULT
-GraphCuIsAcyclicV3(
+GraphCuIsAcyclicV4(
     _In_ PGRAPH Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -3031,7 +3031,7 @@ GraphCuIsAcyclicV3(
 EXTERN_C
 HOST
 HRESULT
-GraphCuAssignV3(
+GraphCuAssignV4(
     _In_ PGRAPH Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -3092,7 +3092,7 @@ GraphCuAssignV3(
 EXTERN_C
 HOST
 HRESULT
-GraphCuVerifyV3(
+GraphCuVerifyV4(
     _In_ PGRAPH Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,

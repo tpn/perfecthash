@@ -897,8 +897,6 @@ const BYTE NumberOfContextObjectPrefixes = ARRAYSIZE(ContextObjectPrefixes);
 
 const UNICODE_STRING No = RCS(L"No.\n");
 const UNICODE_STRING Yes = RCS(L"Yes.\n");
-const UNICODE_STRING CsvSuffix = RCS(L".csv");
-const UNICODE_STRING CsvExtension = RCS(L"csv");
 const UNICODE_STRING KeysExtension = RCS(L"keys");
 const UNICODE_STRING DotKeysSuffix = RCS(L".keys");
 const UNICODE_STRING DotTableSuffix = RCS(L".pht1");
@@ -908,20 +906,6 @@ const UNICODE_STRING NullUnicodeString = RCS(L"");
 const UNICODE_STRING KeysWildcardSuffix = RCS(L"*.keys");
 const UNICODE_STRING TableValuesSuffix = RCS(L"_TableValues_");
 const UNICODE_STRING TableValuesExtension = RCS(L"bin");
-
-#ifndef PH_ONLINE_ONLY
-const UNICODE_STRING PerfectHashBulkCreateCsvBaseName =
-    RCS(L"PerfectHashBulkCreate");
-
-const UNICODE_STRING PerfectHashBulkCreateBestCsvBaseName =
-    RCS(L"PerfectHashBulkCreateBest");
-
-const UNICODE_STRING PerfectHashTableCreateCsvBaseName =
-    RCS(L"PerfectHashTableCreate");
-
-const UNICODE_STRING PerfectHashTableCreateBestCsvBaseName =
-    RCS(L"PerfectHashTableCreateBest");
-#endif // PH_ONLINE_ONLY
 
 const STRING NullString = RCS("");
 const STRING DotExeSuffixA = RCS(".exe");
@@ -1424,8 +1408,9 @@ const PERFECT_HASH_TABLE_VTBL PerfectHashTableInterface = {
     NULL,   // HashEx
     NULL,   // SeededHashEx
     NULL,   // SeededHash16Ex
+    &PerfectHashTableGetCreateResults,
 };
-VERIFY_VTBL_SIZE(PERFECT_HASH_TABLE, 22);
+VERIFY_VTBL_SIZE(PERFECT_HASH_TABLE, 23);
 
 //
 // Rtl

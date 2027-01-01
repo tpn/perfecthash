@@ -854,8 +854,7 @@ Return Value:
 
     //
     // Capture the maximum traversal depth, number of empty vertices, and graph
-    // collisions during assignment.  (These are used in the .csv output, hence
-    // the duplication between the table and graph structs.)
+    // collisions during assignment before releasing the winning graph.
     //
 
     Table->MaximumGraphTraversalDepth = Graph->MaximumTraversalDepth;
@@ -2196,12 +2195,6 @@ Return Value:
     }
 
     //
-    // Final step: set the global _dtoa_Allocator.
-    //
-
-    _dtoa_Allocator = Context->Allocator;
-
-    //
     // If this traps, expand the number of pages being used for the buffer.
     // (Grep for 'NumberOfPagesForConsoleBuffer'.)
     //
@@ -2261,8 +2254,6 @@ Return Value:
     //
 
 End:
-
-    _dtoa_Allocator = NULL;
 
     return Result;
 }
@@ -2543,6 +2534,13 @@ Return Value:
                 SYS_ERROR(SetEvent);
             }
             break;
+
+        } else if (TableCreateFlags.Silent || Context->State.TelemetryStdout) {
+            //
+            // Interactive commands must not write into a JSONL stream.
+            //
+
+            continue;
 
         } else if (IsRefresh) {
 

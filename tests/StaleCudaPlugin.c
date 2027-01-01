@@ -9,8 +9,8 @@ Module Name:
 
 Abstract:
 
-    Models a stale PerfectHashCuda helper module exporting V2 entry points
-    without V3 entry points so mixed-version ABI rejection can be verified.
+    Models a stale PerfectHashCuda helper module exporting V3 entry points
+    without V4 entry points so mixed-version ABI rejection can be verified.
 
 --*/
 
@@ -38,7 +38,7 @@ typedef void *PVOID;
 
 PH_PLUGIN_EXPORT
 HRESULT
-GraphCuIsAcyclicV2(
+GraphCuIsAcyclicV3(
     _In_ PVOID Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -47,7 +47,7 @@ GraphCuIsAcyclicV2(
 
 PH_PLUGIN_EXPORT
 HRESULT
-GraphCuAddKeysV2(
+GraphCuAddKeysV3(
     _In_ PVOID Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -56,7 +56,7 @@ GraphCuAddKeysV2(
 
 PH_PLUGIN_EXPORT
 HRESULT
-GraphCuAssignV2(
+GraphCuAssignV3(
     _In_ PVOID Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -65,7 +65,7 @@ GraphCuAssignV2(
 
 PH_PLUGIN_EXPORT
 HRESULT
-GraphCuVerifyV2(
+GraphCuVerifyV3(
     _In_ PVOID Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -74,14 +74,14 @@ GraphCuVerifyV2(
 
 PH_PLUGIN_EXPORT
 HRESULT
-GraphCuAssignedCoverageV2(
+GraphCuAssignedCoverageV3(
     _Inout_ PVOID Graph,
     _In_ INT Operation
     );
 
 PH_PLUGIN_EXPORT
 HRESULT
-GraphCuIsAcyclicV2(
+GraphCuIsAcyclicV3(
     _In_ PVOID Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -97,7 +97,7 @@ GraphCuIsAcyclicV2(
 
 PH_PLUGIN_EXPORT
 HRESULT
-GraphCuAddKeysV2(
+GraphCuAddKeysV3(
     _In_ PVOID Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -113,7 +113,7 @@ GraphCuAddKeysV2(
 
 PH_PLUGIN_EXPORT
 HRESULT
-GraphCuAssignV2(
+GraphCuAssignV3(
     _In_ PVOID Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -129,7 +129,7 @@ GraphCuAssignV2(
 
 PH_PLUGIN_EXPORT
 HRESULT
-GraphCuVerifyV2(
+GraphCuVerifyV3(
     _In_ PVOID Graph,
     _In_ ULONG BlocksPerGrid,
     _In_ ULONG ThreadsPerBlock,
@@ -145,7 +145,7 @@ GraphCuVerifyV2(
 
 PH_PLUGIN_EXPORT
 HRESULT
-GraphCuAssignedCoverageV2(
+GraphCuAssignedCoverageV3(
     _Inout_ PVOID Graph,
     _In_ INT Operation
     )

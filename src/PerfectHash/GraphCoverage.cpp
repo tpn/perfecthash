@@ -2196,8 +2196,6 @@ Routine Description:
 
 --*/
 {
-    LONG Count;
-    PBEST_GRAPH_INFO Winner;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type;
 
     if (!Graph->Context || (!Graph->Context->BestGraphShortlistCount &&
@@ -2221,31 +2219,6 @@ Routine Description:
             Graph,
             BestCoverageTypeHighestSimulatedDtlbMissesId
         );
-    }
-
-    //
-    // Preserve the same completed coverage in the final best-graph
-    // record. Only the first MAX_BEST_GRAPH_INFO promotions are saved.
-    //
-
-    Count = Graph->Context->NewBestGraphCount;
-    if (Count > 0 && Count <= MAX_BEST_GRAPH_INFO) {
-        Winner = &Graph->Context->BestGraphInfo[Count - 1];
-        if (Graph->Context->BestGraphShortlistCount &&
-            (ULONGLONG)Winner->Attempt != Graph->Attempt) {
-            //
-            // The timed winner can differ from the last search promotion.
-            // Preserve the primary's original ranking record in that case.
-            //
-
-            return;
-        }
-        if (IsUsingAssigned16(Graph)) {
-            CopyCoverage16(&Winner->Coverage16,
-                           &Graph->Assigned16MemoryCoverage);
-        } else {
-            CopyCoverage(&Winner->Coverage, &Graph->AssignedMemoryCoverage);
-        }
     }
 }
 
@@ -3955,28 +3928,21 @@ Return Value:
     BOOLEAN StopGraphSolving = FALSE;
     BOOLEAN FoundEqualBestGraph = FALSE;
     BOOLEAN IsCoverageValueDouble;
-    ULONG Index;
     ULONG EqualCount = 0;
-    ULONG BestGraphIndex = 0;
     ULONGLONG TargetValue = 0;
     ULONGLONG CoverageValue = 0;
     ULONGLONG BestCoverageValue = 0;
     DOUBLE TargetValueAsDouble = 0.0;
     DOUBLE CoverageValueAsDouble = 0.0;
     DOUBLE BestCoverageValueAsDouble = 0.0;
-    LONG EqualBestGraphIndex = 0;
     LONGLONG Attempt;
     PGRAPH BestGraph;
     ULONGLONG ElapsedMilliseconds;
-    PBEST_GRAPH_INFO BestGraphInfo = NULL;
     PPERFECT_HASH_CONTEXT Context;
     typename Traits::Coverage *Coverage;
     typename Traits::Coverage *CurrentBestCoverage;
     typename Traits::Coverage *PreviousBestCoverage;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID CoverageType;
-
-    static_assert(sizeof(((PBEST_GRAPH_INFO)0)->Seeds) ==
-                  sizeof(((PGRAPH)0)->Seeds));
 
     ASSERT(IsUsingAssigned16(Graph) == Traits::Is16);
 
@@ -4099,7 +4065,6 @@ Return Value:
 
         if (FoundEqualBestGraph) {
             Context->EqualBestGraphCount++;
-            EqualBestGraphIndex = Context->NewBestGraphCount - 1;
         }
     }
 
@@ -4128,18 +4093,8 @@ Return Value:
 
     if (FoundEqualBestGraph) {
 
-        //
-        // If this graph was found to be equal to the current best graph, update
-        // the existing best graph info's equal count.
-        //
-
         ASSERT(!FoundBestGraph);
-        ASSERT(EqualBestGraphIndex >= 0);
-
         EqualCount = ++Context->CurrentBestGraphEqualCount;
-        if (EqualBestGraphIndex < MAX_BEST_GRAPH_INFO) {
-            Context->BestGraphInfo[EqualBestGraphIndex].EqualCount = EqualCount;
-        }
 
         //
         // If we've hit the maximum number of equal graphs, we can stop solving.
@@ -4158,31 +4113,10 @@ Return Value:
         }
         *NewGraphPointer = GraphGetReplacementForNewBest(Graph, BestGraph);
         BestGraph = Context->BestGraph = Graph;
-        BestGraphIndex = (ULONG)Context->NewBestGraphCount++;
         Result = PH_S_USE_NEW_GRAPH_FOR_SOLVING;
         Context->CurrentBestGraphEqualCount = 0;
 
-        Coverage->BestGraphNumber = BestGraphIndex + 1;
-
-        //
-        // If we're still within the limits for the maximum number of best
-        // graphs (captured within our context), then use the relevant element
-        // from that array.
-        //
-
-        if (BestGraphIndex < MAX_BEST_GRAPH_INFO) {
-
-            BestGraphInfo = &Context->BestGraphInfo[BestGraphIndex];
-
-            //
-            // Invariant check: address of BestGraphInfo element in the array
-            // should be less than the address of next element in the struct
-            // (the LowMemoryEvent handle).
-            //
-
-            ASSERT((ULONG_PTR)(BestGraphInfo) <
-                   (ULONG_PTR)(&Context->LowMemoryEvent));
-        }
+        Coverage->BestGraphNumber = (ULONG)++Context->NewBestGraphCount;
     }
 
     //
@@ -4250,26 +4184,6 @@ Return Value:
     if (FAILED(Result)) {
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
         PH_RAISE(Result);
-    }
-
-    //
-    // Save the final predicate after deferred coverage has run. The bounded
-    // history never retains pointers to the graph's scratch arrays.
-    //
-
-    if (BestGraphInfo) {
-        if constexpr (Traits::Is16) {
-            CopyCoverage16(&BestGraphInfo->Coverage16, Coverage);
-        } else {
-            CopyCoverage(&BestGraphInfo->Coverage, Coverage);
-        }
-        BestGraphInfo->Value = CoverageValue;
-        BestGraphInfo->ValueAsDouble = CoverageValueAsDouble;
-        BestGraphInfo->Attempt = Attempt;
-        BestGraphInfo->ElapsedMilliseconds = ElapsedMilliseconds;
-        for (Index = 0; Index < Graph->NumberOfSeeds; Index++) {
-            BestGraphInfo->Seeds[Index] = Graph->Seeds[Index];
-        }
     }
 
     if (FoundBestGraph) {

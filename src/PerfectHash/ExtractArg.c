@@ -262,13 +262,10 @@ TryExtractArgTableCreateFlags(
     DECL_ARG(SkipMemoryCoverageInFirstGraphWinsMode);
     DECL_ARG(TryLargePagesForGraphTableData);
     DECL_ARG(TryLargePagesForGraphEdgeAndVertexArrays);
-    DECL_ARG(OmitCsvRowIfTableCreateFailed);
-    DECL_ARG(OmitCsvRowIfTableCreateSucceeded);
     DECL_ARG(IndexOnly);
     DECL_ARG(UseRwsSectionForTableValues);
     DECL_ARG(DoNotUseRwsSectionForTableValues);
     DECL_ARG(UseNonTemporalAvx2Routines);
-    DECL_ARG(DisableCsvOutputFile);
     DECL_ARG(ClampNumberOfEdges);
     DECL_ARG(UseOriginalSeededHashRoutines);
     DECL_ARG(HashAllKeysFirst);
@@ -340,12 +337,9 @@ TryExtractArgTableCreateFlags(
     SET_FLAG_AND_RETURN_IF_EQUAL(SkipMemoryCoverageInFirstGraphWinsMode);
     SET_FLAG_AND_RETURN_IF_EQUAL(TryLargePagesForGraphTableData);
     SET_FLAG_AND_RETURN_IF_EQUAL(TryLargePagesForGraphEdgeAndVertexArrays);
-    SET_FLAG_AND_RETURN_IF_EQUAL(OmitCsvRowIfTableCreateFailed);
-    SET_FLAG_AND_RETURN_IF_EQUAL(OmitCsvRowIfTableCreateSucceeded);
     SET_FLAG_AND_RETURN_IF_EQUAL(IndexOnly);
     SET_FLAG_AND_RETURN_IF_EQUAL(UseRwsSectionForTableValues);
     SET_FLAG_AND_RETURN_IF_EQUAL(UseNonTemporalAvx2Routines);
-    SET_FLAG_AND_RETURN_IF_EQUAL(DisableCsvOutputFile);
     SET_FLAG_AND_RETURN_IF_EQUAL(ClampNumberOfEdges);
     SET_FLAG_AND_RETURN_IF_EQUAL(UseOriginalSeededHashRoutines);
     SET_FLAG_AND_RETURN_IF_EQUAL(HashAllKeysFirst);
@@ -1243,9 +1237,7 @@ TryExtractSeedMaskCounts(
     ASSERT(SeedMaskCounts->Cumulative[Index-1] == SeedMaskCounts->Total);
 
     //
-    // Copy the input string, which will be comma separated, and convert all
-    // the commas to spaces.  This allows us to dump it directly in CSV output
-    // without botching up all the columns.
+    // Retain the space-separated representation exposed by SEED_MASK_COUNTS.
     //
 
     Buffer = Allocator->Vtbl->Calloc(Allocator,
@@ -2159,6 +2151,19 @@ Return Value:
             LocalParam.AsULong = (ULONG)TargetULongLong;
             goto AddParam;
         }
+    }
+
+    if (IS_EQUAL(JsonOutput)) {
+        if (!IsValidJsonOutputPath(ValueString)) {
+            return E_INVALIDARG;
+        }
+        SET_PARAM_ID(JsonOutput);
+        LocalParam.AsUnicodeString = *ValueString;
+        goto AddParam;
+    }
+
+    if (IS_EQUAL(ResultsCallback)) {
+        return PH_E_INVALID_COMMANDLINE_ARG;
     }
 
     if (IS_EQUAL(Remark)) {

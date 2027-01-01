@@ -6555,7 +6555,6 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
         "And",
         "4",
         "--Quiet",
-        "--DisableCsvOutputFile",
         "--UseFastRange",
     };
     if (key_count == 31016) {
@@ -7012,7 +7011,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FileSaveLoadAndIndexAssigned16And32) {
         "1",
         "--CuConcurrency=1",
         "--Quiet",
-        "--DisableCsvOutputFile",
     };
     args.insert(args.end(), tc.extra_flags.begin(), tc.extra_flags.end());
 
@@ -7223,7 +7221,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
       "--UseFixedSeed1Contraction",
       "--BinaryOnly",
       "--Quiet",
-      "--DisableCsvOutputFile",
   });
   if (highbit_hr == PH_E_NVCUDA_DLL_LOAD_LIBRARY_FAILED ||
       highbit_hr == PH_E_CUDA_DRIVER_API_CALL_FAILED ||
@@ -7291,7 +7288,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
                 "--UseFixedSeed1Contraction",
                 "--NoFileIo",
                 "--Quiet",
-                "--DisableCsvOutputFile",
             }),
             PH_E_NOT_IMPLEMENTED);
 
@@ -7308,7 +7304,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
                 "--UseFixedSeed1Contraction",
                 "--NoFileIo",
                 "--Quiet",
-                "--DisableCsvOutputFile",
             }),
             PH_E_INVALID_TABLE_CREATE_FLAGS);
 
@@ -7333,7 +7328,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
                 "--UseFixedSeed1Contraction",
                 "--NoFileIo",
                 "--Quiet",
-                "--DisableCsvOutputFile",
             }),
             PH_E_NOT_IMPLEMENTED);
 
@@ -7352,7 +7346,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
       "--MaxSolveTimeInSeconds=10",
       "--NoFileIo",
       "--Quiet",
-      "--DisableCsvOutputFile",
   });
   ASSERT_EQ(timeout_hr, S_OK);
 
@@ -7372,7 +7365,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
       "--MaxSolveAttempts=1",
       "--NoFileIo",
       "--Quiet",
-      "--DisableCsvOutputFile",
   });
   EXPECT_TRUE(budget_hr == S_OK ||
               budget_hr == PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED);

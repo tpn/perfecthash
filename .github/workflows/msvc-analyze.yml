@@ -151,7 +151,7 @@ jobs:
           $base = New-Item -ItemType Directory demo
           .\full\bin\PerfectHashCreate.exe "$PWD\Demo.keys" "$base" Chm01 MultiplyShiftR And 1 `
             --KeySizeInBytes=4 --TableElements=131072 --Rng=Philox43210 --RngSeed=0 `
-            --MaxSolveAttempts=128 --DisableCsvOutputFile
+            --MaxSolveAttempts=128
           $dir = New-Item -ItemType Directory full/sarif/generated
           $files = Get-ChildItem $base -Filter '*.c' -Recurse
           if (!$files) { throw 'Missing generated C files' }

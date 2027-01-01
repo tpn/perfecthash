@@ -751,7 +751,7 @@ Return Value:
     // Record the global Philox subsequence as in the POSIX path.
     //
 
-    if (Table->CuAttemptStride) {
+    if (!IsSystemRng(Context)) {
         PRNG Rng = Graph->Rng;
 
         Table->RngSeed = Rng->Seed;
@@ -777,8 +777,7 @@ Return Value:
 
     //
     // Capture the maximum traversal depth, number of empty vertices, and graph
-    // collisions during assignment.  (These are used in the .csv output, hence
-    // the duplication between the table and graph structs.)
+    // collisions during assignment before releasing the winning graph.
     //
 
     Table->MaximumGraphTraversalDepth = Graph->MaximumTraversalDepth;
@@ -792,6 +791,10 @@ Return Value:
     Table->Flags.VertexPairsArrayUsesLargePages = (
         Graph->Flags.VertexPairsArrayUsesLargePages
     );
+    Table->Flags.UsedAvx2HashFunction = Graph->Flags.UsedAvx2HashFunction;
+    Table->Flags.UsedAvx512HashFunction = Graph->Flags.UsedAvx512HashFunction;
+    Table->Flags.UsedAvx2MemoryCoverageFunction =
+        Graph->Flags.UsedAvx2MemoryCoverageFunction;
     Table->Flags.UsedNeonHashFunction = Graph->Flags.UsedNeonHashFunction;
     Table->Flags.UsedJitHashFunction = Graph->Flags.UsedJitHashFunction;
 
@@ -809,6 +812,24 @@ Return Value:
     Table->CuAssignElapsedMicroseconds.QuadPart =
         Graph->CuAssignElapsedMicroseconds.QuadPart;
 #endif
+
+    //
+    // As on POSIX, registering only the ranked winner gives no estimate
+    // of the probability of solving a random attempt.
+    //
+
+    if (!Context->CuRuntimeContext->RankedSubset && Context->Attempts > 0) {
+        Table->SolutionsFoundRatio =
+            (DOUBLE)Context->FinishedCount / (DOUBLE)Context->Attempts;
+        Result = CalculatePredictedAttempts(Table->SolutionsFoundRatio,
+                                            &Table->PredictedAttempts);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+    } else {
+        Table->SolutionsFoundRatio = 0.0;
+        Table->PredictedAttempts = 0;
+    }
 
     //
     // Note this graph as the one solved to the context.  This is used by the

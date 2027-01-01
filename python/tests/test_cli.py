@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -78,6 +79,30 @@ def test_create_emit_c_argv_preserves_hash_function_name() -> None:
         "And 0 --DoNotTryUseHash16Impl --UseFastRange --GraphImpl=3 "
         "--MaxSolveTimeInSeconds=20"
     )
+
+
+@pytest.mark.parametrize("command", ["create", "bulk-create"])
+@pytest.mark.parametrize("dest", [None, "-", "results dir/run.jsonl"])
+def test_json_output_is_opt_in(command: str, dest: str | None) -> None:
+    args = [command, "keys", "out", "--emit-c-argv"]
+    if dest is not None:
+        args.extend(["--json-output", dest])
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    flags = [
+        arg for arg in shlex.split(result.stdout) if arg.startswith("--JsonOutput")
+    ]
+    assert flags == ([] if dest is None else [f"--JsonOutput={dest}"])
+
+
+@pytest.mark.parametrize("command", ["create", "bulk-create"])
+@pytest.mark.parametrize("dest", ["", "bad\npath", "bad\rpath"])
+def test_json_output_rejects_invalid_paths(command: str, dest: str) -> None:
+    result = runner.invoke(
+        app, [command, "keys", "out", "--emit-c-argv", "--json-output", dest]
+    )
+    assert result.exit_code == 2
+    assert "--json-output" in result.output
 
 
 @pytest.mark.parametrize("command", ["create", "bulk-create"])

@@ -3,7 +3,6 @@
 
 """Exercise file-backed creation without source or project files."""
 
-import csv
 import os
 import struct
 import subprocess
@@ -11,12 +10,16 @@ import sys
 import tempfile
 from pathlib import Path
 
+from telemetry_json_schema import read_results, read_single_result
 
-def run(exe, source, out, *flags, error=0, binary=True):
+
+def run(exe, source, out, *flags, error=0, binary=True, report=True):
     out.mkdir(exist_ok=True)
     args = [exe, source, out, "Chm01", "MultiplyShiftR", "And", "1", "--Quiet"]
     if binary:
         args.append("--BinaryOnly")
+    if report:
+        args.append(f"--JsonOutput={out / 'results.jsonl'}")
     args.extend(flags)
     result = subprocess.run(args, timeout=30)
     expected = error if sys.platform == "win32" else error & 0xff
@@ -26,7 +29,7 @@ def run(exe, source, out, *flags, error=0, binary=True):
         )
 
 
-def check_files(out, count, report=True):
+def check_files(out, count, report=True, rows=1):
     tables = list(out.rglob("*.pht1"))
     if len(tables) != count:
         raise AssertionError(f"Expected {count} tables, got {tables}")
@@ -41,11 +44,10 @@ def check_files(out, count, report=True):
         if sys.platform != "win32":
             expected.add(info)
     if report:
-        path, = out.glob("*.csv")
-        expected.add(path)
-        with path.open(newline="") as stream:
-            results = [row["TableCreateResult"] for row in csv.DictReader(stream)]
-        if results != ["S_OK"] * count:
+        # Each invocation truncates its report even when older tables are archived.
+        expected.add(out / "results.jsonl")
+        results = [row["table_create_result"] for row in read_results(out)]
+        if results != ["S_OK"] * rows:
             raise AssertionError(f"Unexpected table results {results}")
     files = {p for p in out.rglob("*") if p.is_file()}
     if files != expected:
@@ -67,10 +69,8 @@ with tempfile.TemporaryDirectory() as tmp:
         raise AssertionError("Table creation wrote to the input directory")
 
     run(bulk, keys, root / "bulk")
-    check_files(root / "bulk", 2)
-    run(
-        create, first, root / "quiet", "--SkipTestAfterCreate", "--DisableCsvOutputFile"
-    )
+    check_files(root / "bulk", 2, rows=2)
+    run(create, first, root / "quiet", "--SkipTestAfterCreate", report=False)
     check_files(root / "quiet", 1, report=False)
 
     if "--jit" in options:
@@ -86,9 +86,7 @@ with tempfile.TemporaryDirectory() as tmp:
     solve_flags = (*size_flags, "--MaxSolveAttempts=128")
     run(create, first, sized, *solve_flags)
     check_files(sized, 1)
-    with next(sized.glob("*.csv")).open(newline="") as stream:
-        row = next(csv.DictReader(stream))
-    vertices = int(row["NumberOfVertices"])
+    vertices = read_single_result(sized)["number_of_vertices"]
     name = f"First_{vertices}_Chm01_MultiplyShiftR_And"
     if vertices != 512 or not (sized / name / f"{name}.pht1").is_file():
         raise AssertionError(f"Expected a table named {name}")
@@ -205,12 +203,12 @@ with tempfile.TemporaryDirectory() as tmp:
     published, = fixed.rglob("*.pht1")
     metadata = Path(f"{published}:Info")
     previous = published.read_bytes(), metadata.read_bytes()
+    success = read_single_result(fixed)
     run(create, first, fixed, *size_flags, "--FixedAttempts=1", "--Seeds=1,1,0x1010")
-    with next(fixed.glob("*.csv")).open(newline="") as stream:
-        success, failure = csv.DictReader(stream)
+    failure = read_single_result(fixed)
     if (
-        success["NumberOfVertices"] != failure["NumberOfVertices"]
-        or failure["TableCreateResult"]
+        success["number_of_vertices"] != failure["number_of_vertices"]
+        or failure["table_create_result"]
         != "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"
     ):
         raise AssertionError("Expected an unsuccessful solve at the fixed size")
@@ -220,8 +218,8 @@ with tempfile.TemporaryDirectory() as tmp:
         raise AssertionError("Failed solve left a staging directory")
 
     # Fixed colliding seeds exercise cleanup of prepared files on solve failure.
-    run(create, first, root / "failed", "--FixedAttempts=1", "--DisableCsvOutputFile",
-        "--DoNotTryUseHash16Impl", "--Seeds=1,1,0x1010")
+    run(create, first, root / "failed", "--FixedAttempts=1",
+        "--DoNotTryUseHash16Impl", "--Seeds=1,1,0x1010", report=False)
     check_files(root / "failed", 0, report=False)
     for exe, source, name in ((create, first, "one"), (bulk, keys, "many")):
         for flags, error in (

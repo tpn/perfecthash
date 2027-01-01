@@ -651,6 +651,235 @@ PhPrintClusteredKeysHint(
             SizingHint);
 }
 
+//
+// The assigned arrays have different histogram lengths. Read every metric
+// using the layout copied from the winner, which can differ from the width
+// of the emitted table.
+//
+
+static
+VOID
+CaptureWinningCoverage(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _Inout_ PPERFECT_HASH_TABLE_CREATE_RESULTS Results
+    )
+{
+    BOOLEAN Use16 = Table->State.CoverageUsesAssigned16;
+
+#define COVERAGE_VALUE(Name)                                  \
+    (Use16 ? Table->Coverage16->Name : Table->Coverage->Name)
+
+    Results->Score = COVERAGE_VALUE(Score);
+    Results->Rank = COVERAGE_VALUE(Rank);
+    Results->Slope = COVERAGE_VALUE(Slope);
+    Results->Intercept = COVERAGE_VALUE(Intercept);
+    Results->CorrelationCoefficient = COVERAGE_VALUE(CorrelationCoefficient);
+    Results->PredictedNumberOfFilledCacheLines =
+        COVERAGE_VALUE(PredictedNumberOfFilledCacheLines);
+    Results->TotalNumberOfPages = COVERAGE_VALUE(TotalNumberOfPages);
+    Results->TotalNumberOfLargePages = COVERAGE_VALUE(TotalNumberOfLargePages);
+    Results->TotalNumberOfCacheLines = COVERAGE_VALUE(TotalNumberOfCacheLines);
+    Results->NumberOfUsedPages = COVERAGE_VALUE(NumberOfUsedPages);
+    Results->NumberOfUsedLargePages = COVERAGE_VALUE(NumberOfUsedLargePages);
+    Results->NumberOfUsedCacheLines = COVERAGE_VALUE(NumberOfUsedCacheLines);
+    Results->NumberOfEmptyPages = COVERAGE_VALUE(NumberOfEmptyPages);
+    Results->NumberOfEmptyLargePages = COVERAGE_VALUE(NumberOfEmptyLargePages);
+    Results->NumberOfEmptyCacheLines = COVERAGE_VALUE(NumberOfEmptyCacheLines);
+    Results->TotalNumberOfAssigned = COVERAGE_VALUE(TotalNumberOfAssigned);
+    Results->WindowedEndpointCacheLines =
+        COVERAGE_VALUE(WindowedEndpointCacheLines);
+    Results->WindowedEndpointPages = COVERAGE_VALUE(WindowedEndpointPages);
+    Results->EndpointReadConcentration =
+        COVERAGE_VALUE(EndpointReadConcentration);
+    Results->SimulatedDtlbMisses = COVERAGE_VALUE(SimulatedDtlbMisses);
+
+    if (Results->Flags.FindBestGraph) {
+
+#define CAPTURE_METRIC(Name, Comparison, Comparator)                           \
+    case BestCoverageType##Comparison##Name##Id:                               \
+        if (Results->Flags.BestCoverageValueIsDouble) {                        \
+            Results->BestCoverageValueAsDouble = (DOUBLE)COVERAGE_VALUE(Name); \
+        } else {                                                               \
+            Results->BestCoverageValue = (ULONGLONG)COVERAGE_VALUE(Name);      \
+        }                                                                      \
+        break;
+
+        switch (Results->BestCoverageTypeId) {
+            BEST_COVERAGE_TYPE_TABLE_ENTRY(CAPTURE_METRIC)
+            case BestCoverageTypeNullId:
+            case BestCoverageTypeInvalidId:
+                PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+                break;
+        }
+
+#undef CAPTURE_METRIC
+
+    }
+
+#undef COVERAGE_VALUE
+
+}
+
+//
+// Capture the completed attempt before releasing the context for reuse.
+// Only a successful create retains a table header and coverage allocation.
+//
+
+static
+VOID
+CaptureCreateResults(
+    _Inout_ PPERFECT_HASH_TABLE Table,
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PPERFECT_HASH_KEYS Keys,
+    _In_ HRESULT Result
+    )
+{
+    PPERFECT_HASH_TABLE_CREATE_RESULTS Results = &Table->CreateResults;
+    PPERFECT_HASH_TABLE_CREATE_RESULTS_FLAGS Flags = &Results->Flags;
+
+    ZeroStructPointerInline(Results);
+    Results->SizeOfStruct = sizeof(*Results);
+    Results->TableCreateResult = Result;
+    Results->AlgorithmId = Table->AlgorithmId;
+    Results->HashFunctionId = Table->HashFunctionId;
+    Results->MaskFunctionId = Table->MaskFunctionId;
+    Results->MaximumConcurrency = Context->MaximumConcurrency;
+    Results->KeySizeInBytes = Keys->KeySizeInBytes;
+    Results->OriginalKeySizeInBytes = Keys->OriginalKeySizeInBytes;
+    Results->NumberOfKeys = Keys->NumberOfKeys.QuadPart;
+    Results->NumberOfEdges = Table->NumberOfEdges;
+    Results->NumberOfVertices = Table->HashSize;
+    if (Context->KeysSubset) {
+        Results->NumberOfKeysInSubset = Context->KeysSubset->NumberOfValues;
+    }
+
+    Flags->SolutionFound = (Result == S_OK);
+    Flags->FirstGraphWins = FirstSolvedGraphWins(Context);
+    Flags->FindBestGraph = FindBestGraph(Context);
+    Flags->FindBestMemoryCoverageForKeysSubset = ScoresKeysSubset(Context);
+    Flags->UsedAssigned16 = Table->State.UsingAssigned16;
+    Flags->KeysBitmapHasZero = Keys->Stats.KeysBitmap.Flags.HasZero;
+    Flags->KeysBitmapContiguous = Keys->Stats.KeysBitmap.Flags.Contiguous;
+    Flags->LowMemory = (Result == PH_I_LOW_MEMORY);
+    Flags->OutOfMemory = (Result == PH_I_OUT_OF_MEMORY ||
+                          Result == PH_I_CUDA_OUT_OF_MEMORY);
+    Flags->OtherMemoryIssue = (
+        Result == PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS ||
+        Result == PH_I_TABLE_CREATED_BUT_VALUES_ARRAY_ALLOC_FAILED
+    );
+    if (Flags->FindBestGraph) {
+        Results->BestCoverageTypeId = Context->BestCoverageType;
+        Flags->BestCoverageValueIsDouble =
+            DoesBestCoverageTypeUseDouble(Results->BestCoverageTypeId);
+    }
+
+    Results->RngId = Context->RngId;
+    Results->RngFlags = Context->RngFlags;
+    if (!IsSystemRng(Context)) {
+        //
+        // Random mode draws a fresh seed for each attempt. The context's
+        // seed may belong to a previous request.
+        //
+
+        if (!Context->RngFlags.UseRandomStartSeed) {
+            Results->RngStartSeed = Context->RngSeed;
+        }
+        Results->RngStartSubsequence = Context->RngSubsequence;
+        Results->RngStartOffset = Context->RngOffset;
+    }
+
+    Results->NumberOfSeeds =
+        (ULONG)HashRoutineNumberOfSeeds[Table->HashFunctionId];
+    if (Context->UserSeeds && Context->UserSeeds->NumberOfValues) {
+        Results->NumberOfUserSeeds = Context->UserSeeds->NumberOfValues;
+        CopyMemoryInline(Results->UserSeeds,
+                         Context->UserSeeds->Values,
+                         Results->NumberOfUserSeeds * sizeof(ULONG));
+    }
+
+    Results->FixedAttempts = Context->FixedAttempts;
+    Results->MinAttempts = Context->MinAttempts;
+    Results->MaxAttempts = Context->MaxAttempts;
+    Results->Attempts = Context->Attempts;
+    Results->FailedAttempts = Context->FailedAttempts;
+    Results->NumberOfSolutionsFound = Context->FinishedCount;
+    Results->FirstAttemptSolved = Context->FirstAttemptSolved;
+    Results->NewBestGraphCount = Context->NewBestGraphCount;
+    Results->EqualBestGraphCount = Context->EqualBestGraphCount;
+    Results->BestCoverageAttempts = Context->BestCoverageAttempts;
+    Results->VertexCollisionFailures = Context->VertexCollisionFailures;
+    Results->WarpVertexCollisionFailures = Context->WarpVertexCollisionFailures;
+    Results->CyclicGraphFailures = Context->CyclicGraphFailures;
+    Results->HighestDeletedEdgesCount = Context->HighestDeletedEdgesCount;
+
+    //
+    // Each solve uses a single graph size. The resize count stays zero.
+    //
+
+    Results->NumberOfTableResizeEvents = 0;
+    Results->GpuAddKeysSuccessButCpuAddKeysFailures =
+        Context->GpuAddKeysSuccessButCpuAddKeysFailures;
+    Results->GpuIsAcyclicButCpuIsCyclicFailures =
+        Context->GpuIsAcyclicButCpuIsCyclicFailures;
+    Results->GpuAndCpuAddKeysSuccess = Context->GpuAndCpuAddKeysSuccess;
+    Results->GpuAndCpuIsAcyclicSuccess = Context->GpuAndCpuIsAcyclicSuccess;
+    Results->SolveMicroseconds = Context->SolveElapsedMicroseconds.QuadPart;
+    Results->VerifyMicroseconds = Context->VerifyElapsedMicroseconds.QuadPart;
+    Results->SolveDurationInSeconds = (DOUBLE)Results->SolveMicroseconds / 1e6;
+
+    if (Flags->SolutionFound) {
+        Flags->UsedAvx2HashFunction = Table->Flags.UsedAvx2HashFunction;
+        Flags->UsedAvx512HashFunction = Table->Flags.UsedAvx512HashFunction;
+        Flags->UsedNeonHashFunction = Table->Flags.UsedNeonHashFunction;
+        Flags->UsedJitHashFunction = Table->Flags.UsedJitHashFunction;
+        Flags->UsedAvx2MemoryCoverageFunction =
+            Table->Flags.UsedAvx2MemoryCoverageFunction;
+
+        CopyMemoryInline(Results->Seeds,
+                         &Table->TableInfoOnDisk->FirstSeed,
+                         Results->NumberOfSeeds * sizeof(ULONG));
+        if (!IsSystemRng(Context)) {
+            Results->RngWinningSeed = Table->RngSeed;
+            Results->RngWinningSubsequence = Table->RngSubsequence;
+            Results->RngWinningOffset = Table->RngOffset;
+            Results->RngWinningCurrentOffset = Table->RngCurrentOffset;
+        }
+        Results->AttemptThatFoundBestGraph = Table->WinningGraphAttempt;
+        if (Flags->FirstGraphWins) {
+            Results->FirstAttemptSolved = Table->WinningGraphAttempt;
+        }
+        Results->PredictedAttempts = Table->PredictedAttempts;
+        Results->SolutionsFoundRatio = Table->SolutionsFoundRatio;
+        Results->NumberOfEmptyVertices = Table->NumberOfEmptyVertices;
+        Results->NumberOfCollisionsDuringAssignment =
+            Table->NumberOfCollisionsDuringAssignment;
+        Results->MaximumGraphTraversalDepth = Table->MaximumGraphTraversalDepth;
+        Results->AddKeysElapsedCycles = Table->AddKeysElapsedCycles.QuadPart;
+        Results->HashKeysElapsedCycles = Table->HashKeysElapsedCycles.QuadPart;
+        Results->AddHashedKeysElapsedCycles =
+            Table->AddHashedKeysElapsedCycles.QuadPart;
+        Results->AddKeysElapsedMicroseconds =
+            Table->AddKeysElapsedMicroseconds.QuadPart;
+        Results->HashKeysElapsedMicroseconds =
+            Table->HashKeysElapsedMicroseconds.QuadPart;
+        Results->AddHashedKeysElapsedMicroseconds =
+            Table->AddHashedKeysElapsedMicroseconds.QuadPart;
+        if (Table->AlgorithmId == PerfectHashChm02AlgorithmId) {
+            Results->CuAddKeysMicroseconds =
+                Table->CuAddKeysElapsedMicroseconds.QuadPart;
+            Results->CuIsAcyclicMicroseconds =
+                Table->CuIsAcyclicElapsedMicroseconds.QuadPart;
+            Results->CuAssignMicroseconds =
+                Table->CuAssignElapsedMicroseconds.QuadPart;
+            Results->CuVerifyMicroseconds =
+                Table->CuVerifyElapsedMicroseconds.QuadPart;
+        }
+        CaptureWinningCoverage(Table, Results);
+    }
+
+    Table->HasCreateResults = TRUE;
+}
+
 PERFECT_HASH_TABLE_CREATE PerfectHashTableCreate;
 
 _Use_decl_annotations_
@@ -764,6 +993,10 @@ Return Value:
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
     ULONGLONG TableElements = 0;
     BOOLEAN SawPreset = FALSE;
+    PCUNICODE_STRING JsonOutput = NULL;
+    PPERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK_PARAM Callback = NULL;
+    PERFECT_HASH_TABLE_CREATE_RESULTS ResultsSnapshot;
+    BOOLEAN FireDirectCallback = FALSE;
 #ifdef PH_WINDOWS
     HANDLE OwnedLowMemoryEvent = NULL;
 #endif
@@ -820,6 +1053,22 @@ Return Value:
                 &TableCreateParameters->Params[ParameterIndex];
 
             switch ((ULONG)Param->Id) {
+                case TableCreateParameterJsonOutputId:
+                    if (!Table->DeferResultsCallback ||
+                        JsonOutput ||
+                        !IsValidJsonOutputPath(&Param->AsUnicodeString)) {
+                        return E_INVALIDARG;
+                    }
+                    JsonOutput = &Param->AsUnicodeString;
+                    break;
+
+                case TableCreateParameterResultsCallbackId:
+                    if (Callback || !Param->AsResultsCallback.Callback) {
+                        return E_INVALIDARG;
+                    }
+                    Callback = &Param->AsResultsCallback;
+                    break;
+
                 case TableCreateParameterTableElementsId:
                     TableElements = Param->AsULongLong;
                     if (!TableElements || TableElements > 0xffffffffULL) {
@@ -966,6 +1215,18 @@ Return Value:
         return PH_E_TABLE_LOCKED;
     }
 
+    if (Table->Flags.Created) {
+        ReleasePerfectHashTableLockExclusive(Table);
+        ReleasePerfectHashContextLockExclusive(Context);
+        return PH_E_TABLE_ALREADY_CREATED;
+    }
+
+    if (Table->Flags.Loaded) {
+        ReleasePerfectHashTableLockExclusive(Table);
+        ReleasePerfectHashContextLockExclusive(Context);
+        return PH_E_TABLE_ALREADY_LOADED;
+    }
+
     if (Context->State.NeedsReset) {
         Result = PerfectHashContextReset(Context);
         if (FAILED(Result)) {
@@ -997,18 +1258,10 @@ Return Value:
         goto Error;
     }
 
-    //
-    // Allocate sufficient space for the assigned memory coverage structure.
-    //
-
-    Table->Coverage16 = Allocator->Vtbl->Calloc(Allocator,
-                                                1,
-                                                sizeof(*Table->Coverage16));
-
-    if (!Table->Coverage16) {
-        Result = E_OUTOFMEMORY;
-        goto Error;
-    }
+    Table->HasCreateResults = FALSE;
+    Table->NumberOfEdges = 0;
+    Table->HashSize = 0;
+    Table->State.UsingAssigned16 = FALSE;
 
     //
     // Argument validation and invariant checks complete, continue with table
@@ -1245,6 +1498,19 @@ Return Value:
         }
     }
 
+    //
+    // Allocate sufficient space for the assigned memory coverage structure.
+    //
+
+    Table->Coverage16 = Allocator->Vtbl->Calloc(Allocator,
+                                                1,
+                                                sizeof(*Table->Coverage16));
+
+    if (!Table->Coverage16) {
+        Result = E_OUTOFMEMORY;
+        goto Error;
+    }
+
     Result = CreationRoutines[AlgorithmId](Table);
 
     if (Table->OutputDirectory) {
@@ -1341,12 +1607,6 @@ End:
     }
 #endif
 
-    RELEASE(Table->Context);
-    RELEASE(Table->Keys);
-
-    Context->Table = NULL;
-    Context->State.NeedsReset = TRUE;
-
     if (Result == E_OUTOFMEMORY) {
 
         //
@@ -1356,8 +1616,36 @@ End:
         Result = PH_I_OUT_OF_MEMORY;
     }
 
+    if (SUCCEEDED(Result)) {
+        CaptureCreateResults(Table, Context, Keys, Result);
+        if (Callback && !Table->DeferResultsCallback && !CtrlCPressed) {
+            ResultsSnapshot = Table->CreateResults;
+            FireDirectCallback = TRUE;
+        }
+    }
+
+    RELEASE(Table->Context);
+    RELEASE(Table->Keys);
+
+    Context->Table = NULL;
+    Context->State.NeedsReset = TRUE;
+
     ReleasePerfectHashContextLockExclusive(Context);
     ReleasePerfectHashTableLockExclusive(Table);
+
+    //
+    // Direct callers can inspect the snapshot from the callback. Context
+    // wrappers defer notification until the post-create work succeeds.
+    //
+
+    if (FireDirectCallback) {
+        PCUNICODE_STRING KeysPath = (Keys->File && Keys->File->Path ?
+                                     &Keys->File->Path->FullPath : NULL);
+
+        Callback->Callback(Callback->CallbackContext,
+                           KeysPath,
+                           &ResultsSnapshot);
+    }
 
     return Result;
 }
@@ -1453,6 +1741,7 @@ Return Value:
     Context->State.BestCoverageTargetValueIsDouble = FALSE;
     Context->State.BestCoverageTargetValueFound = FALSE;
     Context->State.BestMemoryCoverageForKeysSubset = FALSE;
+    Table->Remark = NULL;
     Table->MaxSolveTimeInSeconds = 0;
     Table->RelativeMaxSolveTimeInFiletime.AsULongLong = 0;
 
@@ -1522,6 +1811,8 @@ Return Value:
                 break;
 
             case TableCreateParameterTableElementsId:
+            case TableCreateParameterJsonOutputId:
+            case TableCreateParameterResultsCallbackId:
                 break;
 
             case TableCreateParameterMinAttemptsId:
@@ -1619,6 +1910,17 @@ Return Value:
                 break;
 
             case TableCreateParameterSeedsId:
+                if (Param->AsValueArray.NumberOfValues > MAX_NUMBER_OF_SEEDS ||
+                    (Param->AsValueArray.NumberOfValues &&
+                     !Param->AsValueArray.Values)) {
+                    Result = E_INVALIDARG;
+                    goto Error;
+                }
+                if (Param->AsValueArray.NumberOfValues &&
+                    Param->AsValueArray.ValueSizeInBytes != sizeof(ULONG)) {
+                    Result = PH_E_INVALID_USER_SEEDS_ELEMENT_SIZE;
+                    goto Error;
+                }
                 Context->UserSeeds = &Param->AsValueArray;
                 break;
 
@@ -1729,6 +2031,11 @@ Return Value:
                 break;
 
             case TableCreateParameterRemarkId:
+                if (!IsValidOrEmptyUnicodeString(&Param->AsUnicodeString) ||
+                    Param->AsUnicodeString.Length % sizeof(WCHAR) != 0) {
+                    Result = E_INVALIDARG;
+                    goto Error;
+                }
                 Table->Remark = &Param->AsUnicodeString;
                 break;
 

@@ -59,7 +59,7 @@ Apply these rules in order.
 1. Treat `S_OK` (`0`) as the only result that guarantees a created table.
 2. Treat a negative value as a hard failure. The arguments, the environment or an internal invariant is wrong.
 3. Treat a positive nonzero value from a table creation routine as "no table". Decode it to decide whether to retry with a different hash function, layout or budget.
-4. In CSV output, check that `TableCreateResult` equals `S_OK` for every row. `PerfectHashBulkCreate` can exit with status zero while individual rows report informational results.
+4. Pass [`--JsonOutput=results.jsonl`](../cli-flags/index.qmd#sec-flags-json-output) and check that `table_create_result` equals `"S_OK"` for each table. `PerfectHashBulkCreate` can exit with status zero while individual records report informational results.
 
 One symbol breaks the naming rule. `PH_S_CU_KERNEL_RUNTIME_TARGET_REACHED` carries a `PH_S_` prefix but the message file declares it with `Severity=Fail`, so its value is `0xE004000E`. The catalog lists it with its encoded severity.
 

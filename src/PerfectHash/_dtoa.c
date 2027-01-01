@@ -124,35 +124,7 @@
 
 #pragma warning(disable: 4706)
 
-//
-// Malloc/Free implementations relying on our ALLOCATOR interface.
-//
-
-PALLOCATOR _dtoa_Allocator;
-
-_Must_inspect_result_
-_Ret_maybenull_
-_Success_(return != 0)
-_Post_writable_byte_size_(Size)
-PVOID
-PhMalloc(
-    _In_ SIZE_T Size
-    )
-{
-    return _dtoa_Allocator->Vtbl->Calloc(
-        _dtoa_Allocator,
-        1,
-        Size
-    );
-}
-
-VOID
-PhFree(
-    _Frees_ptr_opt_ PVOID Address
-    )
-{
-    _dtoa_Allocator->Vtbl->Free(_dtoa_Allocator, Address);
-}
+#include <stdlib.h>
 
 //#include "float.h"
 
@@ -213,8 +185,8 @@ PhFree(
 
 #define IEEE_8087
 
-#define MALLOC PhMalloc
-#define FREE PhFree
+#define MALLOC(Size) calloc(1, (Size))
+#define FREE free
 
 /* This code should also work for ARM mixed-endian format on little-endian
    machines, where doubles have byte order 45670123 (in increasing address

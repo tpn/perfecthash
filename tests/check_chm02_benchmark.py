@@ -3,7 +3,6 @@
 """Host-only checks for the fixed-size CUDA benchmark."""
 
 import argparse
-import csv
 import json
 import os
 import sys
@@ -21,55 +20,56 @@ PREFIX = bench.Case("prefix", 12288, "fastrange", 12345, 2409990)
 
 
 def result(case):
-    """Representative first-winner and exhausted-prefix CSV fields."""
+    """Representative first-winner and exhausted-prefix JSONL fields."""
     winner = case == WINNER
     return {
-        "Algorithm": "Chm02",
-        "HashFunction": "Mulshrolate2RX",
-        "MaskFunction": "And",
-        "RngName": "Philox43210",
-        "RngFlags": "0",
-        "RngStartSeed": "0x3039",
-        "RngStartSubsequence": "0",
-        "RngStartOffset": "0",
-        "RngWinningSeed": "0x3039" if winner else "0",
-        "RngWinningSubsequence": "0x24c607" if winner else "0",
-        "RngWinningOffset": "0",
-        "RngWinningCurrentOffset": "3" if winner else "0",
-        "NumberOfKeys": "12288",
-        "NumberOfEdges": "12288",
-        "NumberOfVertices": "25824",
-        "MaximumConcurrency": "2",
-        "FixedAttempts": "0",
-        "MinAttempts": "0",
-        "MaxAttempts": "0",
-        "FirstGraphWins": "Y",
-        "NumberOfUserSeeds": "0",
-        "NumberOfSeeds": "3",
-        "SolutionFound": "Y" if winner else "N",
-        "TableCreateResult": "S_OK" if winner else bench.PREFIX_LIMIT,
-        "Attempts": "2409991" if winner else "2409990",
-        "SuccessfulAttempts": "1" if winner else "0",
-        "NumberOfSolutionsFound": "1" if winner else "0",
-        "AttemptThatFoundBestGraph": "2409991" if winner else "0",
-        "FailedAttempts": "2409990",
-        "VertexCollisionFailures": "0",
-        "GpuAndCpuAddKeysSuccess": "0",
-        "GpuAndCpuIsAcyclicSuccess": "0",
-        "GpuAddKeysSuccessButCpuAddKeysFailures": "0",
-        "GpuIsAcyclicButCpuIsCyclicFailures": "0",
-        "LowMemory": "N",
-        "OutOfMemory": "N",
-        "OtherMemoryIssue": "N",
-        "WarpVertexCollisionFailures": "1863",
-        "CyclicGraphFailures": "2408127",
-        "HighestDeletedEdgesCount": "12284",
-        "Seed1": "1826357255" if winner else "0",
-        "Seed2": "1890374585" if winner else "0",
-        "Seed3": "286396928" if winner else "0",
-        "SolveMicroseconds": "1000000" if winner else "0",
-        "CuVerifyMicroseconds": "10" if winner else "0",
-        "VerifyMicroseconds": "11" if winner else "0",
+        "schema_version": 1,
+        "type": "table_result",
+        "command": "table_create",
+        "user_seeds": [],
+        "algorithm": "Chm02",
+        "hash_function": "Mulshrolate2RX",
+        "mask_function": "And",
+        "rng_name": "Philox43210",
+        "rng_flags": 0,
+        "rng_start_seed": 12345,
+        "rng_start_subsequence": 0,
+        "rng_start_offset": 0,
+        "rng_winning_seed": 12345 if winner else 0,
+        "rng_winning_subsequence": 2409991 if winner else 0,
+        "rng_winning_offset": 0,
+        "rng_winning_current_offset": 3 if winner else 0,
+        "number_of_keys": 12288,
+        "number_of_edges": 12288,
+        "number_of_vertices": 25824,
+        "maximum_concurrency": 2,
+        "fixed_attempts": 0,
+        "min_attempts": 0,
+        "max_attempts": 0,
+        "first_graph_wins": True,
+        "number_of_user_seeds": 0,
+        "number_of_seeds": 3,
+        "solution_found": winner,
+        "table_create_result": "S_OK" if winner else bench.PREFIX_LIMIT,
+        "attempts": 2409991 if winner else 2409990,
+        "number_of_solutions_found": 1 if winner else 0,
+        "attempt_that_found_best_graph": 2409991 if winner else 0,
+        "failed_attempts": 2409990,
+        "vertex_collision_failures": 0,
+        "gpu_and_cpu_add_keys_success": 0,
+        "gpu_and_cpu_is_acyclic_success": 0,
+        "gpu_add_keys_success_but_cpu_add_keys_failures": 0,
+        "gpu_is_acyclic_but_cpu_is_cyclic_failures": 0,
+        "low_memory": False,
+        "out_of_memory": False,
+        "other_memory_issue": False,
+        "warp_vertex_collision_failures": 1863,
+        "cyclic_graph_failures": 2408127,
+        "highest_deleted_edges_count": 12284,
+        "seeds": [1826357255, 1890374585, 286396928] if winner else [],
+        "solve_microseconds": 1000000 if winner else 0,
+        "cu_verify_microseconds": 10 if winner else 0,
+        "verify_microseconds": 11 if winner else 0,
     }
 
 
@@ -91,19 +91,19 @@ class RunnerTests(unittest.TestCase):
         case = bench.local_case(WINNER, 6, 8)
         row = dict(
             result(WINNER),
-            MaximumConcurrency="1",
-            Attempts="301249",
-            AttemptThatFoundBestGraph="301249",
-            FailedAttempts="301248",
-            WarpVertexCollisionFailures="123",
-            CyclicGraphFailures="301125",
-            HighestDeletedEdgesCount="12280",
+            maximum_concurrency=1,
+            attempts=301249,
+            attempt_that_found_best_graph=301249,
+            failed_attempts=301248,
+            warp_vertex_collision_failures=123,
+            cyclic_graph_failures=301125,
+            highest_deleted_edges_count=12280,
         )
         self.assertTrue(bench.validate(row, case, [0], 0, (6, 8))["winner"])
         for field, value in [
-            ("RngWinningSubsequence", "301249"),
-            ("AttemptThatFoundBestGraph", "2409991"),
-            ("WarpVertexCollisionFailures", "122"),
+            ("rng_winning_subsequence", 301249),
+            ("attempt_that_found_best_graph", 2409991),
+            ("warp_vertex_collision_failures", 122),
         ]:
             with self.subTest(field=field), self.assertRaises(ValueError):
                 bench.validate({**row, field: value}, case, [0], 0, (6, 8))
@@ -136,9 +136,7 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(env["CUDA_VISIBLE_DEVICES"], uuids[devices[rank]])
             limit = int(
                 next(
-                    a.split("=")[1]
-                    for a in args
-                    if a.startswith("--MaxSolveAttempts=")
+                    a.split("=")[1] for a in args if a.startswith("--MaxSolveAttempts=")
                 )
             )
             winner = 1 + rank + (limit - 1) * width == bench.FIRST_WIN
@@ -146,20 +144,19 @@ class RunnerTests(unittest.TestCase):
             highest = {1: [12284], 2: [12284, 12278], 3: [12284, 12280, 12280]}
             row = dict(
                 result(WINNER if winner else PREFIX),
-                KeysFullPath=args[1],
-                CommandLineW="".join(args),
-                MaximumConcurrency="1",
-                Attempts=str(limit),
-                FailedAttempts=str(limit - winner),
-                WarpVertexCollisionFailures=str(warp),
-                CyclicGraphFailures=str(limit - winner - warp),
-                HighestDeletedEdgesCount=str(highest[width][rank]),
-                AttemptThatFoundBestGraph=str(limit if winner else 0),
+                keys_full_path=args[1],
+                command_line="".join(args),
+                maximum_concurrency=1,
+                attempts=limit,
+                failed_attempts=limit - winner,
+                warp_vertex_collision_failures=warp,
+                cyclic_graph_failures=limit - winner - warp,
+                highest_deleted_edges_count=highest[width][rank],
+                attempt_that_found_best_graph=limit if winner else 0,
             )
-            with (cwd / "PerfectHashTableCreate_test.csv").open("w", newline="") as f:
-                writer = csv.DictWriter(f, fieldnames=row)
-                writer.writeheader()
-                writer.writerow(row)
+            report = cwd / "results.jsonl"
+            self.assertIn(f"--JsonOutput={report}", args)
+            report.write_text(json.dumps(row) + "\n", encoding="utf-8")
             launches.append(rank)
             proc = Mock(pid=10 + rank, returncode=0 if winner else 130)
             proc.poll.return_value = proc.returncode
@@ -336,105 +333,123 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(bench.validate(row, WINNER, [0, 1], 0)["winner"])
         with self.assertRaises(ValueError):
             bench.validate(row, WINNER, [0, 1], 130)
+        for key, value in (
+            ("first_graph_wins", 1),
+            ("solution_found", "Y"),
+            ("seeds", [*row["seeds"][:2], 1]),
+            ("seeds", list(map(str, row["seeds"]))),
+            ("number_of_solutions_found", True),
+            ("attempts", str(row["attempts"])),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                bench.validate({**row, key: value}, WINNER, [0, 1], 0)
         for key in (
-            "FirstGraphWins",
-            "RngWinningCurrentOffset",
-            "SolveMicroseconds",
-            "VerifyMicroseconds",
-            "GpuAndCpuAddKeysSuccess",
-            "GpuAndCpuIsAcyclicSuccess",
-            "NumberOfVertices",
-            "MaximumConcurrency",
-            "RngStartSeed",
-            "WarpVertexCollisionFailures",
-            "Attempts",
-            "CyclicGraphFailures",
-            "RngWinningSubsequence",
-            "Seed3",
-            "CuVerifyMicroseconds",
+            "first_graph_wins",
+            "rng_winning_current_offset",
+            "solve_microseconds",
+            "verify_microseconds",
+            "gpu_and_cpu_add_keys_success",
+            "gpu_and_cpu_is_acyclic_success",
+            "number_of_vertices",
+            "maximum_concurrency",
+            "rng_start_seed",
+            "warp_vertex_collision_failures",
+            "attempts",
+            "cyclic_graph_failures",
+            "rng_winning_subsequence",
+            "cu_verify_microseconds",
         ):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 bench.validate(
-                    {**row, key: "1" if row[key] == "0" else "0"}, WINNER, [0, 1], 0
+                    {**row, key: 1 if row[key] == 0 else 0}, WINNER, [0, 1], 0
                 )
 
     def test_uniform_and_cyclic_rows(self):
         uniform = bench.Case("uniform", 10000000, "fastrange", 0, 4096)
         row = dict(
             result(WINNER),
-            HashFunction="MultiplyXorShiftMultiplyRX",
-            MaximumConcurrency="1",
-            NumberOfKeys="10000000",
-            NumberOfEdges="10000000",
-            NumberOfVertices="21001248",
-            KeysBitmapFlagsHasZero="Y",
-            NumberOfSeeds="5",
-            RngStartSeed="0",
-            RngWinningSeed="0",
-            RngWinningSubsequence="5",
-            RngWinningCurrentOffset="5",
-            Attempts="5",
-            AttemptThatFoundBestGraph="5",
-            FailedAttempts="4",
-            CyclicGraphFailures="4",
-            HighestDeletedEdgesCount="9999998",
-            WarpVertexCollisionFailures="0",
-            Seed1="3421934605",
-            Seed2="2855075035",
-            Seed3="453184256",
-            Seed4="456478241",
-            Seed5="1624676071",
+            hash_function="MultiplyXorShiftMultiplyRX",
+            maximum_concurrency=1,
+            number_of_keys=10000000,
+            number_of_edges=10000000,
+            number_of_vertices=21001248,
+            keys_bitmap_has_zero=True,
+            number_of_seeds=5,
+            rng_start_seed=0,
+            rng_winning_seed=0,
+            rng_winning_subsequence=5,
+            rng_winning_current_offset=5,
+            attempts=5,
+            attempt_that_found_best_graph=5,
+            failed_attempts=4,
+            cyclic_graph_failures=4,
+            highest_deleted_edges_count=9999998,
+            warp_vertex_collision_failures=0,
+            seeds=[3421934605, 2855075035, 453184256, 456478241, 1624676071],
         )
         self.assertTrue(bench.validate(row, uniform, [0], 0)["winner"])
         with self.assertRaises(ValueError):
-            bench.validate(dict(row, KeysBitmapFlagsHasZero="N"), uniform, [0], 0)
+            bench.validate(dict(row, keys_bitmap_has_zero=False), uniform, [0], 0)
 
         cyclic = bench.Case("cyclic", 1048576, "fastrange", 12345, 1024)
         row = dict(
             result(PREFIX),
-            TableCreateResult=bench.NO_SOLUTION,
-            NumberOfKeys="1048576",
-            NumberOfEdges="1048576",
-            NumberOfVertices="2202656",
-            FirstGraphWins="N",
-            FixedAttempts="1024",
-            Attempts="1024",
-            FailedAttempts="1024",
-            CyclicGraphFailures="1024",
-            WarpVertexCollisionFailures="0",
-            HighestDeletedEdgesCount="1040787",
-            SolveMicroseconds="50000",
+            table_create_result=bench.NO_SOLUTION,
+            number_of_keys=1048576,
+            number_of_edges=1048576,
+            number_of_vertices=2202656,
+            first_graph_wins=False,
+            fixed_attempts=1024,
+            attempts=1024,
+            failed_attempts=1024,
+            cyclic_graph_failures=1024,
+            warp_vertex_collision_failures=0,
+            highest_deleted_edges_count=1040787,
+            solve_microseconds=50000,
         )
         self.assertFalse(bench.validate(row, cyclic, [0, 1], 0)["winner"])
         with self.assertRaises(ValueError):
-            bench.validate(dict(row, FixedAttempts="0"), cyclic, [0, 1], 0)
+            bench.validate(dict(row, fixed_attempts=0), cyclic, [0, 1], 0)
 
     def test_negative_control_requires_exact_outcome(self):
         row = result(PREFIX)
         self.assertFalse(bench.validate(row, PREFIX, [0, 1], 130)["winner"])
         with self.assertRaises(ValueError):
             bench.validate(row, PREFIX, [0, 1], 0)
-        with self.assertRaisesRegex(ValueError, "EMBEDDED_ERROR_STRINGS"):
-            bench.validate(dict(row, TableCreateResult="Unknown"), PREFIX, [0, 1], 130)
+        with self.assertRaisesRegex(ValueError, "table_create_result"):
+            bench.validate(
+                dict(row, table_create_result="Unknown"), PREFIX, [0, 1], 130
+            )
         for k, v in (
-            ("TableCreateResult", bench.NO_SOLUTION),
-            ("Seed1", "1"),
-            ("NumberOfSolutionsFound", "1"),
-            ("HighestDeletedEdgesCount", "0"),
+            ("table_create_result", bench.NO_SOLUTION),
+            ("seeds", [0, 0, 0]),
+            ("number_of_solutions_found", 1),
+            ("highest_deleted_edges_count", 0),
         ):
             with self.subTest(key=k), self.assertRaises(ValueError):
                 bench.validate({**row, k: v}, PREFIX, [0, 1], 130)
 
-    def test_corrupt_input_and_bad_csv(self):
+    def test_corrupt_input_and_bad_jsonl(self):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root)
             bench.check_inputs([WINNER, PREFIX], folder, prepare=True)
             (folder / WINNER.filename).write_bytes(bytes(12288 * 4))
             with self.assertRaises(ValueError):
                 bench.check_inputs([WINNER], folder)
-            path = folder / "PerfectHashTableCreate_test.csv"
-            for data in ("a,a\n1,2\n", "a,b\n1\n", "a\n1\n2\n", "a\n"):
-                path.write_text(data)
+            path = folder / "results.jsonl"
+            valid = json.dumps(result(WINNER)) + "\n"
+            for data in (
+                "",
+                "[1]\n",
+                "{}\n",
+                "{\n",
+                valid.rstrip(),
+                valid.replace("{", '{"schema_version": 1, '),
+                valid * 2,
+                valid + "\n",
+                valid.replace("table_create", "bulk_create"),
+            ):
+                path.write_text(data, encoding="utf-8")
                 with self.assertRaises(ValueError):
                     bench.read_row(folder)
 
@@ -466,15 +481,11 @@ class RunnerTests(unittest.TestCase):
                     with patch.dict(os.environ, {flag: "00"}):
                         bench.check_environment()
 
-    def test_csv_paths(self):
-        paths = [Path(name) for name in ("keys", "output", "candidate", "baseline")]
-        with self.assertRaisesRegex(ValueError, "keys,other"):
-            bench.check_paths(Path("keys,other"), paths[1], paths[2:])
-        for i in range(len(paths)):
-            bad = paths.copy()
-            bad[i] = Path('bad"path')
-            with self.assertRaisesRegex(ValueError, "double quote"):
-                bench.check_paths(bad[0], bad[1], bad[2:])
+    def test_json_output_paths(self):
+        bench.check_output(Path('out,with"quotes'))
+        for char in "\r\n":
+            with self.assertRaisesRegex(ValueError, "JsonOutput"):
+                bench.check_output(Path("bad" + char + "path"))
 
     def test_library_layouts(self):
         for directory, config in (
@@ -505,16 +516,13 @@ class RunnerTests(unittest.TestCase):
             row = result(WINNER if winner else PREFIX)
             separator = " " if lib.parent.name == "new" else ""
             row.update(
-                MaximumConcurrency="1",
-                KeysFullPath=args[1],
-                CommandLineW=separator.join(args),
+                maximum_concurrency=1,
+                keys_full_path=args[1],
+                command_line=separator.join(args),
             )
-            with (cwd / "PerfectHashTableCreate_test.csv").open(
-                "w", newline=""
-            ) as stream:
-                writer = csv.DictWriter(stream, fieldnames=row.keys())
-                writer.writeheader()
-                writer.writerow(row)
+            report = cwd / "results.jsonl"
+            self.assertIn(f"--JsonOutput={report}", args)
+            report.write_text(json.dumps(row) + "\n", encoding="utf-8")
             return CompletedProcess(args, 0 if winner else 130, b"", b"")
 
         with tempfile.TemporaryDirectory() as root:

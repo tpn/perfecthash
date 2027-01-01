@@ -283,8 +283,7 @@ Create and Bulk Create Flags:
         Normally, after a table has been successfully created, it is tested.
         Setting this flag disables this behavior.
 
-        N.B. This will also disable benchmarking, so no performance information
-             will be present in the .csv output file.
+        This also disables the post-create benchmark.
 
     --Compile
 
@@ -368,8 +367,8 @@ Table Create Flags:
 
         Writes the .pht1 table and its :Info metadata stream without
         generating source or build files. Keep both files together on
-        systems that store :Info as a separate file. CSV output and the
-        post-create test are unchanged.
+        systems that store :Info as a separate file. The post-create
+        test and optional --JsonOutput telemetry are unchanged.
         The pair is written in a temporary directory. After a successful
         solve, any existing destination directory moves to old, including
         unrelated files. Use a fresh
@@ -381,8 +380,8 @@ Table Create Flags:
 
     --NoFileIo
 
-        Skips table and source file generation. To suppress CSV output
-        as well, specify --DisableCsvOutputFile.
+        Skips table and source file generation. You can still request
+        JSONL telemetry with --JsonOutput.
 
     --Paranoid
 
@@ -453,32 +452,13 @@ Table Create Flags:
     --SkipMemoryCoverageInFirstGraphWinsMode
 
         Skips calculating memory coverage information when in "first graph wins"
-        mode.  This will result in the corresponding fields in the .csv output
-        indicating 0.
+        mode. The corresponding --JsonOutput fields will be zero.
 
     --SkipGraphVerification
 
         When present, skips the internal graph verification check that ensures
         a valid perfect hash solution has been found (i.e. with no collisions
         across the entire key set).
-
-    --DisableCsvOutputFile
-
-        When present, disables writing the .csv output file.  This is required
-        when running multiple instances of the tool against the same output
-        directory in parallel.
-
-    --OmitCsvRowIfTableCreateFailed
-
-        When present, omits writing a row in the .csv output file if table
-        creation fails for a given keys file.  Ignored if --DisableCsvOutputFile
-        is speficied.
-
-    --OmitCsvRowIfTableCreateSucceeded
-
-        When present, omits writing a row in the .csv output file if table
-        creation succeeded for a given keys file.  Ignored if
-        --DisableCsvOutputFile is specified.
 
     --IndexOnly
 
@@ -672,8 +652,8 @@ Table Create Flags:
         MultiplyXorShiftMultiplyRX).  When the JIT routines are available,
         they take precedence over the AVX2, AVX512 and NEON routines; when
         they are not (for example, if LLVM support is absent), solving
-        continues with those routines.  The UsedJitHashFunction column of the
-        .csv output file reports whether the JIT routines were used.
+        continues with those routines. The used_jit_hash_function field
+        in --JsonOutput reports whether the JIT routines were used.
 
         N.B. Only applies when HashAllKeysFirst is set.
 
@@ -1196,9 +1176,17 @@ Table Create Parameters:
 
         Supplies the initial offset used by the RNG.  (Defaults to 0.)
 
+    --JsonOutput=<Path|->
+
+        Write one UTF-8 JSON object per completed solve (JSONL), including
+        attempts that found no solution. The file is created or truncated
+        once per run. Use - for standard output without progress messages.
+        Telemetry is off by default.
+
     --Remark="Additional description about run"
 
-        Adds a CSV remark. Commas and line breaks are rejected.
+        Set the remark field in --JsonOutput telemetry. Commas and line
+        breaks are rejected.
 
     --MaxSolveTimeInSeconds=<Seconds>
 
