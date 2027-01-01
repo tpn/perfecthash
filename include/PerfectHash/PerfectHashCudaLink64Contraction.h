@@ -43,6 +43,25 @@ PhCuLink64ContractPrepare(
     );
 
 //
+// To solve repeatedly, start with *State = NULL and use Reprepare in
+// place of Prepare. Keep the same current context, stream, immutable
+// partition set, graph shape and hash. Keys and seeds may change between
+// preparations. Finish any queued work before starting another solve.
+//
+// Reprepare retains both the pair and sort allocations until Destroy.
+// Only S_OK permits Build. S_FALSE keeps the scratch for a redraw. An
+// error leaves an existing state invalid for Build and returns no new
+// state. Always destroy a non-null state in its original context, even
+// after a decline or error. Do not share a state across callers.
+//
+
+HRESULT
+PhCuLink64ContractReprepare(
+    _In_ PPH_CU_LINK64_REQUEST Request,
+    _Inout_ PVOID *State
+    );
+
+//
 // Retry with a fresh second bank. Seed2 and Seed5 can change, as can
 // byte three of Seed3 (byte two for MultiplyShiftR). Both preparation
 // and retries wait for the request stream. A cycle returns

@@ -28,6 +28,7 @@ EXPORTS
     PhCuLink64HashKey
     PhCuLocalityQuery
     PhCuLink64ContractPrepare
+    PhCuLink64ContractReprepare
     PhCuLink64ContractBuild
     PhCuLink64ContractDestroy
     GraphCuPrepareLink64V1

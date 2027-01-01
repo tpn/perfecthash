@@ -21,6 +21,11 @@ Abstract:
 extern "C" {
 #endif
 
+PVOID
+PhCuLocalityCurrentContext(
+    VOID
+    );
+
 //
 // Chm02 loads this group of optional services as a unit. No driver or
 // solver library is required when the caller uses CPU algorithms.
