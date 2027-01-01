@@ -3402,6 +3402,7 @@ GraphCuScoreSubset(
     using REDUCE = cub::BlockReduce<ULONG, PH_CU_COOP_THREADS>;
     extern __shared__ uint32_t Slots[];
     __shared__ typename REDUCE::TempStorage Temp;
+    __shared__ PH_CU_BATCH SharedBatch;
     __shared__ PH_CU_CANDIDATE Candidate;
     const ULONG *Probes = (const ULONG *)(Scores + gridDim.x);
     GRAPH_SEEDS Seeds = {};
@@ -3409,8 +3410,15 @@ GraphCuScoreSubset(
     ULONG Count = 0;
     ULONG Total;
 
+    //
+    // Stage the grid-constant packet in shared memory before calling the
+    // out-of-line generator: CUDA 13.1 ptxas on sm_120 miscompiles a
+    // __grid_constant__ reference argument into local-memory loads (LDL).
+    //
+
     if (!threadIdx.x) {
-        GraphCuGenerateCandidate(Batch, blockIdx.x, &Candidate);
+        SharedBatch = Batch;
+        GraphCuGenerateCandidate(SharedBatch, blockIdx.x, &Candidate);
     }
     for (Index = threadIdx.x; Index < Capacity; Index += blockDim.x) {
         Slots[Index] = UINT32_MAX;
@@ -3502,6 +3510,7 @@ GraphCuBatchKernel(
     using Word = GRAPH32::AtomicVertex3CASType;
     using Reduce = cub::BlockReduce<ULONG, PH_CU_COOP_THREADS>;
     __shared__ typename Reduce::TempStorage Temp;
+    __shared__ PH_CU_BATCH SharedBatch;
     cg::grid_group Grid = cg::this_grid();
     const ULONG Start = blockIdx.x * blockDim.x + threadIdx.x;
     const ULONG Stride = gridDim.x * blockDim.x;
@@ -3510,11 +3519,19 @@ GraphCuBatchKernel(
     ULONG Base;
 
     static_assert(PH_CU_MAX_WIDE_CANDIDATES <= PH_CU_COOP_THREADS);
-    if (!blockIdx.x && !blockIdx.y && threadIdx.x < Batch.Width) {
-        ULONG Lane = Order.Attempts[0] ? Order.Attempts[threadIdx.x] - 1u :
-                                         threadIdx.x;
+    if (!blockIdx.x && !blockIdx.y) {
+        if (!threadIdx.x) {
+            SharedBatch = Batch;
+        }
+        __syncthreads();
+        if (threadIdx.x < Batch.Width) {
+            ULONG Lane = Order.Attempts[0] ? Order.Attempts[threadIdx.x] - 1u :
+                                             threadIdx.x;
 
-        GraphCuGenerateCandidate(Batch, Lane, &Batch.Results[threadIdx.x]);
+            GraphCuGenerateCandidate(SharedBatch,
+                                     Lane,
+                                     &Batch.Results[threadIdx.x]);
+        }
     }
 
     for (Base = 0; Base < Batch.Width; Base += gridDim.y) {
