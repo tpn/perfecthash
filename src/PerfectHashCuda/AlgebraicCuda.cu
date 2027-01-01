@@ -1301,6 +1301,7 @@ PrepareStaging(
     )
 {
     PPH_CU_LOCALITY_INFO Info = &Workspace->Info;
+    PH_CU_HOST_ALLOC_FLAGS Flags = {};
     void *Address = NULL;
 
     if (Workspace->StagingCapacity >= Bytes || Info->HostNumaNode < 0 ||
@@ -1312,10 +1313,8 @@ PrepareStaging(
     if (!ReleaseStaging(Workspace)) {
         return false;
     }
-    if (PhCuLocalityAllocateHost(Info,
-                                  Bytes,
-                                  PH_CU_HOST_FLAG_BIND,
-                                  &Address) == S_OK) {
+    Flags.Bind = TRUE;
+    if (PhCuLocalityAllocateHost(Info, Bytes, &Flags, &Address) == S_OK) {
         if (cudaHostRegister(Address, Bytes, 0) == cudaSuccess) {
             Workspace->Staging = Address;
             Workspace->StagingCapacity = Bytes;
@@ -1391,7 +1390,7 @@ PrepareWorkspace(
         if (Domain != 0) {
             if (FAILED(PhCuPartitionCreate(Device,
                                             0,
-                                            0,
+                                            NULL,
                                             &Workspace->Partitions)) ||
                 !Workspace->Partitions.SplitByLocalityDomain ||
                 Domain > Workspace->Partitions.NumberOfPartitions) {
@@ -1662,8 +1661,7 @@ Return Value:
         }
     }
 
-    if (Status == PhAlgebraicSuccess &&
-        (Build->Flags & PH_ALGEBRAIC_BUILD_FLAG_VERIFY)) {
+    if (Status == PhAlgebraicSuccess && Build->Flags.Verify) {
         Status = VerifyOnDevice(&Solve);
     }
 

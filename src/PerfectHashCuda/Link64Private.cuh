@@ -110,6 +110,21 @@ Link64ValidateRequest(
     );
 
 //
+// The shared flag type describes solve options.  Screens support none.
+//
+
+HOST
+FORCEINLINE
+BOOLEAN
+Link64ScreenFlagsValid(
+    _In_ PPH_CU_LINK64_SCREEN Screen
+    )
+{
+    return IsValidPhCuLink64Flags(&Screen->Flags) &&
+           Screen->Flags.AsULong == 0;
+}
+
+//
 // The optional kernels, from Link64Extra.cu.  Each returns the
 // specialization for a hash function and layout, or NULL for a hash
 // outside the curated set, an unknown layout or an unsupported width.

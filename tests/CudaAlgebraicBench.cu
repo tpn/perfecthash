@@ -282,6 +282,12 @@ Run(
                 Build.KeySizeInBytes = sizeof(uint32_t);
                 Build.BaseSeed = Seed + 0x9000000ull + 0x1000ull * Round;
                 Build.Keys = Keys.data();
+
+                //
+                // Verify every ordinal outside the timed builds below.
+                //
+
+                Build.Flags.Verify = 0;
                 if (Family == TwoEq64Compact) {
                     Build.CellsPerKey =
                         PH_ALGEBRAIC_TWOEQ64_COMPACT_CELLS_PER_KEY;

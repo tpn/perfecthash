@@ -1120,6 +1120,7 @@ PrepareHostKeys(
     _In_ cudaStream_t Stream
     )
 {
+    PH_CU_HOST_ALLOC_FLAGS HostFlags{};
     PH_CU_LOCALITY_INFO Info{};
     size_t Bytes = Build.NumberOfKeys * Build.KeySizeInBytes;
     void *Address = nullptr;
@@ -1144,8 +1145,8 @@ PrepareHostKeys(
 
     // Complete any caller-queued writes before reading the source on CPU.
     CHECK_CUDA(cudaStreamSynchronize(Stream));
-    if (PhCuLocalityAllocateHost(&Info, Bytes, PH_CU_HOST_FLAG_BIND,
-                                 &Address) != S_OK) {
+    HostFlags.Bind = TRUE;
+    if (PhCuLocalityAllocateHost(&Info, Bytes, &HostFlags, &Address) != S_OK) {
         PhCuLocalityFreeHost(Address, Bytes);
         return PhPilotCudaSuccess;
     }

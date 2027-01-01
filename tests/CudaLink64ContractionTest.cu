@@ -276,8 +276,13 @@ CheckRetries(
     Request.Seeds[0] = Mix(377) | 1;
     Request.Seeds[2] = 19 | (11 << 8);
     Request.Seeds[3] = Mix(73) | 1;
+    Changed = Request;
+    Changed.Flags.Unused = 1;
+    CHECK(PhCuLink64ContractPrepare(&Changed, &State) == E_INVALIDARG);
+    CHECK(!State);
     CHECK(PhCuLink64ContractPrepare(&Request, &State) == S_OK);
     CHECK(State);
+    CHECK(PhCuLink64ContractBuild(State, &Changed, &Status) == E_INVALIDARG);
 
     Changed = Request;
     Changed.Seeds[0] += 2;
@@ -449,7 +454,7 @@ main(
     CHECK(cudaMalloc(&Request.Status, sizeof(*Request.Status)) == cudaSuccess);
 
     Request.SizeOfStruct = sizeof(Request);
-    Request.Flags = PH_CU_LINK64_FLAG_VERIFY;
+    Request.Flags.Verify = TRUE;
     Request.NumberOfKeys = KEY_COUNT;
     Request.AssignedMask = 8191;
     Request.Keys = DeviceKeys;

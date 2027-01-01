@@ -917,7 +917,7 @@ HRESULT
 PhCuPartitionCreate(
     LONG DeviceOrdinal,
     ULONG RequestedPartitions,
-    ULONG Flags,
+    PCPH_CU_PARTITION_CREATE_FLAGS Flags,
     PPH_CU_PARTITION_SET Set
     )
 {
@@ -938,6 +938,9 @@ PhCuPartitionCreate(
         return E_POINTER;
     }
     memset(Set, 0, sizeof(*Set));
+    if (Flags && !IsValidPhCuPartitionCreateFlags(Flags)) {
+        return E_INVALIDARG;
+    }
     Set->DeviceOrdinal = DeviceOrdinal;
 
     Result = PhCuLocalityQuery(DeviceOrdinal, &Info);
@@ -958,8 +961,7 @@ PhCuPartitionCreate(
         RequestedPartitions = Info.LocalityDomainCount > 1 ?
             Info.LocalityDomainCount : 2;
     }
-    if (Info.LocalityDomainCount < 2 &&
-        !(Flags & PH_CU_PARTITION_FLAG_FORCE)) {
+    if (Info.LocalityDomainCount < 2 && (!Flags || !Flags->Force)) {
         return PH_E_NOT_IMPLEMENTED;
     }
     if (RequestedPartitions < 2 ||
@@ -1006,7 +1008,7 @@ PhCuPartitionCreate(
     }
 
     if (!ByDomain) {
-        if (!(Flags & PH_CU_PARTITION_FLAG_FORCE)) {
+        if (!Flags || !Flags->Force) {
             return PH_E_NOT_IMPLEMENTED;
         }
 
@@ -1217,7 +1219,7 @@ PhCuVirtualAllocate(
 _Use_decl_annotations_
 HRESULT
 PhCuPartitionAllocate(
-    const PH_CU_PARTITION_SET *Set,
+    PCPH_CU_PARTITION_SET Set,
     ULONG Index,
     ULONGLONG Bytes,
     PPH_CU_LARGE_ALLOCATION Allocation
@@ -1562,7 +1564,7 @@ HRESULT
 PhCuLocalityAllocateHost(
     PPH_CU_LOCALITY_INFO Info,
     ULONGLONG Bytes,
-    ULONG Flags,
+    PCPH_CU_HOST_ALLOC_FLAGS Flags,
     PVOID *Address
     )
 {
@@ -1576,7 +1578,8 @@ PhCuLocalityAllocateHost(
         return E_POINTER;
     }
     *Address = NULL;
-    if (!Bytes || Bytes > ~0ull - PH_CU_HOST_ROUND_BYTES) {
+    if ((Flags && !IsValidPhCuHostAllocFlags(Flags)) ||
+        !Bytes || Bytes > ~0ull - PH_CU_HOST_ROUND_BYTES) {
         return E_INVALIDARG;
     }
 
@@ -1601,18 +1604,17 @@ PhCuLocalityAllocateHost(
     // with a success code the caller can tell apart.
     //
 
-    if ((Flags & PH_CU_HOST_FLAG_BIND) &&
-        !PhCuPreferHostNode(Info, Base, Size)) {
+    if (Flags && Flags->Bind && !PhCuPreferHostNode(Info, Base, Size)) {
         Result = S_FALSE;
     }
 
 #ifdef PH_LINUX
-    if (Flags & PH_CU_HOST_FLAG_HUGE_PAGES) {
+    if (Flags && Flags->HugePages) {
         (void)madvise(Base, (size_t)Size, MADV_HUGEPAGE);
     }
 #endif
 
-    if (Flags & PH_CU_HOST_FLAG_PREFAULT) {
+    if (Flags && Flags->Prefault) {
         PageSize = Info->HostPageSize ? Info->HostPageSize :
                                         PhCuGetHostPageSize();
         for (Offset = 0; Offset < Size; Offset += PageSize) {
@@ -1664,7 +1666,7 @@ PhCuLocalityPlaceHost(
 
 _Use_decl_annotations_
 PCPH_CU_LOCALITY_INTERFACE
-PhCuLocalityGetInterfaceV1(
+PhCuLocalityGetInterfaceV2(
     ULONG SizeOfInterface
     )
 {

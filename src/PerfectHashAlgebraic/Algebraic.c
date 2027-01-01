@@ -117,7 +117,7 @@ Return Value:
     if (Build == NULL ||
         Build->SizeOfStruct != sizeof(*Build) ||
         Build->Keys == NULL ||
-        (Build->Flags & ~PH_ALGEBRAIC_BUILD_FLAG_VERIFY) != 0 ||
+        !IsValidPhAlgebraicBuildFlags(&Build->Flags) ||
         Build->NumberOfKeys == 0 ||
         (Build->KeySizeInBytes != 4 && Build->KeySizeInBytes != 8)) {
         return PhAlgebraicInvalidArgument;
@@ -796,8 +796,7 @@ End:
         if (Status == PhAlgebraicSuccess) {
             Status = PhAlgebraicNoSolution;
         }
-    } else if (Status == PhAlgebraicSuccess &&
-               (Build->Flags & PH_ALGEBRAIC_BUILD_FLAG_VERIFY)) {
+    } else if (Status == PhAlgebraicSuccess && Build->Flags.Verify) {
         Status = PhAlgebraicVerify(Build);
     }
 

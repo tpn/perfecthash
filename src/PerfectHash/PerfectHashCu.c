@@ -549,7 +549,7 @@ CreateCuRuntimeContext(
 
 #ifdef PH_WINDOWS
     CuRuntimeContext->GetLocality = (PPH_CU_LOCALITY_GET_INTERFACE)(
-        GetProcAddress(Cu->PerfectHashCudaModule, "PhCuLocalityGetInterfaceV1")
+        GetProcAddress(Cu->PerfectHashCudaModule, "PhCuLocalityGetInterfaceV2")
     );
     CuRuntimeContext->PrepareLink64 = (PPH_CU_PREPARE_LINK64)(
         GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuPrepareLink64V1")
@@ -573,7 +573,7 @@ CreateCuRuntimeContext(
         );
 #else
     CuRuntimeContext->GetLocality = (PPH_CU_LOCALITY_GET_INTERFACE)(
-        dlsym(Cu->PerfectHashCudaModule, "PhCuLocalityGetInterfaceV1")
+        dlsym(Cu->PerfectHashCudaModule, "PhCuLocalityGetInterfaceV2")
     );
     CuRuntimeContext->PrepareLink64 = (PPH_CU_PREPARE_LINK64)(
         dlsym(Cu->PerfectHashCudaModule, "GraphCuPrepareLink64V1")

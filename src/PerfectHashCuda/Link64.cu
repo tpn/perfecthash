@@ -318,6 +318,7 @@ Link64ValidateRequest(
     HRESULT Result;
 
     if (!Request || Request->SizeOfStruct != sizeof(*Request) ||
+        !IsValidPhCuLink64Flags(&Request->Flags) ||
         !Request->Keys || !Request->Link || !Request->Assigned ||
         !Request->NumberOfKeys || !Request->NumberOfVertices ||
         Request->NumberOfKeys > INT32_MAX ||
@@ -326,10 +327,8 @@ Link64ValidateRequest(
         (Request->AssignedMask & (Request->AssignedMask + 1u)) != 0) {
         return E_INVALIDARG;
     }
-    if (OnDevice &&
-        (!Request->Status ||
-         ((Request->Flags & PH_CU_LINK64_FLAG_PRESTRIP) &&
-          !Request->Scratch))) {
+    if (OnDevice && (!Request->Status ||
+                     (Request->Flags.Prestrip && !Request->Scratch))) {
         return E_INVALIDARG;
     }
 
@@ -411,7 +410,7 @@ PhCuLink64SubmitBuild(
     if (FAILED(Result)) {
         return Result;
     }
-    Prestrip = (Request->Flags & PH_CU_LINK64_FLAG_PRESTRIP) != 0;
+    Prestrip = Request->Flags.Prestrip;
     Stream = (cudaStream_t)Request->Stream;
     Shape = { Request->Bank1Vertices, { Request->VertexMask } };
     Link = (PLINK64)Request->Link;
@@ -419,7 +418,7 @@ PhCuLink64SubmitBuild(
     Abort = &Request->Status->Abort;
     Link64LoadSeeds(Request->Seeds, GraphSeeds);
 
-    if (!(Request->Flags & PH_CU_LINK64_FLAG_LINK_IS_CLEAR)) {
+    if (!Request->Flags.LinkIsClear) {
         LINK64_CUDA_CALL(cudaMemsetAsync(
             Link, 0, (SIZE_T)Request->NumberOfVertices * sizeof(LINK64),
             Stream));
@@ -504,7 +503,7 @@ Link64SubmitResolveTyped(
     _In_ PPH_CU_LINK64_REQUEST Request
     )
 {
-    const bool Prestrip = (Request->Flags & PH_CU_LINK64_FLAG_PRESTRIP) != 0;
+    const bool Prestrip = Request->Flags.Prestrip;
     cudaStream_t Stream = (cudaStream_t)Request->Stream;
     LINK64_SHAPE Shape = { Request->Bank1Vertices, { Request->VertexMask } };
     GRAPH_SEEDS GraphSeeds;
@@ -609,7 +608,7 @@ Link64SubmitResolveTyped(
                                           Args, 0, Stream));
     }
 
-    if (Request->Flags & PH_CU_LINK64_FLAG_VERIFY) {
+    if (Request->Flags.Verify) {
         PVOID Args[] = {
             &Shape,
             &Request->NumberOfKeys,
@@ -704,7 +703,8 @@ PhCuLink64Collect(
 {
     HRESULT Result;
 
-    if (!Request || !Status || !Request->Status) {
+    if (!Request || !Status || !Request->Status ||
+        !IsValidPhCuLink64Flags(&Request->Flags)) {
         return E_INVALIDARG;
     }
 
@@ -738,7 +738,7 @@ PhCuLink64Solve(
 {
     HRESULT Result;
 
-    if (!Request || !Status) {
+    if (!Request || !Status || !IsValidPhCuLink64Flags(&Request->Flags)) {
         return E_INVALIDARG;
     }
 
@@ -752,7 +752,7 @@ PhCuLink64Solve(
     // at the same point in the stream's order.
     //
 
-    if ((Request->Flags & PH_CU_LINK64_FLAG_HOST_ADDRESSABLE) &&
+    if (Request->Flags.HostAddressable &&
         Request->NumberOfKeys <= PH_CU_LINK64_HOST_SOLVE_MAXIMUM_KEYS) {
         memset(Status, 0, sizeof(*Status));
         LINK64_CUDA_CALL(cudaStreamSynchronize(
@@ -813,6 +813,7 @@ PhCuLink64SubmitScreen(
     HRESULT Result;
 
     if (!Screen || Screen->SizeOfStruct != sizeof(*Screen) ||
+        !Link64ScreenFlagsValid(Screen) ||
         !Screen->Keys || !Screen->SeedTable || !Screen->Verdicts ||
         !Screen->Status || !Screen->NumberOfKeys ||
         !Screen->NumberOfVertices || !Screen->NumberOfCandidates) {
@@ -884,7 +885,8 @@ PhCuLink64CollectScreen(
 {
     HRESULT Result;
 
-    if (!Screen || !Status || !Screen->Status) {
+    if (!Screen || !Status || !Screen->Status ||
+        !Link64ScreenFlagsValid(Screen)) {
         return E_INVALIDARG;
     }
     Result = Link64CollectStatus(Screen->Status,
@@ -1065,7 +1067,7 @@ Link64SolveHostTyped(
         }
     }
 
-    if (Request->Flags & PH_CU_LINK64_FLAG_VERIFY) {
+    if (Request->Flags.Verify) {
         for (Index = 0; Index < Request->NumberOfKeys; Index++) {
             const auto Pair = GraphCuHashKey<LINK64_HASH_TYPES, HashId,
                                              Layout>(
@@ -1163,7 +1165,8 @@ PhCuLink64HashKey(
 {
     LINK64_HASH_KEY *Hash;
 
-    if (!Request || !Vertex1 || !Vertex2) {
+    if (!Request || !Vertex1 || !Vertex2 ||
+        !IsValidPhCuLink64Flags(&Request->Flags)) {
         return FALSE;
     }
     Hash = (LINK64_HASH_KEY *)Link64Select(

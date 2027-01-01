@@ -144,7 +144,7 @@ MakeRequest(
     Build.NumberOfKeys = NumberOfKeys;
     Build.KeySizeInBytes = KeySizeInBytes;
     Build.BaseSeed = 0x5eed0000 + NumberOfKeys;
-    Build.Flags = PH_ALGEBRAIC_BUILD_FLAG_VERIFY;
+    Build.Flags.Verify = 1;
     return Build;
 }
 
@@ -194,7 +194,7 @@ CheckLocality(
     CHECK(PhCudaAlgebraicBuild(&Request) == PhAlgebraicInvalidArgument);
 
     CUDA_CHECK(cudaGetDevice(&Device));
-    Result = PhCuPartitionCreate(Device, 0, 0, &Partitions);
+    Result = PhCuPartitionCreate(Device, 0, nullptr, &Partitions);
     if (SUCCEEDED(Result)) {
         Result = PhCuPartitionAllocate(&Partitions, 0, 4096, &Allocation);
         if (SUCCEEDED(Result)) {
@@ -532,7 +532,7 @@ Return Value:
         Stages.VerifyMs = 1.0;
         Stages.TransferMs = 1.0;
         DeviceRequest.Stages = &Stages;
-        DeviceRequest.Build.Flags = 0;
+        DeviceRequest.Build.Flags.Verify = 0;
         CHECK(PhCudaAlgebraicBuild(&DeviceRequest) == PhAlgebraicSuccess);
         CHECK(Stages.VerifyMs == 0.0 && Stages.TransferMs == 0.0);
     }
@@ -580,6 +580,9 @@ CheckRejections(
     Request.LocalityDomainPlusOne = UINT32_MAX;
     CHECK(PhCudaAlgebraicBuild(&Request) == PhAlgebraicInvalidArgument);
     Request.LocalityDomainPlusOne = 0;
+    Request.Build.Flags.Unused = 1;
+    CHECK(PhCudaAlgebraicBuild(&Request) == PhAlgebraicInvalidArgument);
+    Request.Build.Flags.Unused = 0;
     CHECK(PhCudaAlgebraicBuild(&Request) == PhAlgebraicSuccess);
     CHECK(Request.Build.TableSizeInBytes <= sizeof(Table));
     Request.Build.Table = Table;

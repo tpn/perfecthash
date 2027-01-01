@@ -33,7 +33,7 @@ EXPORTS
     PhCuLink64ContractDestroy
     GraphCuPrepareLink64V1
     GraphCuReleaseLink64V1
-    PhCuLocalityGetInterfaceV1
+    PhCuLocalityGetInterfaceV2
     PhCuPartitionAllocate
     PhCuPartitionCreate
     PhCuPartitionDestroy

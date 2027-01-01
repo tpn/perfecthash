@@ -558,7 +558,7 @@ InitializeChm02Locality(
         }
     }
     if (Count != Info->LocalityDomainCount ||
-        Api->PartitionCreate(Device->Ordinal, Count, 0, &Set) != S_OK) {
+        Api->PartitionCreate(Device->Ordinal, Count, NULL, &Set) != S_OK) {
         return;
     }
     if (!Set.SplitByLocalityDomain) {
@@ -1763,6 +1763,7 @@ StageChm02Keys(
     PCPH_CU_LOCALITY_INTERFACE Api = Device->Locality;
     PCU Cu = Device->Cu;
     CU_RESULT CuResult;
+    PH_CU_HOST_ALLOC_FLAGS HostFlags = { 0 };
     CU_MEM_HOST_REGISTER_FLAGS Flags = { 0 };
     PVOID Staging = NULL;
     ULONGLONG Count = Keys->NumberOfKeys.QuadPart;
@@ -1816,7 +1817,8 @@ StageChm02Keys(
     // coherent host copy will populate them before the first GPU read.
     //
 
-    if (Api->AllocateHost(Info, Bytes, PH_CU_HOST_FLAG_BIND, &Staging) != S_OK) {
+    HostFlags.Bind = TRUE;
+    if (Api->AllocateHost(Info, Bytes, &HostFlags, &Staging) != S_OK) {
         Api->FreeHost(Staging, Bytes);
         return CUDA_SUCCESS;
     }

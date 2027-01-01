@@ -29,18 +29,27 @@ PhCuLocalityGetCurrentContext(
 //
 // Chm02 loads this group of optional services as a unit. No driver or
 // solver library is required when the caller uses CPU algorithms.
+// V2 takes pointers to flags. The table size alone cannot distinguish
+// these signatures from the integer parameters used by V1.
+//
 // PlaceHost requests local pages and prefaults a fresh output mapping
 // without changing its ownership or the size passed to VirtualFree.
 //
 
 typedef struct _PH_CU_LOCALITY_INTERFACE {
     HRESULT (*Query)(LONG, PPH_CU_LOCALITY_INFO);
-    HRESULT (*AllocateHost)(PPH_CU_LOCALITY_INFO, ULONGLONG, ULONG, PVOID *);
+    HRESULT (*AllocateHost)(PPH_CU_LOCALITY_INFO,
+                            ULONGLONG,
+                            PCPH_CU_HOST_ALLOC_FLAGS,
+                            PVOID *);
     VOID (*FreeHost)(PVOID, ULONGLONG);
     BOOLEAN (*PlaceHost)(PPH_CU_LOCALITY_INFO, PVOID, ULONGLONG);
-    HRESULT (*PartitionCreate)(LONG, ULONG, ULONG, PPH_CU_PARTITION_SET);
+    HRESULT (*PartitionCreate)(LONG,
+                               ULONG,
+                               PCPH_CU_PARTITION_CREATE_FLAGS,
+                               PPH_CU_PARTITION_SET);
     VOID (*PartitionDestroy)(PPH_CU_PARTITION_SET);
-    HRESULT (*PartitionAllocate)(const PH_CU_PARTITION_SET *,
+    HRESULT (*PartitionAllocate)(PCPH_CU_PARTITION_SET,
                                  ULONG,
                                  ULONGLONG,
                                  PPH_CU_LARGE_ALLOCATION);
@@ -54,7 +63,7 @@ PCPH_CU_LOCALITY_INTERFACE
     _In_ ULONG SizeOfInterface
     );
 typedef PH_CU_LOCALITY_GET_INTERFACE *PPH_CU_LOCALITY_GET_INTERFACE;
-extern PH_CU_LOCALITY_GET_INTERFACE PhCuLocalityGetInterfaceV1;
+extern PH_CU_LOCALITY_GET_INTERFACE PhCuLocalityGetInterfaceV2;
 
 #ifdef __cplusplus
 }

@@ -37,9 +37,11 @@ Each cell costs 32 bits. The builder rounds up to equal banks with at least four
 
 ### Build and verify {#sec-api-algebraic-build}
 
+`PH_ALGEBRAIC_BUILD` embeds a four-byte `PH_ALGEBRAIC_BUILD_FLAGS Flags` union. The whole-word views are `uint32_t AsULong` and `int32_t AsLong`. The bitfields are `uint32_t Verify:1` and `uint32_t Unused:31`. Zero selects construction without an extra verification pass. `IsValidPhAlgebraicBuildFlags(&Build.Flags)` checks that `Unused` is zero. Both geometry queries and builds return `PhAlgebraicInvalidArgument` for nonzero reserved bits.
+
 1. Zero the descriptor. Set `SizeOfStruct`, `Family`, `Keys`, `NumberOfKeys` and `KeySizeInBytes`. Supply at least one distinct key, with all keys aligned to their width of four or eight bytes. Keep the input in the order you want to retrieve.
 2. Call `PhAlgebraicGetGeometry` or call `PhAlgebraicBuild` with `Table` set to null. Check for `PhAlgebraicSuccess`. The builder fills `Size1`, `Size2`, `TableSizeInBytes` and the defaults. A zero `CellsPerKey` selects the family default. An explicit ratio must fall between 0.25 and 64 inclusive. Both TwoEq64 layouts default to 16 slope bits and accept 1 through 16.
-3. Set `Table` to a separate eight-byte-aligned buffer with the reported capacity. Set `PH_ALGEBRAIC_BUILD_FLAG_VERIFY` in `Flags` to check all ordinals during construction. Call `PhAlgebraicBuild` again. It returns a `PH_ALGEBRAIC_STATUS` synchronously. The caller owns both buffers.
+3. Set `Table` to a separate eight-byte-aligned buffer with the reported capacity. Set `Build.Flags.Verify = 1` to check every input ordinal before returning the table. Call `PhAlgebraicBuild` again. It returns an `int32_t` status from `PH_ALGEBRAIC_STATUS` synchronously. The caller owns both buffers.
 4. After success, save the winning `Seed`, family, key count, key width, `CellsPerKey`, bank sizes and slope width with the table. `PhAlgebraicVerify` checks an existing descriptor against the input. The [CUDA builder](../c-cuda/index.qmd#sec-api-algebraic-cuda) uses the same layout.
 
 `PhAlgebraicSeedForAttempt` derives each seed from `BaseSeed` and a zero-based attempt number. A zero `MaxAttempts` permits 64 tries. `Attempts` includes the winning try. `FailedAttempts`, `Waves` and `PinnedCycles` describe the work. The last counter records Rot31 components whose cycles fixed a value.

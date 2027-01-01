@@ -29,12 +29,22 @@ PhCuLink64Solve(
 | `Link` | One writable, naturally aligned 64-bit word per vertex. Scratch contents change during the solve. |
 | `Status` field | A separate writable device `PH_CU_LINK64_STATUS`. The function's output parameter receives the host copy. |
 | `Stream`, `MultiprocessorCount`, `ThreadsPerBlock`, `MinimumKeysPerThread` | A borrowed CUDA stream, or null for the default stream. Zero launch parameters select defaults. |
-| `Flags`, `Scratch` | Combine the flags below. Leave scratch null unless the degree-one pass needs it. |
+| `Flags`, `Scratch` | Set the named bits below. Leave scratch null unless the degree-one pass needs it. |
 | `Partitions` | Optional borrowed partition set for contracted retries. Its stream must match the request. |
 
-`PH_CU_LINK64_FLAG_VERIFY` checks each member's ordinal. Set `PH_CU_LINK64_FLAG_LINK_IS_CLEAR` only when all forest words are already zero. With `PH_CU_LINK64_FLAG_PRESTRIP`, supply two bitmaps of `ceil(NumberOfVertices / 32)` words each in `Scratch`. This optimization can change the chosen assignment.
+Both `PH_CU_LINK64_REQUEST` and `PH_CU_LINK64_SCREEN` embed a four-byte `PH_CU_LINK64_FLAGS Flags` union. Its `LONG AsLong` and `ULONG AsULong` members cover the whole word. Set individual bits on the request, for example `Request.Flags.Verify = TRUE`. Leave all bits clear on a screen.
 
-`PH_CU_LINK64_FLAG_HOST_ADDRESSABLE` permits a synchronous host solve at or below `PH_CU_LINK64_HOST_SOLVE_MAXIMUM_KEYS` after the stream drains. Keys, links and assigned storage must also be accessible to the host. `PhCuLink64SolveHost(Request)` runs the serial reference directly and ignores the degree-one optimization. `PhCuLink64HashKey(Request, Key, Vertex1, Vertex2)` writes the two endpoints and returns false for an unsupported hash.
+| Request bitfield | Effect when set |
+|---|---|
+| `ULONG Verify:1` | Check that each member maps to its input ordinal. |
+| `ULONG LinkIsClear:1` | Skip the device clear. Set this only if every word in `Link` is already zero. |
+| `ULONG Prestrip:1` | Strip degree-one vertices on the device. Supply two bitmaps of `ceil(NumberOfVertices / 32)` words each in `Scratch`. The assignment can change while preserving the ordinals. |
+| `ULONG HostAddressable:1` | For up to `PH_CU_LINK64_HOST_SOLVE_MAXIMUM_KEYS` keys, `PhCuLink64Solve` waits for the stream and solves on the calling thread. The host must also be able to access `Keys`, `Link` and `Assigned`. Finish writes on other streams before the call. |
+| `ULONG Unused:28` | Reserved. A nonzero value returns `E_INVALIDARG`. |
+
+`IsValidPhCuLink64Flags(&Request.Flags)` checks that `Unused` is zero. Screening has a stricter rule. Any nonzero `Screen.Flags.AsULong` returns `E_INVALIDARG`, including a bit supported by the solver.
+
+`PhCuLink64SolveHost(Request)` runs the serial reference directly and ignores `Prestrip`. `PhCuLink64HashKey(Request, Key, Vertex1, Vertex2)` writes the two endpoints. It returns `FALSE` for an unsupported hash or nonzero reserved bits.
 
 `S_OK` publishes the assigned array. A self-loop or cycle returns `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` or `PH_E_GRAPH_CYCLIC_FAILURE`. Retry with new seeds. A failed ordinal check returns `PH_E_TABLE_VERIFICATION_FAILED`. Invalid dimensions or shifts can return `E_INVALIDARG`. The status fields `Abort` and `VerifyFailures` describe the device verdict. An ordinal is meaningful only for a member.
 
@@ -46,7 +56,7 @@ Use `PhCuLink64ScreenMaximumVertices()` to check the single-block capacity. Zero
 
 ### Reuse the first bank {#sec-api-link64-retry}
 
-Include `<PerfectHash/PerfectHashCudaLink64Contraction.h>` for two-bank graphs without prestripping.
+Include `<PerfectHash/PerfectHashCudaLink64Contraction.h>` for two-bank graphs. Both contraction calls reject `Request.Flags.Prestrip` with `E_INVALIDARG`.
 
 1. Call `PhCuLink64ContractPrepare(Request, &State)` once. Only `S_OK` transfers an opaque state to the caller. On `S_FALSE`, try this draw directly and choose a fresh first bank for the next attempt.
 2. Call `PhCuLink64ContractBuild(State, Request, Status)` for each second bank. Keep the context, stream, partitions, keys, dimensions, hash and first-bank seeds fixed. Seed2 and Seed5 may change, along with byte three of Seed3, or byte two for `MultiplyShiftR`. Bytes are numbered from one, least significant first.
@@ -62,11 +72,76 @@ The regression in `tests/CudaLink64ContractionTest.cu` compares each successful 
 
 Include `<PerfectHash/PerfectHashCudaLocality.h>`. `PhCuLocalityQuery(DeviceOrdinal, Info)` fills a `PH_CU_LOCALITY_INFO`. A negative `HostNumaNode` means host placement is unknown. `PhCuLocalityUseHost(Info, NumberOfKeys)` selects coherent access for nonempty inputs up to `PH_CU_COHERENT_MAXIMUM_KEYS` (16,384). It does not make an arbitrary pointer device-accessible.
 
+### Allocate host memory or split a device {#sec-api-cu-locality-flags}
+
+```c
+HRESULT
+PhCuLocalityAllocateHost(
+    _In_ PPH_CU_LOCALITY_INFO Info,
+    _In_ ULONGLONG Bytes,
+    _In_opt_ PCPH_CU_HOST_ALLOC_FLAGS Flags,
+    _Outptr_ PVOID *Address
+    );
+
+HRESULT
+PhCuPartitionCreate(
+    _In_ LONG DeviceOrdinal,
+    _In_ ULONG RequestedPartitions,
+    _In_opt_ PCPH_CU_PARTITION_CREATE_FLAGS Flags,
+    _Out_ PPH_CU_PARTITION_SET Set
+    );
+```
+
+Pass `NULL` for all-zero defaults. To select options, zero the flags union, set the desired bits and pass its address. Both unions occupy four bytes and expose the whole word as `LONG AsLong` and `ULONG AsULong`. A nonzero `Unused` field returns `E_INVALIDARG`. The inline checks `IsValidPhCuHostAllocFlags` and `IsValidPhCuPartitionCreateFlags` require a non-null pointer even though the operations accept `NULL`.
+
+| Union | Bitfield | Effect |
+|---|---|---|
+| `PH_CU_HOST_ALLOC_FLAGS` | `ULONG HugePages:1` | Request transparent huge pages on Linux. The kernel decides whether to use them. |
+| | `ULONG Prefault:1` | Touch each page before returning. |
+| | `ULONG Bind:1` | Prefer a CPU-bearing node near the device. Allow spillover under memory pressure. |
+| | `ULONG Unused:29` | Keep zero. |
+| `PH_CU_PARTITION_CREATE_FLAGS` | `ULONG Force:1` | Allow a split by multiprocessor count if the device cannot split by locality domain. |
+| | `ULONG Unused:31` | Keep zero. |
+
+For staging, supply the query result in `Info` and a positive byte count. The allocator rounds the size up to 2 MiB and writes a page-aligned pointer to `*Address`. If `Bind` was requested but no preference could be set, it returns `S_FALSE` with usable memory. After either `S_OK` or `S_FALSE`, call `PhCuLocalityFreeHost` with the address and original byte count.
+
+```c
+#include <PerfectHash/PerfectHashCudaLocality.h>
+
+int
+main(void)
+{
+    PH_CU_LOCALITY_INFO Info;
+    PH_CU_HOST_ALLOC_FLAGS Flags = { 0 };
+    ULONGLONG Bytes = 4096;
+    PVOID Address;
+    HRESULT Result;
+
+    if (FAILED(PhCuLocalityQuery(0, &Info))) {
+        return 1;
+    }
+
+    Flags.Bind = TRUE;
+    Flags.Prefault = TRUE;
+    Result = PhCuLocalityAllocateHost(&Info, Bytes, &Flags, &Address);
+    if (FAILED(Result)) {
+        return 1;
+    }
+
+    PhCuLocalityFreeHost(Address, Bytes);
+    return 0;
+}
+```
+
+For partitions, make the primary context of `DeviceOrdinal` current. Set `RequestedPartitions` to zero for one partition per locality domain, or two on a single-domain device with `Force` set. Without `Force`, an unavailable domain split returns `PH_E_NOT_IMPLEMENTED`. The caller supplies a `PH_CU_PARTITION_SET` that owns each `PH_CU_PARTITION` and stream on success. Finish work before calling `PhCuPartitionDestroy(Set)`.
+
+Rebuild direct callers and the CUDA plugin together when migrating from integer flags. Chm02 looks up the private `PhCuLocalityGetInterfaceV2` export and skips the locality helpers if the plugin lacks it.
+
+### Manage placement and cache state {#sec-api-cu-locality-placement}
+
 | Operation | Ownership and fallback |
 |---|---|
 | `PhCuLocalityBindThread(Info)` | Narrows affinity within the allowed CPUs. `S_FALSE` leaves it unchanged. |
-| `PhCuLocalityAllocateHost(Info, Bytes, Flags, Address)` | `PH_CU_HOST_FLAG_BIND` prefers a CPU-bearing node near the PCI device and allows spillover under memory pressure. `PH_CU_HOST_FLAG_PREFAULT` touches the pages. `PH_CU_HOST_FLAG_HUGE_PAGES` requests large pages. On `S_FALSE` the allocation succeeded without a node preference. Pair both success statuses with `PhCuLocalityFreeHost(Address, Bytes)`. |
-| `PhCuPartitionCreate(DeviceOrdinal, RequestedPartitions, Flags, Set)` | Requires the device primary context. Zero requests one partition per domain. `PH_CU_PARTITION_FLAG_FORCE` permits a count-based split. The `PH_CU_PARTITION_SET` owns each `PH_CU_PARTITION` and stream. Finish work before `PhCuPartitionDestroy(Set)`. |
 | `PhCuPartitionAllocate(Set, Index, Bytes, Allocation)` | Couples a partition to memory in its domain when `SplitByLocalityDomain` is true. On failure, fall back to ordinary execution and memory together. |
 | `PhCuLargeAllocate(DeviceOrdinal, Bytes, LocalityDomainId, Allocation)` | Use `PH_CU_NO_LOCALITY_DOMAIN` for unrestricted allocation. Inspect the returned domain for a preference. Both allocation calls produce a `PH_CU_LARGE_ALLOCATION`. Call `PhCuLargeFree(Allocation)` and check the returned `HRESULT`. On failure retry in the owning context only if `Address` remains set. The helper tracks partial VMM release in `Unmapped` and `HandleReleased`. A successful release clears the record. An ordinary free also clears the record on error because the address might already belong to another allocation. |
 | `PhCuStreamSetPersistingWindow(Info, Stream, Base, Bytes, SavedLimit)` | Saves the context limit, reserves cache and sets a window. On multiple domains the window is at most half the L2 size. Pass zero bytes with the saved limit after work completes. Reset affects the entire context, so serialize window changes. |
@@ -77,7 +152,9 @@ A missing driver facility can return `PH_E_NOT_IMPLEMENTED`. Use ordinary alloca
 
 Include `<PerfectHash/PerfectHashAlgebraicCuda.h>` and link `PerfectHash::PerfectHashCuda` for device operations. Also link `PerfectHash::PerfectHashAlgebraic` for the host builder, `PhAlgebraicVerify` and the host batch lookups. When using the Visual Studio projects directly, compile `src/PerfectHashAlgebraic/Algebraic.c` into the host application for those calls.
 
-Zero a `PH_ALGEBRAIC_CUDA_BUILD`. Fill its `Build` member as for the [host builder](../c-core/index.qmd#sec-api-algebraic-build). Set `Build.SizeOfStruct` to the size of the inner descriptor. Call `PhCudaAlgebraicBuild` once with a null table to size it and again with the allocated table. Check both results for `PhAlgebraicSuccess`.
+Zero a `PH_ALGEBRAIC_CUDA_BUILD Request`. Fill its `Build` member as for the [host builder](../c-core/index.qmd#sec-api-algebraic-build). Set `Request.Build.SizeOfStruct` to the size of the inner descriptor. Set `Request.Build.Flags.Verify = 1` to verify the ordinals on the device. Both backends use the embedded `PH_ALGEBRAIC_BUILD_FLAGS` union. A nonzero `Request.Build.Flags.Unused` returns `PhAlgebraicInvalidArgument` even on a size query.
+
+Call `PhCudaAlgebraicBuild` once with a null table to size it and again with the allocated table. Check both results for `PhAlgebraicSuccess`.
 
 | Field | Use |
 |---|---|
