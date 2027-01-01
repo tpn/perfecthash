@@ -350,7 +350,8 @@ PhCuLink64SolveHost(
 
 //
 // Evaluate the hash for one key with the request's seeds and layout.
-// Returns FALSE for an unsupported hash function or invalid flags.
+// Returns FALSE for a null pointer, a SizeOfStruct mismatch, nonzero
+// reserved bits, or an unsupported hash function or layout.
 //
 
 BOOLEAN

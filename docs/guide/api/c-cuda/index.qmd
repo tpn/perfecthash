@@ -44,7 +44,7 @@ Both `PH_CU_LINK64_REQUEST` and `PH_CU_LINK64_SCREEN` embed a four-byte `PH_CU_L
 
 `IsValidPhCuLink64Flags(&Request.Flags)` checks that `Unused` is zero. Screening has a stricter rule. Any nonzero `Screen.Flags.AsULong` returns `E_INVALIDARG`, including a bit supported by the solver.
 
-`PhCuLink64SolveHost(Request)` runs the serial reference directly and ignores `Prestrip`. `PhCuLink64HashKey(Request, Key, Vertex1, Vertex2)` writes the two endpoints. It returns `FALSE` for an unsupported hash or nonzero reserved bits.
+`PhCuLink64SolveHost(Request)` runs the serial reference directly and ignores `Prestrip`. `PhCuLink64HashKey(Request, Key, Vertex1, Vertex2)` writes the two endpoints. It returns `FALSE` for a null pointer, a `SizeOfStruct` mismatch, nonzero reserved bits, or an unsupported hash function or layout.
 
 `S_OK` publishes the assigned array. A self-loop or cycle returns `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` or `PH_E_GRAPH_CYCLIC_FAILURE`. Retry with new seeds. A failed ordinal check returns `PH_E_TABLE_VERIFICATION_FAILED`. Invalid dimensions or shifts can return `E_INVALIDARG`. The status fields `Abort` and `VerifyFailures` describe the device verdict. An ordinal is meaningful only for a member.
 
