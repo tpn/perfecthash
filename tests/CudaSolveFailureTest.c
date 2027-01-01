@@ -5567,7 +5567,7 @@ RetryLocalityMapping(
     if (++Calls == 1) {
         return PH_E_CUDA_DRIVER_API_CALL_FAILED;
     }
-    ZeroMemory(Mapping, sizeof(*Mapping));
+    ZeroInline(Mapping, sizeof(*Mapping));
     return S_OK;
 }
 

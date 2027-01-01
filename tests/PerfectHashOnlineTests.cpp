@@ -7178,16 +7178,16 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
   ASSERT_FALSE(pht1_path.empty());
 
   PPERFECT_HASH_TABLE loaded_table = nullptr;
-  ASSERT_GE(classFactory_->Vtbl->CreateInstance(
-                classFactory_,
-                nullptr,
+  const HRESULT create_hr = classFactory_->Vtbl->CreateInstance(
+      classFactory_,
+      nullptr,
 #ifdef PH_WINDOWS
-                IID_PERFECT_HASH_TABLE,
+      IID_PERFECT_HASH_TABLE,
 #else
-                &IID_PERFECT_HASH_TABLE,
+      &IID_PERFECT_HASH_TABLE,
 #endif
-                reinterpret_cast<void **>(&loaded_table)),
-            0);
+      reinterpret_cast<void **>(&loaded_table));
+  ASSERT_GE(create_hr, 0);
   ASSERT_NE(loaded_table, nullptr);
   auto *loaded_shim = reinterpret_cast<PerfectHashTableShim *>(loaded_table);
 
