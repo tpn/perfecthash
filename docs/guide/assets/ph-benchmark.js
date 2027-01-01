@@ -532,7 +532,9 @@
   async function mountBenchmarkApp(host) {
     const envInfo = detectDeviceEnvironment();
     const sdkUrl = new URL("perfecthash-wasm.mjs", wasmBaseUrl).href;
-    const sdk = await import(sdkUrl);
+    // Test-only seam allowing node:test to inject wasm/js/perfecthash-wasm.mjs
+    // before ph docs build stages assets/wasm/.
+    const sdk = window.PERFECTHASH_WASM_SDK || (await import(sdkUrl));
 
     const {
       BUNDLED_DATASETS,
@@ -606,6 +608,10 @@
       deviceName: params.get("device") ?? envInfo.suggestedName,
       deviceEditedByUser: params.has("device"),
       customUpload: null, // parsed output of parseKeysOrBundle
+      uploadingFile: false,
+      uploadRevision: 0,
+      reportUploadRevision: 0,
+      reportControlSnapshot: "",
       running: false,
       progress: null,
       error: null,
@@ -772,6 +778,7 @@
           state.presetId = report.configuration.presetId;
           state.maxSolveAttempts = report.configuration.maxSolveAttempts;
           state.solveCapEditedByUser = Boolean(redirectedRun.solveCapEditedByUser);
+          state.reportControlSnapshot = captureControlSnapshot();
           syncUrlQuery();
         }
         render();
@@ -916,16 +923,325 @@
       };
     }
 
+    const COMPACT_LAYOUT_MAX_WIDTH = 1259;
+    const compactMql =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia(`(max-width: ${COMPACT_LAYOUT_MAX_WIDTH}px)`)
+        : null;
+    let userScrolledDuringRun = false;
+    let cancelRequested = false;
+    let lastAutoScrollAt = 0;
+    let lastProgressHeight = 0;
+
+    function isCompactLayout() {
+      if (compactMql) {
+        return Boolean(compactMql.matches);
+      }
+      const vw = window.innerWidth || document.documentElement?.clientWidth || 0;
+      return vw > 0 && vw <= COMPACT_LAYOUT_MAX_WIDTH;
+    }
+
+    function viewportBounds() {
+      const vv = window.visualViewport;
+      if (vv && Number.isFinite(vv.height) && vv.height > 0) {
+        const top = Number.isFinite(vv.offsetTop) ? vv.offsetTop : 0;
+        return { top, bottom: top + vv.height, height: vv.height };
+      }
+      const h = window.innerHeight || document.documentElement?.clientHeight || 0;
+      return { top: 0, bottom: h, height: h };
+    }
+
+    function preferredScrollBehavior() {
+      if (document.documentElement?.classList?.contains("ph-calm")) {
+        return "instant";
+      }
+      if (
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        return "instant";
+      }
+      return "smooth";
+    }
+
+    function performAutoScroll(topDelta, forceBehavior = null) {
+      if (typeof window.scrollBy !== "function" || !topDelta) return;
+      lastAutoScrollAt = Date.now();
+      window.scrollBy({
+        top: Math.round(topDelta),
+        behavior: forceBehavior || preferredScrollBehavior(),
+      });
+    }
+
+    function markUserScrollIntent() {
+      if (state.running) {
+        userScrolledDuringRun = true;
+      }
+    }
+
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("wheel", markUserScrollIntent, { passive: true });
+      window.addEventListener("touchmove", markUserScrollIntent, { passive: true });
+      window.addEventListener("keydown", (ev) => {
+        if (!state.running || !ev) return;
+        const tag =
+          ev.target && ev.target.tagName ? String(ev.target.tagName).toUpperCase() : "";
+        if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+        if (
+          ev.key === " " &&
+          (tag === "BUTTON" ||
+            tag === "A" ||
+            tag === "SUMMARY" ||
+            (ev.target &&
+              typeof ev.target.closest === "function" &&
+              ev.target.closest('button, a, summary, [role="button"]')))
+        ) {
+          return;
+        }
+        if (
+          ["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End", " "].includes(
+            ev.key
+          )
+        ) {
+          userScrolledDuringRun = true;
+        }
+      });
+      window.addEventListener(
+        "scroll",
+        () => {
+          if (!state.running || userScrolledDuringRun) return;
+          if (Date.now() - lastAutoScrollAt < 900) return;
+          const progEl = host.querySelector("#phb-progress");
+          if (!progEl || typeof progEl.getBoundingClientRect !== "function") return;
+          const vp = viewportBounds();
+          const rect = progEl.getBoundingClientRect();
+          if (rect.bottom < vp.top || (vp.height > 0 && rect.top > vp.bottom)) {
+            userScrolledDuringRun = true;
+          }
+        },
+        { passive: true }
+      );
+    }
+
+    function syncRunOutputDomOrder() {
+      const outEl = host.querySelector("#phb-run-output");
+      const specEl = host.querySelector("#phb-spec-pane");
+      if (!outEl || !specEl || !specEl.parentNode) return;
+      const active = document.activeElement;
+      const preserveFocus =
+        active && typeof host.contains === "function" && host.contains(active)
+          ? active
+          : null;
+      if (isCompactLayout()) {
+        if (outEl.nextElementSibling !== specEl) {
+          specEl.parentNode.insertBefore(outEl, specEl);
+        }
+      } else if (specEl.nextElementSibling !== outEl) {
+        specEl.parentNode.insertBefore(outEl, specEl.nextElementSibling);
+      }
+      if (
+        preserveFocus &&
+        document.activeElement !== preserveFocus &&
+        typeof preserveFocus.focus === "function"
+      ) {
+        preserveFocus.focus({ preventScroll: true });
+      }
+    }
+
+    if (compactMql && typeof compactMql.addEventListener === "function") {
+      compactMql.addEventListener("change", syncRunOutputDomOrder);
+    }
+
+    function stickyViewportTopOffset() {
+      const vp = viewportBounds();
+      const hdr =
+        typeof document.getElementById === "function"
+          ? document.getElementById("quarto-header")
+          : null;
+      if (!hdr || typeof hdr.getBoundingClientRect !== "function") {
+        return Math.ceil(vp.top + 16);
+      }
+      const nav =
+        typeof hdr.querySelector === "function"
+          ? hdr.querySelector(".navbar")
+          : null;
+      const bottom = Math.max(
+        hdr.getBoundingClientRect().bottom,
+        nav && typeof nav.getBoundingClientRect === "function"
+          ? nav.getBoundingClientRect().bottom
+          : 0
+      );
+      if (bottom > vp.top && (!vp.height || bottom - vp.top < vp.height * 0.35)) {
+        return Math.ceil(bottom + 16);
+      }
+      return Math.ceil(vp.top + 16);
+    }
+
+    function revealProgressIfClipped({ checkAboveTop = false } = {}) {
+      const progEl = host.querySelector("#phb-progress");
+      if (!progEl || typeof progEl.getBoundingClientRect !== "function") return;
+      if (typeof window.scrollBy !== "function") return;
+      const vp = viewportBounds();
+      if (!vp.height) return;
+      const topSafe = stickyViewportTopOffset();
+      const progRect = progEl.getBoundingClientRect();
+      lastProgressHeight = Math.max(lastProgressHeight, progRect.height || 0);
+      const bottomMargin = isCompactLayout() ? 48 : 24;
+      if (progRect.bottom > vp.bottom - 16) {
+        let delta = progRect.bottom - (vp.bottom - bottomMargin);
+        const actionsEl = host.querySelector(".ph-bench-left-actions");
+        if (actionsEl && typeof actionsEl.getBoundingClientRect === "function") {
+          const maxKeepActions = actionsEl.getBoundingClientRect().top - topSafe;
+          if (maxKeepActions > 0 && progRect.bottom - maxKeepActions <= vp.bottom - 16) {
+            delta = Math.min(delta, maxKeepActions);
+          }
+        }
+        if (delta > 4) {
+          performAutoScroll(delta);
+        }
+      } else if (checkAboveTop && progRect.top < topSafe) {
+        performAutoScroll(progRect.top - topSafe);
+      }
+    }
+
+    function revealProgressOnStart() {
+      lastProgressHeight = 0;
+      revealProgressIfClipped({ checkAboveTop: true });
+    }
+
+    function captureBelowOutputAnchor() {
+      if (!isCompactLayout()) return null;
+      const vp = viewportBounds();
+      if (!vp.height) return null;
+      const topSafe = stickyViewportTopOffset();
+      const progEl = host.querySelector("#phb-progress");
+      if (
+        progEl &&
+        typeof progEl.getBoundingClientRect === "function" &&
+        progEl.getBoundingClientRect().bottom > topSafe
+      ) {
+        return null;
+      }
+      const matrixWrap = host.querySelector(".ph-bench-spec-matrix-wrap");
+      const codePre = host.querySelector(".ph-bench-code-pre");
+      const scrollLefts = {
+        matrix: matrixWrap ? matrixWrap.scrollLeft || 0 : 0,
+        code: codePre ? codePre.scrollLeft || 0 : 0,
+      };
+      for (const sel of ["#phb-spec-pane", "#phb-code-explorer"]) {
+        const el = host.querySelector(sel);
+        if (!el || typeof el.getBoundingClientRect !== "function") continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.bottom > vp.top && rect.top < vp.bottom) {
+          return { selector: sel, top: rect.top, scrollLefts };
+        }
+      }
+      return null;
+    }
+
+    function restoreBelowOutputAnchor(anchor) {
+      if (!anchor) return;
+      if (anchor.scrollLefts) {
+        const matrixWrap = host.querySelector(".ph-bench-spec-matrix-wrap");
+        if (matrixWrap && anchor.scrollLefts.matrix > 0) {
+          matrixWrap.scrollLeft = anchor.scrollLefts.matrix;
+        }
+        const codePre = host.querySelector(".ph-bench-code-pre");
+        if (codePre && anchor.scrollLefts.code > 0) {
+          codePre.scrollLeft = anchor.scrollLefts.code;
+        }
+      }
+      if (typeof window.scrollBy !== "function") return;
+      const el = host.querySelector(anchor.selector);
+      if (!el || typeof el.getBoundingClientRect !== "function") return;
+      const shift = el.getBoundingClientRect().top - anchor.top;
+      if (Math.abs(shift) > 1) {
+        performAutoScroll(shift, "instant");
+      }
+    }
+
+    function revealRunOutcome() {
+      const resultsEl = host.querySelector("#phb-results");
+      const errorEl = host.querySelector("#phb-error");
+      const target = resultsEl || errorEl;
+      if (!target || typeof target.getBoundingClientRect !== "function") return;
+      if (typeof window.scrollBy !== "function") return;
+      const vp = viewportBounds();
+      if (!vp.height) return;
+      const topSafe = stickyViewportTopOffset();
+      const rect = target.getBoundingClientRect();
+      if (isCompactLayout() && resultsEl) {
+        const delta = rect.top - topSafe;
+        if (Math.abs(delta) > 16) {
+          performAutoScroll(delta);
+        }
+        return;
+      }
+      const previewHeight = resultsEl ? 340 : rect.height || 120;
+      const previewBottom = Math.min(rect.bottom, rect.top + previewHeight);
+      if (rect.top < topSafe) {
+        performAutoScroll(rect.top - topSafe);
+      } else if (previewBottom > vp.bottom - 20) {
+        const delta = Math.min(rect.top - topSafe, previewBottom - (vp.bottom - 24));
+        if (delta > 8) {
+          performAutoScroll(delta);
+        }
+      }
+    }
+
+    function captureControlSnapshot() {
+      const dsInfo = resolveActiveDatasetInfo();
+      const layoutLocked =
+        dsInfo.pilotOnly ||
+        (state.datasetId === "custom" &&
+          state.customUpload?.kind === "bundle" &&
+          state.suiteMode === "tier_matrix");
+      const hashLocked =
+        state.suiteMode === "hash_sweep" ||
+        dsInfo.pilotOnly ||
+        (state.datasetId === "custom" && state.customUpload?.kind === "bundle");
+      return JSON.stringify({
+        suiteMode: state.suiteMode,
+        datasetId: state.datasetId,
+        uploadRevision: state.datasetId === "custom" ? state.uploadRevision : 0,
+        layoutId: layoutLocked ? null : state.layoutId,
+        hashFunctionId: hashLocked ? null : Number(state.hashFunctionId),
+        maxSolveAttempts: layoutLocked ? null : Number(state.maxSolveAttempts),
+        presetId: state.presetId,
+        contractMode: state.contractMode,
+      });
+    }
+
+    function isReportStale(rep = state.report) {
+      if (!rep || !state.reportControlSnapshot) return false;
+      return captureControlSnapshot() !== state.reportControlSnapshot;
+    }
+
+    function updateResultsStaleDom() {
+      const staleEl = host.querySelector("[data-phb-results-stale]");
+      if (staleEl) {
+        staleEl.hidden = !isReportStale();
+      }
+    }
+
     function needsLocalFile() {
       return state.datasetId === "custom" && !state.customUpload;
     }
 
     async function handleRun() {
-      if (state.running || needsLocalFile()) return;
+      if (state.running || state.uploadingFile || needsLocalFile()) return;
       if (state.suiteMode === "hash_sweep" && sweepUnavailableReason()) {
         state.suiteMode = "tier_matrix";
       }
       state.running = true;
+      userScrolledDuringRun = false;
+      cancelRequested = false;
+      const activeRunUploadRevision = state.uploadRevision;
+      state.progress = {
+        phase: "start",
+        percent: 2,
+        detail: "Starting Web Worker...",
+      };
       state.error = null;
       state.toast = "";
       state.report = null;
@@ -936,8 +1252,11 @@
       } else if (state.chartMetric === "latency" && state.contractMode === "throughput") {
         state.chartMetric = "throughput";
       }
+      const activeRunSnapshot = captureControlSnapshot();
+      state.reportControlSnapshot = "";
       syncUrlQuery();
       render();
+      revealProgressOnStart();
 
       try {
         if (state.suiteMode === "tier_matrix") {
@@ -1113,14 +1432,28 @@
       } catch (err) {
         state.error = err && err.message ? err.message : String(err);
       } finally {
+        const wasCancelled =
+          cancelRequested || Boolean(state.error && /cancelled/i.test(state.error));
+        const belowAnchor =
+          !wasCancelled && userScrolledDuringRun ? captureBelowOutputAnchor() : null;
         state.running = false;
         state.progress = null;
+        if (state.report) {
+          state.reportControlSnapshot = activeRunSnapshot;
+          state.reportUploadRevision = activeRunUploadRevision;
+        }
         syncUrlQuery();
         render();
+        if (belowAnchor) {
+          restoreBelowOutputAnchor(belowAnchor);
+        } else if (!wasCancelled && !userScrolledDuringRun) {
+          revealRunOutcome();
+        }
       }
     }
 
     function handleCancel() {
+      cancelRequested = true;
       if (worker) {
         const activeWorker = worker;
         worker = null;
@@ -1145,11 +1478,14 @@
     }
 
     async function handleFileUpload(file) {
-      if (!file) return;
+      if (!file || state.running || state.uploadingFile) return;
+      state.uploadingFile = true;
       try {
         const buf = await file.arrayBuffer();
+        if (state.running) return;
         const parsed = parseKeysOrBundle(buf, { fileName: file.name });
         state.customUpload = parsed;
+        state.uploadRevision += 1;
         state.datasetId = "custom";
         if (parsed.kind === "bundle" && parsed.header) {
           if (parsed.header.algorithmId === 1) {
@@ -1180,6 +1516,8 @@
         state.toast = `Loaded ${file.name} (${parsed.count.toLocaleString()} × ${parsed.keyBits}-bit keys)`;
       } catch (err) {
         state.error = `File load error: ${err.message}`;
+      } finally {
+        state.uploadingFile = false;
       }
       render();
     }
@@ -1737,6 +2075,16 @@
         fill.style.width = `${pct}%`;
         if (text) text.textContent = state.progress.detail || "Running...";
         if (pctEl) pctEl.textContent = `${pct}%`;
+        if (!userScrolledDuringRun) {
+          const progEl = host.querySelector("#phb-progress");
+          const curHeight =
+            progEl && typeof progEl.getBoundingClientRect === "function"
+              ? progEl.getBoundingClientRect().height || 0
+              : 0;
+          if (curHeight > lastProgressHeight + 1) {
+            revealProgressIfClipped();
+          }
+        }
       }
     }
 
@@ -1973,9 +2321,55 @@
           </div>`;
       }
 
+      const measuredChmCount = Array.isArray(rep.results)
+        ? rep.results.filter((r) => r.family === "perfecthash_chm").length
+        : 0;
+      const hasPilotRow =
+        Boolean(rep.compactPilotTable) ||
+        (Array.isArray(rep.results) &&
+          rep.results.some((r) => r.family === "perfecthash_pilot"));
+      let provenanceScope;
+      if (rep.suiteMode === "hash_sweep") {
+        const sweepLayout =
+          rep.configuration.layoutName || rep.configuration.layoutId;
+        provenanceScope =
+          measuredChmCount === 0
+            ? hasPilotRow
+              ? "CompactPilot + Baselines (0/6 Chm01 solved)"
+              : "Baselines Only (0/6 Chm01 solved)"
+            : measuredChmCount < HASH_CATALOG.length
+              ? `6-Hash Sweep (${measuredChmCount}/${HASH_CATALOG.length} Chm01 · ${sweepLayout})`
+              : `6-Hash Sweep (${sweepLayout})`;
+      } else if (rep.chmTable && measuredChmCount > 0) {
+        provenanceScope = `${
+          rep.configuration.layoutName || rep.configuration.layoutId
+        } · ${rep.chmTable.hashName}`;
+      } else if (hasPilotRow) {
+        provenanceScope = rep.configuration?.chmSkippedReason
+          ? "CompactPilot + Baselines (Chm01 skipped)"
+          : "CompactPilot MPHF";
+      } else {
+        provenanceScope = "Baselines Only (Chm01 skipped)";
+      }
+      const provenancePreset =
+        BENCHMARK_PRESETS[rep.configuration.presetId]?.label ||
+        rep.configuration.presetId ||
+        "Standard";
+
       return `
-        ${fixedSeedRunBanner}
-        ${skippedBanner}
+        <div class="ph-bench-results-region" id="phb-results">
+        <div class="ph-bench-results-meta">
+          <span class="ph-bench-results-meta-title">
+            Measured: <strong>${escapeHtml(
+              rep.dataset.label || rep.dataset.id
+            )}</strong> · ${escapeHtml(provenanceScope)} · ${escapeHtml(
+        provenancePreset
+      )}
+          </span>
+          <span class="ph-bench-results-stale" data-phb-results-stale ${
+            isReportStale(rep) ? "" : "hidden"
+          }>Controls changed — press Run to refresh</span>
+        </div>
         <div class="ph-bench-kpis">
           <div class="ph-bench-kpi">
             <div class="ph-bench-kpi-label">${tipHeadingHtml(
@@ -2071,6 +2465,8 @@
           </div>
         </div>
 
+        ${skippedBanner}
+
         <div class="ph-bench-results-box">
           <div class="ph-bench-chart-header">
             <h3 class="ph-bench-chart-title">${escapeHtml(chartTitle)}</h3>
@@ -2098,6 +2494,8 @@
           <div class="ph-bench-bars">
             ${barsHtml}
           </div>
+
+          ${fixedSeedRunBanner}
 
           <div class="ph-bench-table-wrap">
             <table class="ph-bench-table">
@@ -2142,7 +2540,38 @@
             }>${escapeHtml(state.toast)}</span>
           </div>
         </div>
+        </div>
       `;
+    }
+
+    function renderRunOutputInner() {
+      const progressHtml = state.running
+        ? `
+            <div class="ph-bench-progress-wrap" id="phb-progress" role="status" aria-live="polite">
+              <div class="ph-bench-progress-top">
+                <span data-phb-prog-text>${escapeHtml(
+                  state.progress?.detail || "Starting Web Worker..."
+                )}</span>
+                <span data-phb-prog-pct>${state.progress?.percent || 2}%</span>
+              </div>
+              <div class="ph-bench-progress-track">
+                <div class="ph-bench-progress-fill" data-phb-prog-fill style="width:${
+                  state.progress?.percent || 2
+                }%"></div>
+              </div>
+            </div>
+          `
+        : "";
+      const errorHtml = state.error
+        ? `<div class="ph-bench-alert ph-bench-alert-err" id="phb-error" role="alert"><strong>Error:</strong> ${escapeHtml(
+            state.error
+          )}</div>`
+        : "";
+      const resultsHtml = renderResultsSection();
+      if (!progressHtml && !errorHtml && !resultsHtml) {
+        return "";
+      }
+      return `${progressHtml}${errorHtml}${resultsHtml}`;
     }
 
     function resolveActiveDatasetInfo() {
@@ -2213,7 +2642,10 @@
       const rep = state.report;
       if (!rep || !rep.dataset) return null;
       if (dsInfo.id === "custom") {
-        return rep.dataset.label === dsInfo.label ? rep : null;
+        return rep.dataset.label === dsInfo.label &&
+          state.reportUploadRevision === state.uploadRevision
+          ? rep
+          : null;
       }
       return rep.dataset.id === dsInfo.id ? rep : null;
     }
@@ -4847,6 +5279,7 @@
         hintEl.innerHTML = describeWorkloadHintHtml(resolveActiveDatasetInfo());
       }
       updateFixedSeedNoticeDom();
+      updateResultsStaleDom();
       if (document.querySelector(".ph-tip-popover")) {
         window.dispatchEvent(new Event("resize"));
       }
@@ -5087,7 +5520,7 @@
                     Load .keys / .phwasm
                   </label>
                   <button type="button" class="ph-bench-run-btn" data-phb-action="run" ${
-                    state.running || needsFile ? "disabled" : ""
+                    state.running || state.uploadingFile || needsFile ? "disabled" : ""
                   }>
                     ${
                       state.running
@@ -5119,40 +5552,15 @@
               </div>
             </div>
 
-            <div class="ph-bench-spec-pane" id="phb-spec-pane">
-              ${renderSpecPaneInner()}
-            </div>
+            ${
+              isCompactLayout()
+                ? `<div class="ph-bench-run-output" id="phb-run-output">${renderRunOutputInner()}</div>
+                   <div class="ph-bench-spec-pane" id="phb-spec-pane">${renderSpecPaneInner()}</div>`
+                : `<div class="ph-bench-spec-pane" id="phb-spec-pane">${renderSpecPaneInner()}</div>
+                   <div class="ph-bench-run-output" id="phb-run-output">${renderRunOutputInner()}</div>`
+            }
           </div>
 
-          ${
-            state.running
-              ? `
-                <div class="ph-bench-progress-wrap" role="status" aria-live="polite">
-                  <div class="ph-bench-progress-top">
-                    <span data-phb-prog-text>${escapeHtml(
-                      state.progress?.detail || "Starting Web Worker..."
-                    )}</span>
-                    <span data-phb-prog-pct>${state.progress?.percent || 2}%</span>
-                  </div>
-                  <div class="ph-bench-progress-track">
-                    <div class="ph-bench-progress-fill" data-phb-prog-fill style="width:${
-                      state.progress?.percent || 2
-                    }%"></div>
-                  </div>
-                </div>
-              `
-              : ""
-          }
-
-          ${
-            state.error
-              ? `<div class="ph-bench-alert ph-bench-alert-err" role="alert"><strong>Error:</strong> ${escapeHtml(
-                  state.error
-                )}</div>`
-              : ""
-          }
-
-          ${renderResultsSection()}
           ${needsFile ? "" : renderCodeExplorerSection()}
         </div>
       `;
@@ -5242,6 +5650,7 @@
         preSel.addEventListener("change", () => {
           state.presetId = preSel.value;
           syncUrlQuery();
+          updateResultsStaleDom();
         });
       }
 
@@ -5250,6 +5659,7 @@
         conSel.addEventListener("change", () => {
           state.contractMode = conSel.value;
           syncUrlQuery();
+          updateResultsStaleDom();
         });
       }
 

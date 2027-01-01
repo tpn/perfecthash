@@ -222,7 +222,9 @@ html[data-bs-theme="dark"] .ph-bench-suite-tab[aria-pressed="true"] {
   color: #0b1220;
 }
 
-/* Prototype B: Wide 2-Column Split (Aligned Controls Left + Live Spec & 6-Hash Matrix Right) */
+/* Prototype B: Wide 2-Column Split (Aligned Controls Left + Live Spec & 6-Hash Matrix Right).
+   On restricted-width viewports (<=1259px), live run progress and results render
+   immediately beneath the controls/Run button before the 6-hash spec matrix. */
 .ph-bench-config-split {
   display: grid;
   grid-template-columns: 448px minmax(0, 1fr);
@@ -230,9 +232,43 @@ html[data-bs-theme="dark"] .ph-bench-suite-tab[aria-pressed="true"] {
   align-items: stretch;
 }
 
+.ph-bench-controls {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.ph-bench-spec-pane {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.ph-bench-run-output {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  max-width: 100%;
+  scroll-margin-top: 72px;
+}
+
+.ph-bench-run-output:empty {
+  display: none;
+}
+
+.ph-bench-run-output > :first-child,
+.ph-bench-results-region > :first-child {
+  margin-top: 0;
+}
+
 @media (max-width: 1259px) {
   .ph-bench-config-split {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ph-bench-controls,
+  .ph-bench-run-output,
+  .ph-bench-spec-pane {
+    grid-column: 1;
+    grid-row: auto;
   }
 }
 
@@ -802,25 +838,45 @@ html[data-bs-theme="dark"] .ph-simd-emul {
 /* Progress Bar & Alerts */
 .ph-bench-progress-wrap {
   margin-top: 0.95rem;
-  padding: 0.8rem 0.95rem;
+  padding: 0.85rem 0.95rem;
   border-radius: 10px;
-  background: var(--phb-panel);
-  border: 1px solid var(--phb-border);
+  background: var(--phb-accent-soft);
+  border: 1px solid var(--phb-accent);
+  scroll-margin-top: 72px;
 }
 
 .ph-bench-progress-top {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 0.5rem;
+  gap: 0.6rem;
   font-size: 0.84rem;
   font-weight: 600;
-  margin-bottom: 0.45rem;
+  margin-bottom: 0.48rem;
+}
+
+.ph-bench-progress-top [data-phb-prog-text] {
+  min-width: 0;
+  line-height: 1.32;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  .ph-bench-progress-top [data-phb-prog-text] {
+    min-height: 2.64em;
+  }
+}
+
+.ph-bench-progress-top [data-phb-prog-pct] {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--phb-accent-strong);
 }
 
 .ph-bench-progress-track {
   width: 100%;
-  height: 9px;
+  height: 11px;
   border-radius: 999px;
   background: var(--phb-panel-alt);
   overflow: hidden;
@@ -864,12 +920,57 @@ html[data-bs-theme="dark"] .ph-bench-code-chip-fixed {
   color: var(--phb-accent);
 }
 
-/* Hero KPI Cards */
+/* Hero KPI Cards & Results Provenance Strip */
+.ph-bench-results-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.75rem;
+  margin-bottom: 0.7rem;
+  padding: 0.48rem 0.75rem;
+  border-radius: 9px;
+  background: var(--phb-panel);
+  border: 1px solid var(--phb-border);
+  font-size: 0.8rem;
+  line-height: 1.38;
+}
+
+.ph-bench-results-meta-title {
+  color: var(--phb-muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ph-bench-results-meta-title strong {
+  color: var(--phb-text);
+}
+
+.ph-bench-results-stale {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.16rem 0.52rem;
+  border-radius: 999px;
+  border: 1px solid var(--phb-warn);
+  background: var(--phb-warn-bg);
+  color: var(--phb-warn);
+}
+
+.ph-bench-results-stale[hidden] {
+  display: none;
+}
+
 .ph-bench-kpis {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 0.75rem;
   margin-top: 1.2rem;
+}
+
+.ph-bench-results-meta + .ph-bench-kpis {
+  margin-top: 0;
 }
 
 .ph-bench-kpi {
@@ -902,6 +1003,36 @@ html[data-bs-theme="dark"] .ph-bench-code-chip-fixed {
   color: var(--phb-muted);
   margin-top: 0.22rem;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  .ph-bench-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
+
+  .ph-bench-kpi {
+    padding: 0.68rem 0.75rem;
+  }
+
+  .ph-bench-kpi-label {
+    font-size: 0.77rem;
+  }
+
+  .ph-bench-kpi-value {
+    font-size: 1.14rem;
+  }
+
+  .ph-bench-kpi-sub {
+    font-size: 0.73rem;
+    line-height: 1.34;
+  }
+}
+
+@media (max-width: 349px) {
+  .ph-bench-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Chart Metric Switcher & Visual Bars */
@@ -1737,4 +1868,55 @@ html[data-bs-theme="dark"] .ph-bench-code-subpill[aria-pressed="true"] {
   padding: 0.75rem;
   overflow: auto;
   border-radius: 6px;
+}
+
+/* Narrow phone overrides placed after all base rules so equal-specificity
+   selectors reliably win the cascade. */
+@media (max-width: 560px) {
+  #quarto-document-content > #title-block-header,
+  #quarto-document-content > .ph-agent-source-callout,
+  #quarto-document-content > .ph-bench-wide-col {
+    grid-column: screen-start / screen-end;
+    padding-inline: 0.65rem;
+    box-sizing: border-box;
+  }
+
+  .ph-bench-host {
+    padding: 0.78rem;
+  }
+
+  .ph-bench-controls,
+  .ph-bench-results-box,
+  .ph-bench-spec-pane {
+    padding: 0.82rem;
+  }
+
+  .ph-bench-file-btn {
+    flex: 1 1 100%;
+  }
+
+  .ph-bench-left-actions .ph-bench-run-btn {
+    flex: 1 1 120px;
+    min-width: 0;
+    padding-inline: 0.6rem;
+    font-size: 0.83rem;
+  }
+
+  .ph-bench-cancel-btn {
+    flex: 0 0 auto;
+    padding-inline: 0.72rem;
+    font-size: 0.83rem;
+  }
+
+  .ph-bench-metric-pills {
+    display: flex;
+    width: 100%;
+  }
+
+  .ph-bench-metric-pill {
+    flex: 1 1 0;
+    padding: 0.36rem 0.42rem;
+    font-size: 0.77rem;
+    text-align: center;
+  }
 }
