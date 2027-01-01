@@ -2572,6 +2572,29 @@ PhWasmSolveCompactPilot(
 //
 // .phwasm1 binary bundle serialization and deserialization.
 //
+// Solvers fill in implied layout bits.  A stored table must already have
+// them so loading and exporting agree on the bank geometry.
+//
+
+static
+int
+IsValidPhWasmTableFlags(
+    _In_ uint32_t AlgorithmId,
+    _In_ PCPH_WASM_FLAGS Flags
+    )
+{
+    if (!IsValidPhWasmFlags(Flags)) {
+        return 0;
+    }
+
+    if (AlgorithmId == PhWasmAlgorithmChm01 &&
+        ((Flags->CacheSkew && !Flags->FastRange) ||
+         (Flags->FastRange && !Flags->Bipartite))) {
+        return 0;
+    }
+
+    return 1;
+}
 
 uint32_t
 PhWasmExportBundleSize(
@@ -2582,7 +2605,8 @@ PhWasmExportBundleSize(
     uint32_t TablePayloadBytes;
     uint32_t KeysPayloadBytes;
 
-    if (Table == NULL || !IsValidPhWasmFlags(&Table->Flags)) {
+    if (Table == NULL ||
+        !IsValidPhWasmTableFlags(Table->AlgorithmId, &Table->Flags)) {
         return 0u;
     }
 
@@ -2767,7 +2791,7 @@ PhWasmLoadBundle(
     PhWasmCopyMemory(&Header, BundleBytes, sizeof(Header));
     if (Header.Magic != PH_WASM_BUNDLE_MAGIC ||
         Header.Version != PH_WASM_BUNDLE_VERSION ||
-        !IsValidPhWasmFlags(&Header.Flags) ||
+        !IsValidPhWasmTableFlags(Header.AlgorithmId, &Header.Flags) ||
         Header.NumberOfKeys == 0u ||
         (Header.OriginalKeySizeInBytes != 4u && Header.OriginalKeySizeInBytes != 8u)) {
         return PhWasmStatusCorruptBundle;
@@ -2845,7 +2869,6 @@ PhWasmLoadBundle(
         if (Header.HashFunctionId < PhWasmHashMultiplyShiftR ||
             Header.HashFunctionId > PhWasmHashMultiplyXorShiftMultiplyRX ||
             Header.KeySizeInBytes != 4u ||
-            (Header.Flags.CacheSkew && !Header.Flags.FastRange) ||
             Header.NumberOfKeys >= Header.NumberOfTableElements ||
             (Header.AssignedElementSizeInBytes != 2u &&
              Header.AssignedElementSizeInBytes != 4u) ||
@@ -2875,8 +2898,7 @@ PhWasmLoadBundle(
         }
 
         if (Header.Flags.FastRange) {
-            if (!Header.Flags.Bipartite ||
-                Header.Bank1Elements == 0u ||
+            if (Header.Bank1Elements == 0u ||
                 Header.Bank2Elements == 0u ||
                 (uint64_t)Header.Bank1Elements + Header.Bank2Elements !=
                     (uint64_t)Header.NumberOfTableElements ||

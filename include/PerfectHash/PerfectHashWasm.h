@@ -108,6 +108,10 @@ typedef enum _PH_WASM_HASH_FUNCTION_ID {
 // pass the address of a copy.  The C++ adapters below pass the same
 // word explicitly because transparent_union is a C extension.
 //
+// Take function pointers in the calling language.  On wasm32, C++
+// pointers refer to adapters with a different calling convention.
+// For callbacks shared by C and C++, use uint32_t or PCPH_WASM_FLAGS.
+//
 
 #if defined(__wasm__) && defined(__clang__) && !defined(__cplusplus)
 typedef union __attribute__((transparent_union)) _PH_WASM_FLAGS {
@@ -204,7 +208,19 @@ IsValidPhWasmFlags(
     _In_ PCPH_WASM_FLAGS Flags
     )
 {
+#ifdef __cplusplus
+    //
+    // The low byte comes first in the WASM ABI.  Inspect the bytes so
+    // callers can initialize either integer member or the bit fields.
+    //
+
+    const unsigned char *Bytes;
+
+    Bytes = reinterpret_cast<const unsigned char *>(Flags);
+    return Flags != NULL && (Bytes[1] | Bytes[2] | Bytes[3]) == 0;
+#else
     return Flags != NULL && Flags->Unused == 0u;
+#endif
 }
 
 //

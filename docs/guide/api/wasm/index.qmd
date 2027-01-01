@@ -848,8 +848,8 @@ PhWasmExportBundle(
 | Function | Contract |
 |:---|:---|
 | `PhWasmLoadBundle` | Validates the bundle and copies its table. Pass a nonnull `OutEmbeddedKeysOffset` to copy the keys too. It receives `0` if the bundle has none. The input buffer is not needed afterward. |
-| `PhWasmExportBundleSize` | Returns the required buffer size, or `0` for an invalid table, including one with nonzero unused flag bits |
-| `PhWasmExportBundle` | Writes a complete bundle. `Keys` must be the original build keys when `IncludeKeys` is nonzero. Nonzero unused flag bits return `PhWasmStatusInvalidArg` with zero bytes written. |
+| `PhWasmExportBundleSize` | Returns the required buffer size, or `0` for a null table, an unknown algorithm or invalid [stored flags](#sec-wasm-flags). |
+| `PhWasmExportBundle` | Writes a complete bundle. `Keys` must be the original build keys when `IncludeKeys` is nonzero. Invalid stored flags return `PhWasmStatusInvalidArg` with zero bytes written. |
 
 : Bundle functions. {#tbl-wasm-abi-bundles}
 
@@ -995,6 +995,8 @@ The union occupies four bytes. Its first two members, `uint32_t AsULong` and `in
 
 The WASM C build uses Clang's `transparent_union` attribute to pass the union like its first member. When compiling C++ for wasm32, the header provides inline functions with the same typed signatures. Each function passes the four bytes of `Flags` as a single integer to the C export.
 
+On wasm32, take function pointers in the language that calls them. A C++ pointer refers to the inline adapter, which receives the union differently from the C export. For callbacks shared by C and C++, pass a `uint32_t` word or a `PCPH_WASM_FLAGS` pointer. The bit layout below assumes little-endian storage with bit fields allocated from the low bit, as in Clang's wasm32 target.
+
 | Mask | C field | Set by | Meaning |
 |---:|:---|:---|:---|
 | `0x01` | `Bipartite` | Caller | Partition the vertex space into two disjoint banks. |
@@ -1018,13 +1020,25 @@ IsValidPhWasmFlags(
     _In_ PCPH_WASM_FLAGS Flags
     )
 {
+#ifdef __cplusplus
+    //
+    // The low byte comes first in the WASM ABI.  Inspect the bytes so
+    // callers can initialize either integer member or the bit fields.
+    //
+
+    const unsigned char *Bytes;
+
+    Bytes = reinterpret_cast<const unsigned char *>(Flags);
+    return Flags != NULL && (Bytes[1] | Bytes[2] | Bytes[3]) == 0;
+#else
     return Flags != NULL && Flags->Unused == 0u;
+#endif
 }
 ```
 
 If any unused bit is set, the three `Chm01` entry points return `PhWasmStatusInvalidArg`. In a stored `Chm01` table, `CacheSkew` requires `FastRange` and `FastRange` requires `Bipartite`. `PhWasmLoadBundle` returns `PhWasmStatusCorruptBundle` for missing layout bits or nonzero unused bits.
 
-These checks apply to the core built by [`ph dev build-wasm`](#sec-wasm-architecture). The standalone JavaScript and Python inspectors and the prebuilt cores in `npm/prebuilt` and `python/perfecthash/_wasm` can accept a bundle with unused bits set. To check a bundle against the runtime you deploy, call that runtime's `PhWasmLoadBundle`.
+These checks apply to the core built by [`ph dev build-wasm`](#sec-wasm-architecture). Older prebuilt cores in `npm/prebuilt` and `python/perfecthash/_wasm` can accept unused input bits and write bits 8 through 30 into a bundle. The rebuilt core rejects such bundles even though the bundle version stays at 1. The older cores and standalone JavaScript and Python inspectors can also accept `CacheSkew` without `FastRange`. To check a bundle against the runtime you deploy, call that runtime's `PhWasmLoadBundle`.
 
 ### Call the core from another host {#sec-wasm-hosts}
 
