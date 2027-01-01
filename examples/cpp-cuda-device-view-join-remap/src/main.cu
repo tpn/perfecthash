@@ -111,7 +111,7 @@ int Run(const Options &Opt)
     CHECK_CUDA(cudaSetDevice(0));
     Session Gpu;
     Gpu.Open(0);
-#if defined(__CUDACC_DEBUG__) && CUDART_VERSION >= 13040
+#if CUDART_VERSION >= 13040 && (defined(__CUDACC_DEBUG__) || defined(_DEBUG))
     // With -G, the table builder's CUB scan can overflow the default
     // device stack before the first probe. Keep any larger existing limit.
     if (Gpu.Device.major >= 10) {
