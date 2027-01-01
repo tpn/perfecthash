@@ -10,11 +10,11 @@ Module Name:
 Abstract:
 
     Compare exact dimension lookup and dictionary remapping over the
-    same device columns using a single final-output kernel per method.
+    same device columns using a common full-output oracle.
 
 --*/
 
-#include "pilot.cuh"
+#include "partition.cuh"
 #ifdef JOIN_WITH_CUCO
 #include "references.cuh"
 #endif
@@ -75,6 +75,11 @@ void Compare(Session &Gpu, const Options &Opt, const Input &Host, Columns D,
     }
     B.Add("set", [&] { RunSet(B); });
 #endif
+    if (Opt.Method == "ordered" || Opt.Method == "bag" ||
+        Opt.Method == "wide" || Opt.Method == "widebag" ||
+        Opt.Method == "bulk" || Opt.Method == "sweep") {
+        B.Add(Opt.Method.c_str(), [&] { RunPartitioned(B, Control); });
+    }
     B.Run();
 }
 
@@ -107,6 +112,14 @@ int Run(const Options &Opt)
     Session Gpu;
     Gpu.Open(0);
     const Input Host(Opt);
+    if (Opt.Method == "bulk" &&
+        (Opt.Op != "remap" || Host.Hits != Host.Probes.size())) {
+        throw std::invalid_argument("bulk requires --op remap with only members");
+    }
+    if ((Opt.Method == "wide" || Opt.Method == "widebag" ||
+         Opt.Method == "sweep") && Opt.Op != "join") {
+        throw std::invalid_argument("wide, widebag and sweep require --op join");
+    }
     Buffer<Key> Build(Gpu.Stream, Host.Keys.size());
     Buffer<Row> Payloads(Gpu.Stream, Host.Payloads.size());
     Buffer<Key> Queries(Gpu.Stream, Host.Probes.size());
@@ -148,12 +161,13 @@ int main(int Argc, char **Argv)
     if (Argc == 2 && std::string(Argv[1]) == "--help") {
         std::cout <<
             "cpp-cuda-device-view-join-remap [options]\n"
-            "  --keys N --probes N --hit-rate 0..100 [--dense]\n"
+            "  --keys N --probes N --hit-rate 0..100 [--dense] [--zipf]\n"
             "  --files BUILD_U64 PROBE_U64 ORDINAL_U32 (instead of generated data)\n"
             "  --seed N --build-seed N --order-seed N --hash-seed N\n"
             "  --repeats N --op join|remap|both\n"
             "  --stage auto|global|persist|shared|pilots\n"
-            "  --method all|packed|tagged|split|direct"
+            "  --partitions auto|1|16|32|64 --window N\n"
+            "  --method all|packed|tagged|split|direct|ordered|bag|wide|widebag|bulk|sweep"
 #ifdef JOIN_WITH_CUCO
             "|map|set"
 #endif

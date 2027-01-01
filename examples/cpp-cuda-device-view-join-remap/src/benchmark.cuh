@@ -216,6 +216,7 @@ struct Stats {
     size_t Capacity;
     uint64_t Seed = 0;
     size_t TableBytes = 0;
+    uint64_t BuildPeak = 0;
 };
 
 template<class Value>
@@ -283,11 +284,15 @@ struct Benchmark {
         }
     }
 
-    void Verify(const std::string &Method)
+    void Verify(const std::string &Method, const std::function<void()> &Validate)
     {
         CHECK_CUDA(cudaMemcpyAsync(Results.data(), Output, Results.size() * sizeof(Value),
                                    cudaMemcpyDeviceToHost, Stream));
         CHECK_CUDA(cudaStreamSynchronize(Stream));
+        if (Validate) {
+            Validate();
+            return;
+        }
         for (size_t I = 0; I < Results.size(); ++I) {
             // Decode the result independently of the device encoder.
             const auto Id = Host.Oracle[I];
@@ -307,7 +312,8 @@ struct Benchmark {
     }
 
     template<class Kernel>
-    void Measure(const Stats &Info, Kernel Launch)
+    void Measure(const Stats &Info, Kernel Launch,
+                 const std::function<void()> &Validate = {})
     {
         CHECK_CUDA(cudaStreamSynchronize(Stream));
         const auto Setup = std::chrono::duration<double, std::milli>(Clock::now() - Start);
@@ -317,14 +323,15 @@ struct Benchmark {
             CHECK_CUDA(cudaStreamSynchronize(Stream));
             return;
         }
-        const auto Peak = Usage(cudaMemPoolAttrUsedMemHigh) - CommonBytes;
+        const auto Peak = std::max(Info.BuildPeak, Usage(cudaMemPoolAttrUsedMemHigh))
+                          - CommonBytes;
         const auto Live = Usage(cudaMemPoolAttrUsedMemCurrent) - CommonBytes;
         // No valid row has the high bit set, except for the all-ones
         // miss. A skipped write must not reuse another method's answer.
         CHECK_CUDA(cudaMemsetAsync(Output, 0xab, Results.size() * sizeof(Value), Stream));
         Launch();
         CHECK_CUDA(cudaGetLastError());
-        Verify(Info.Method);
+        Verify(Info.Method, Validate);
         for (bool Sweep : {false, true}) {
             std::vector<float> Samples;
             for (unsigned I = 0; I < Opt.Repeats + 5; ++I) {
@@ -342,7 +349,7 @@ struct Benchmark {
                     Samples.push_back(Ms);
                 }
             }
-            Verify(Info.Method);
+            Verify(Info.Method, Validate);
             std::cout << (sizeof(Value) == 8 ? "join" : "remap") << ','
                       << Info.Method << ',' << Info.Storage << ','
                       << Device.Count << ',' << Device.ProbeCount << ',' << Host.Hits << ','

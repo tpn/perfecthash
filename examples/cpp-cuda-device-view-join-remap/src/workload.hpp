@@ -42,6 +42,9 @@ struct Options {
     uint64_t OrderSeed = 29;
     Row HashSeed = 31;
     bool Dense = false;
+    bool Zipf = false;
+    unsigned Parts = 0;
+    Row Window = INT32_MAX;
     std::string Stage = "auto";
     std::string Method = "all";
     std::string Op = "both";
@@ -89,6 +92,22 @@ inline Options Parse(int Argc, char **Argv)
         } else if (Arg == "--dense") {
             Generated = true;
             Opt.Dense = true;
+        } else if (Arg == "--zipf") {
+            Generated = true;
+            Opt.Zipf = true;
+        } else if (Arg == "--window") {
+            Opt.Window = Row(Number(1, INT32_MAX));
+        } else if (Arg == "--partitions") {
+            if (I + 1 < Argc && std::string(Argv[I + 1]) == "auto") {
+                ++I;
+                Opt.Parts = 0;
+            } else {
+                Opt.Parts = unsigned(Number(1, 64));
+                if (Opt.Parts != 1 && Opt.Parts != 16 &&
+                    Opt.Parts != 32 && Opt.Parts != 64) {
+                    throw std::invalid_argument("Expected auto, 1, 16, 32 or 64 partitions");
+                }
+            }
         } else if (Arg == "--seed") {
             Opt.Seed = Number(1, UINT64_MAX);
         } else if (Arg == "--build-seed") {
@@ -211,15 +230,35 @@ struct Input {
             Keys.push_back(MakeKey(I));
         }
         std::uniform_int_distribution<Row> Pick(0, Opt.Keys - 1);
+        // Select a power-of-two interval uniformly, then a rank within
+        // it. Acceptance with probability interval_start/rank gives 1/rank.
+        unsigned Levels = 0;
+        for (Row N = Opt.Keys; N; N >>= 1) {
+            ++Levels;
+        }
+        std::uniform_int_distribution<unsigned> Level(0, Levels - 1);
+        auto Draw = [&] {
+            if (!Opt.Zipf) {
+                return Pick(Random);
+            }
+            for (;;) {
+                const Row Start = 1u << Level(Random);
+                const Row Rank = Start + (Row(Random()) & (Start - 1));
+                if (Rank <= Opt.Keys &&
+                    std::uniform_int_distribution<Row>(1, Rank)(Random) <= Start) {
+                    return Rank - 1;
+                }
+            }
+        };
         Oracle.resize(Opt.Probes, Miss);
         const auto HitCount = uint64_t(Opt.Probes) * Opt.HitRate / 100;
         for (size_t I = 0; I < HitCount; ++I) {
-            Oracle[I] = Pick(Random);
+            Oracle[I] = Draw();
         }
         std::shuffle(Oracle.begin(), Oracle.end(), Random);
         Probes.reserve(Opt.Probes);
         for (Row Id : Oracle) {
-            Probes.push_back(Id == Miss ? MakeKey(Key(Opt.Keys) + Pick(Random)) :
+            Probes.push_back(Id == Miss ? MakeKey(Key(Opt.Keys) + Draw()) :
                                          Keys[Id]);
         }
     }

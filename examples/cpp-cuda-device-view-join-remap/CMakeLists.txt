@@ -169,7 +169,14 @@ if(BUILD_TESTING)
         COMMAND ${example} --keys 101 --probes 257 --hit-rate 0 --stage global --repeats 1)
     add_test(NAME perfecthash.cuda.join_remap_shared
         COMMAND ${example} --keys 4096 --probes 4111 --stage shared --hit-rate 100 --repeats 1)
-    set(join_tests perfecthash.cuda.join_remap perfecthash.cuda.join_remap_global
+    add_test(NAME perfecthash.cuda.join_remap_partitions
+        COMMAND ${example} --keys 4096 --probes 65537 --op join --zipf
+            --method sweep --window 8193 --partitions 32 --repeats 1)
+    add_test(NAME perfecthash.cuda.join_remap_bulk
+        COMMAND ${example} --keys 4096 --probes 65537 --op remap --hit-rate 100
+            --method bulk --partitions 64 --repeats 1)
+    set(join_tests perfecthash.cuda.join_remap_partitions
+        perfecthash.cuda.join_remap_bulk perfecthash.cuda.join_remap perfecthash.cuda.join_remap_global
         perfecthash.cuda.join_remap_shared)
     find_package(Python3 3.7 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)

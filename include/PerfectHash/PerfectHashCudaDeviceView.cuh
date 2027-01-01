@@ -206,6 +206,15 @@ struct static_mphf_ref {
                 Seed, Count, NumParts, BucketsPerPart, SlotsPerPart};
     }
 
+    PH_VIEW_DEVICE uint64_t mix(Key Value) const noexcept
+    {
+        uint64_t X = Value ^ Seed;
+        X = (X ^ (X >> 30)) * 0xBF58476D1CE4E5B9ULL;
+        X = (X ^ (X >> 27)) * 0x94D049BB133111EBULL;
+        X ^= X >> 31;
+        return X;
+    }
+
     //
     // Each lane supplies Items valid keys. Hoist independent pilot reads
     // ahead of slot computation. Only members have meaningful indices.
@@ -222,10 +231,7 @@ struct static_mphf_ref {
         uint8_t Bytes[Items];
 #pragma unroll
         for (unsigned Index = 0; Index < Items; ++Index) {
-            uint64_t X = Input[Index] ^ Seed;
-            X = (X ^ (X >> 30)) * 0xBF58476D1CE4E5B9ULL;
-            X = (X ^ (X >> 27)) * 0x94D049BB133111EBULL;
-            X ^= X >> 31;
+            const uint64_t X = mix(Input[Index]);
             uint32_t Rem = uint32_t(X >> 32);
             if constexpr (!SinglePart) {
                 const uint64_t Product = uint64_t(Rem) * NumParts;
@@ -643,6 +649,674 @@ struct device_view {
     }
 #endif
 };
+
+//
+// Bulk probes group candidates by slot, or defer the pilot read to the
+// second kernel and group by the high bits of the mixed key instead.
+//
+
+enum class bulk_order { slot, pilot };
+
+constexpr unsigned
+bulk_partitions(
+    uint64_t DimensionBytes,
+    uint32_t Keys,
+    uint32_t Count,
+    int L2Bytes
+    ) noexcept
+{
+    const uint64_t Cache = L2Bytes > 0 ? uint64_t(L2Bytes) : 0;
+
+    if (!Cache || !Keys || DimensionBytes <= Cache ||
+        Count < 4ull * Keys || DimensionBytes > 32 * Cache) {
+        return 1;
+    }
+    return DimensionBytes <= 8 * Cache ? 16 :
+           DimensionBytes <= 16 * Cache ? 32 : 64;
+}
+
+namespace detail {
+
+constexpr unsigned BulkTile = 2048;
+constexpr unsigned BulkThreads = 256;
+
+template<class Key>
+struct alignas(16) BulkRecord {
+    Key Value;
+    uint32_t Slot;
+    uint32_t Probe;
+};
+
+struct alignas(16) BulkHeader {
+    uint32_t Next;
+    uint32_t Pages;
+    uint32_t Start[64];
+    uint32_t Page[64];
+    uint32_t Size[64];
+};
+
+//
+// Each partition has at most one partial page. The page directory covers
+// the worst case (all probes in any one partition), but the physical
+// storage is shared. Even a single hot key needs no overflow pass.
+//
+
+constexpr uint64_t
+BulkMetadata(uint32_t Tiles, unsigned Parts)
+{
+    const uint64_t Words = uint64_t(Tiles) * (1 + Parts * 2) +
+                           uint64_t(Tiles / 32) * Parts;
+
+    return sizeof(BulkHeader) + ((Words + 3) & ~3ull) * sizeof(uint32_t);
+}
+
+} // namespace detail
+
+template<class Key>
+constexpr size_t
+bulk_workspace_bytes(uint32_t Count, unsigned Parts) noexcept
+{
+    const auto Tiles = Count ? 1 + (Count - 1) / detail::BulkTile : 0;
+    const uint64_t Bytes = detail::BulkMetadata(Tiles, Parts) +
+        (uint64_t(Tiles) + Parts - 1) * detail::BulkTile *
+        sizeof(detail::BulkRecord<Key>);
+
+    return Count && (Parts == 16 || Parts == 32 || Parts == 64) &&
+           Bytes <= SIZE_MAX ? size_t(Bytes) : 0;
+}
+
+#if defined(PH_VIEW_DEVICE) && !defined(__CUDACC_RTC__)
+namespace detail {
+
+//
+// All inter-block waits point to earlier tickets. A block takes a ticket
+// only once resident, independently of its input block or cancellation ID.
+// State 1 publishes immutable counts. State 2 also publishes the inclusive
+// prefix. A reader may continue using counts after the transition.
+//
+
+PH_VIEW_DEVICE unsigned
+BulkAcquire(unsigned *Address)
+{
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 700
+    unsigned Value;
+
+    asm volatile("ld.acquire.gpu.global.u32 %0, [%1];"
+                 : "=r"(Value) : "l"(Address) : "memory");
+#else
+    const auto Value = atomicAdd(Address, 0u);
+    __threadfence();
+#endif
+    return Value;
+}
+
+PH_VIEW_DEVICE void
+BulkPublish(unsigned *Address, unsigned Value)
+{
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 700
+    asm volatile("st.release.gpu.global.u32 [%0], %1;"
+                 :: "l"(Address), "r"(Value) : "memory");
+#else
+    __threadfence();
+    atomicExch(Address, Value);
+#endif
+}
+
+PH_VIEW_DEVICE unsigned
+BulkScan(unsigned Value)
+{
+    for (unsigned Step = 1; Step < 32; Step *= 2) {
+        const auto Other = __shfl_up_sync(0xffffffff, Value, Step);
+
+        if ((threadIdx.x & 31) >= Step) {
+            Value += Other;
+        }
+    }
+    return Value;
+}
+
+//
+// The ninth warp advances one lane per bucket while eight warps bin
+// the next tile. Keep the exclusive prefix across persistent iterations.
+// A late block can start at a published checkpoint instead of revisiting
+// the entire input. Read the histogram of a contiguous ready run only
+// after the acquiring lanes have synchronized with the bucket lanes.
+//
+
+PH_VIEW_DEVICE void
+BulkLookahead(
+    unsigned Cursor,
+    unsigned Ticket,
+    unsigned Parts,
+    unsigned *Ready,
+    const unsigned *Histogram,
+    const unsigned *Prefix,
+    unsigned *Offsets
+    )
+{
+    const unsigned Lane = threadIdx.x & 31;
+    unsigned Low = Cursor && Lane < Parts ? Offsets[Lane] : 0;
+    unsigned High = Cursor && Parts == 64 ? Offsets[Lane + 32] : 0;
+
+    if (Ticket - Cursor > 256) {
+        unsigned End = Ticket / 32;
+
+        while (End > Cursor / 32) {
+            const unsigned Block = End - Lane;
+            const bool Valid = Block <= End && Block > Cursor / 32;
+            const auto Done = __ballot_sync(0xffffffff,
+                Valid && BulkAcquire(Ready + Block * 32 - 1) == 2);
+
+            if (Done) {
+                Cursor = (End + 1 - __ffs(Done)) * 32;
+                __syncwarp();
+                const auto Index = (Cursor / 32 - 1) * Parts + Lane;
+
+                if (Lane < Parts) {
+                    Low = Prefix[Index];
+                    if (Parts == 64) {
+                        High = Prefix[Index + 32];
+                    }
+                }
+                break;
+            }
+            End = End > 32 ? End - 32 : 0;
+        }
+    }
+    while (Cursor < Ticket) {
+        const auto Mask = __ballot_sync(0xffffffff,
+            Cursor + Lane < Ticket && BulkAcquire(Ready + Cursor + Lane));
+        const auto Run = __popc(Mask & ~(Mask + 1));
+
+        __syncwarp();
+        if (Lane < Parts) {
+#pragma unroll 4
+            for (int I = 0; I < Run; ++I) {
+                const auto Index = (Cursor + I) * Parts + Lane;
+
+                Low += Histogram[Index];
+                if (Parts == 64) {
+                    High += Histogram[Index + 32];
+                }
+            }
+        }
+        Cursor += Run;
+    }
+    if (Lane < Parts) {
+        Offsets[Lane] = Low;
+        if (Parts == 64) {
+            Offsets[Lane + 32] = High;
+        }
+    }
+}
+
+#if defined(__CUDACC_VER_MAJOR__) && !defined(__clang__) && \
+    defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900 && CUDART_VERSION >= 12000
+#define PH_BULK_ASYNC 1
+#if __CUDA_ARCH__ >= 1000 && CUDART_VERSION >= 12080 && \
+    (__CUDACC_VER_MAJOR__ > 12 || \
+     (__CUDACC_VER_MAJOR__ == 12 && __CUDACC_VER_MINOR__ >= 8))
+#define PH_BULK_CANCEL 1
+#endif
+
+PH_VIEW_DEVICE void
+BulkWait(unsigned Barrier, unsigned Bytes)
+{
+    unsigned Done;
+
+    asm volatile("mbarrier.arrive.expect_tx.shared::cta.b64 _, [%0], %1;"
+                 :: "r"(Barrier), "r"(Bytes) : "memory");
+    do {
+        asm volatile("{ .reg .pred P; "
+                     "mbarrier.try_wait.parity.shared::cta.b64 P, [%1], 0; "
+                     "selp.u32 %0, 1, 0, P; }"
+                     : "=r"(Done) : "r"(Barrier) : "memory");
+    } while (!Done);
+    asm volatile("mbarrier.inval.shared::cta.b64 [%0];"
+                 :: "r"(Barrier) : "memory");
+}
+
+PH_VIEW_DEVICE unsigned
+BulkBarrier(uint64_t *Storage)
+{
+    const unsigned Barrier = uint32_t(__cvta_generic_to_shared(Storage));
+
+    asm volatile("mbarrier.init.shared::cta.b64 [%0], 1;\n"
+                 "fence.proxy.async.shared::cta;"
+                 :: "r"(Barrier) : "memory");
+    return Barrier;
+}
+#endif
+
+template<class Key, bool SinglePart>
+__global__ void __launch_bounds__(BulkThreads + 32)
+PartitionBulk(
+    static_mphf_ref<Key, staging::none, SinglePart> View,
+    const Key *Keys,
+    uint32_t Count,
+    unsigned Parts,
+    BulkHeader *Header,
+    BulkRecord<Key> *Records,
+    bulk_order Order
+    )
+{
+    constexpr unsigned Items = BulkTile / BulkThreads;
+    const unsigned Rank = threadIdx.x;
+    const unsigned Lane = Rank & 31;
+    const unsigned Tiles = 1 + (Count - 1) / BulkTile;
+    auto *Ready = reinterpret_cast<unsigned *>(Header + 1);
+    auto *Histogram = Ready + Tiles;
+    auto *Prefix = Histogram + Tiles * Parts;
+    auto *Directory = Prefix + (Tiles / 32) * Parts;
+    unsigned Cursor = 0;
+    __shared__ union {
+        Key Input[BulkTile];
+        BulkRecord<Key> Bins[BulkTile];
+    } Tile;
+    __shared__ unsigned Sizes[64], Start[64], Offsets[64];
+    __shared__ unsigned First[64], Last[64];
+    __shared__ unsigned Ticket, InputTile;
+#ifdef PH_BULK_ASYNC
+    __shared__ uint64_t Barrier;
+#endif
+#ifdef PH_BULK_CANCEL
+    __shared__ uint4 Response;
+    unsigned Next = blockIdx.x;
+#endif
+
+    for (;;) {
+        if (Rank == 0) {
+            Ticket = atomicAdd(&Header->Next, 1u);
+#ifdef PH_BULK_CANCEL
+            InputTile = gridDim.x == Tiles ? Next : Ticket;
+#else
+            InputTile = Ticket;
+#endif
+        }
+        if (Rank < Parts) {
+            Sizes[Rank] = 0;
+        }
+        __syncthreads();
+        if (Ticket >= Tiles) {
+            break;
+        }
+        const uint32_t Base = InputTile * BulkTile;
+        const auto Length = Count - Base < BulkTile ? Count - Base : BulkTile;
+
+        if (Rank >= BulkThreads) {
+            BulkLookahead(Cursor, Ticket, Parts, Ready, Histogram, Prefix,
+                          Offsets);
+            Cursor = Ticket;
+        } else {
+            Key Input[Items]{};
+            uint32_t Slots[Items]{}, Bucket[Items], Local[Items];
+
+#ifdef PH_BULK_ASYNC
+            if (Length == BulkTile && !(uintptr_t(Keys + Base) & 15)) {
+                if (!Rank) {
+                    const auto Bar = BulkBarrier(&Barrier);
+                    const auto To = uint32_t(__cvta_generic_to_shared(Tile.Input));
+                    constexpr unsigned Bytes = sizeof(Tile.Input);
+
+                    asm volatile("cp.async.bulk.shared::cluster.global."
+                                 "mbarrier::complete_tx::bytes [%0], [%1], %2, [%3];"
+                                 :: "r"(To), "l"(Keys + Base), "r"(Bytes),
+                                    "r"(Bar) : "memory");
+                    BulkWait(Bar, Bytes);
+                }
+                asm volatile("bar.sync 1, 256;" ::: "memory");
+#pragma unroll
+                for (unsigned I = 0; I < Items; ++I) {
+                    Input[I] = Tile.Input[Rank + I * BulkThreads];
+                }
+            } else
+#endif
+            {
+#pragma unroll
+                for (unsigned I = 0; I < Items; ++I) {
+                    const auto Index = Rank + I * BulkThreads;
+
+                    if (Index < Length) {
+                        Input[I] = Keys[Base + Index];
+                    }
+                }
+            }
+            if (Order == bulk_order::slot) {
+                View.lookup_tile(Input, Slots);
+            }
+#pragma unroll
+            for (unsigned I = 0; I < Items; ++I) {
+                if (Order == bulk_order::pilot) {
+                    Bucket[I] = __umulhi(uint32_t(View.mix(Input[I]) >> 32),
+                                         Parts);
+                } else {
+                    Bucket[I] = Slots[I] < View.Count ?
+                        unsigned(uint64_t(Slots[I]) * Parts / View.Count) : 0;
+                }
+                if (Rank + I * BulkThreads < Length) {
+                    Local[I] = atomicAdd(Sizes + Bucket[I], 1u);
+                }
+            }
+            asm volatile("bar.sync 1, 256;" ::: "memory");
+            if (Rank < 32) {
+                unsigned Carry = 0;
+
+                for (unsigned P = 0; P < Parts; P += 32) {
+                    const unsigned Bin = Lane + P;
+                    const unsigned Size = Bin < Parts ? Sizes[Bin] : 0;
+                    const auto Sum = BulkScan(Size);
+
+                    if (Bin < Parts) {
+                        Start[Bin] = Carry + Sum - Size;
+                        Histogram[Ticket * Parts + Bin] = Size;
+                    }
+                    Carry += __shfl_sync(0xffffffff, Sum, 31);
+                }
+                __syncwarp();
+                if (!Lane) {
+                    BulkPublish(Ready + Ticket, 1);
+                }
+            }
+            asm volatile("bar.sync 1, 256;" ::: "memory");
+#pragma unroll
+            for (unsigned I = 0; I < Items; ++I) {
+                const auto Index = Rank + I * BulkThreads;
+
+                if (Index < Length) {
+                    Tile.Bins[Start[Bucket[I]] + Local[I]] =
+                        {Input[I], Slots[I], Base + Index};
+                }
+            }
+        }
+        __syncthreads();
+
+        //
+        // Only the tile containing a page's first item allocates it.
+        // Publish new pages before waiting on any previous page.
+        //
+
+        if (Rank < Parts) {
+            const auto Begin = Offsets[Rank];
+            const auto End = Begin + Sizes[Rank];
+            const auto Page = Begin / BulkTile + (Begin % BulkTile != 0);
+
+            if ((Ticket & 31) == 31) {
+                Prefix[(Ticket / 32) * Parts + Rank] = End;
+            }
+            if (Page < (End / BulkTile + (End % BulkTile != 0))) {
+                const auto Physical = 1 + atomicAdd(&Header->Pages, 1u);
+
+                BulkPublish(Directory + Rank * Tiles + Page, Physical);
+            }
+        }
+        __syncthreads();
+        if (!Rank && (Ticket & 31) == 31) {
+            BulkPublish(Ready + Ticket, 2);
+        }
+        if (Rank < Parts && Sizes[Rank]) {
+            const auto Begin = Offsets[Rank];
+            const auto End = Begin + Sizes[Rank] - 1;
+            auto *List = Directory + Rank * Tiles;
+            unsigned Id;
+
+            do {
+                Id = BulkAcquire(List + Begin / BulkTile);
+            } while (!Id);
+            First[Rank] = Id - 1;
+            if (Begin / BulkTile != End / BulkTile) {
+                Last[Rank] = BulkAcquire(List + End / BulkTile) - 1;
+            }
+        }
+        if (Ticket + 1 == Tiles && Rank < 32) {
+            unsigned Carry = 0, Pages = 0;
+
+            for (unsigned P = 0; P < Parts; P += 32) {
+                const auto Bin = P + Lane;
+                const auto Total = Bin < Parts ? Offsets[Bin] + Sizes[Bin] : 0;
+                const auto N = Total / BulkTile + (Total % BulkTile != 0);
+                const auto Sum = BulkScan(Total);
+                const auto CountPages = BulkScan(N);
+
+                if (Bin < Parts) {
+                    Header->Size[Bin] = Total;
+                    Header->Start[Bin] = Carry + Sum - Total;
+                    Header->Page[Bin] = Pages + CountPages - N;
+                }
+                Carry += __shfl_sync(0xffffffff, Sum, 31);
+                Pages += __shfl_sync(0xffffffff, CountPages, 31);
+            }
+        }
+        __syncthreads();
+        if (Rank < BulkThreads) {
+            for (unsigned Bin = Rank / 32; Bin < Parts; Bin += BulkThreads / 32) {
+                for (unsigned I = Lane; I < Sizes[Bin]; I += 32) {
+                    const auto J = Offsets[Bin] % BulkTile + I;
+                    const auto Page = J < BulkTile ? First[Bin] : Last[Bin];
+
+                    Records[size_t(Page) * BulkTile + J % BulkTile] =
+                        Tile.Bins[Start[Bin] + I];
+                }
+            }
+        }
+        __syncthreads();
+        if (gridDim.x == Tiles) {
+#ifdef PH_BULK_CANCEL
+            if (!Rank) {
+                const auto Bar = BulkBarrier(&Barrier);
+                const auto Addr = uint32_t(__cvta_generic_to_shared(&Response));
+
+                asm volatile("clusterlaunchcontrol.try_cancel.async.shared::cta."
+                             "mbarrier::complete_tx::bytes.b128 [%0], [%1];"
+                             :: "r"(Addr), "r"(Bar) : "memory");
+                BulkWait(Bar, 16);
+                asm volatile(
+                    "{ .reg .b128 R; .reg .pred OK;\n"
+                    "ld.shared.b128 R, [%1];\n"
+                    "clusterlaunchcontrol.query_cancel.is_canceled.pred.b128 OK, R;\n"
+                    "mov.u32 %0, 0xffffffff;\n"
+                    "@OK clusterlaunchcontrol.query_cancel.get_first_ctaid::x."
+                    "b32.b128 %0, R; }"
+                    : "=r"(InputTile) : "r"(Addr) : "memory");
+            }
+            __syncthreads();
+            Next = InputTile;
+            __syncthreads();
+            if (Next == UINT32_MAX) {
+                break;
+            }
+#else
+            break;
+#endif
+        }
+    }
+#ifdef PH_BULK_ASYNC
+    cudaTriggerProgrammaticLaunchCompletion();
+#endif
+}
+
+template<bool Direct, class Key, bool SinglePart, class Emit>
+__global__ void __launch_bounds__(BulkThreads)
+GatherBulk(
+    static_mphf_ref<Key, staging::none, SinglePart> View,
+    const Key *Keys,
+    uint32_t Count,
+    unsigned Parts,
+    BulkHeader *Header,
+    const BulkRecord<Key> *Records,
+    bulk_order Order,
+    Emit Consume
+    )
+{
+    constexpr unsigned Items = 4;
+    constexpr unsigned Step = Items * BulkThreads;
+    const unsigned Tiles = 1 + (Count - 1) / BulkTile;
+    uint32_t Length = Count;
+    uint32_t Start = 0;
+    uint32_t Base = blockIdx.x * Step;
+
+    if constexpr (!Direct) {
+        const auto *Directory = reinterpret_cast<unsigned *>(Header + 1) +
+                                (1 + Parts) * Tiles + (Tiles / 32) * Parts;
+        unsigned Bin = 0;
+
+#ifdef PH_BULK_ASYNC
+        cudaGridDependencySynchronize();
+#endif
+        if (blockIdx.x >= Header->Pages) {
+            return;
+        }
+        for (unsigned StepBin = Parts / 2; StepBin; StepBin /= 2) {
+            if (Header->Page[Bin + StepBin] <= blockIdx.x) {
+                Bin += StepBin;
+            }
+        }
+        const auto Page = blockIdx.x - Header->Page[Bin];
+        const auto Physical = Directory[Bin * Tiles + Page] - 1;
+        const auto Offset = Page * BulkTile;
+
+        Records += size_t(Physical) * BulkTile;
+        Start = Header->Start[Bin] + Offset;
+        Length = Header->Size[Bin] - Offset;
+        Length = Length > BulkTile ? BulkTile : Length;
+        Base = 0;
+    }
+    do {
+        Key Input[Items]{};
+        uint32_t Slots[Items], Probe[Items];
+
+#pragma unroll
+        for (unsigned I = 0; I < Items; ++I) {
+            const auto Pos = Base + threadIdx.x + I * BulkThreads;
+
+            if (Pos < Length) {
+                if constexpr (Direct) {
+                    Input[I] = Keys[Pos];
+                    Probe[I] = Pos;
+                } else {
+                    const auto Record = Records[Pos];
+
+                    Input[I] = Record.Value;
+                    Probe[I] = Record.Probe;
+                    Slots[I] = Record.Slot;
+                }
+            }
+        }
+        if (Direct || Order == bulk_order::pilot) {
+            View.lookup_tile(Input, Slots);
+        }
+#pragma unroll
+        for (unsigned I = 0; I < Items; ++I) {
+            const auto Pos = Base + threadIdx.x + I * BulkThreads;
+
+            if (Pos < Length) {
+                Consume(Input[I], Slots[I], Probe[I], Start + Pos);
+            }
+        }
+        Base += Step;
+    } while (!Direct && Base < Length);
+}
+
+#undef PH_BULK_ASYNC
+#undef PH_BULK_CANCEL
+} // namespace detail
+
+//
+// Enqueue on Stream. Construct View with make(). Supply Count aligned
+// keys and a disjoint, 16-byte aligned scratch allocation. Keep all
+// storage alive until stream completion. Consume(Key, Slot, Probe,
+// Position) runs once per probe. Probe restores input order. Position
+// is dense in bucket order, with no order guarantee within a bucket.
+// Slot is unchecked. Test the range and original key for membership.
+//
+
+template<class Key, bool SinglePart, class Emit>
+inline cudaError_t
+launch_bulk_lookup(
+    static_mphf_ref<Key, staging::none, SinglePart> View,
+    const Key *Keys,
+    uint32_t Count,
+    unsigned Parts,
+    void *Workspace,
+    size_t Bytes,
+    Emit Consume,
+    cudaStream_t Stream,
+    bulk_order Order = bulk_order::slot
+    )
+{
+    const unsigned Tiles = Count ? 1 + (Count - 1) / detail::BulkTile : 0;
+    const auto Required = bulk_workspace_bytes<Key>(Count, Parts);
+    auto *Header = static_cast<detail::BulkHeader *>(Workspace);
+    detail::BulkRecord<Key> *Records = nullptr;
+    const auto Gather = detail::GatherBulk<false, Key, SinglePart, Emit>;
+    void *Arguments[] = {&View, &Keys, &Count, &Parts, &Header, &Records,
+                         &Order, &Consume};
+    cudaError_t Status;
+
+    if ((Parts != 1 && Parts != 16 && Parts != 32 && Parts != 64) ||
+        (Order != bulk_order::slot && Order != bulk_order::pilot)) {
+        return cudaErrorInvalidValue;
+    }
+    if (!Count) {
+        return cudaSuccess;
+    }
+    if (!View.Remap || !View.Pilots || !View.Count || !View.NumParts ||
+        !View.BucketsPerPart || !View.SlotsPerPart ||
+        !Keys || uintptr_t(Keys) % alignof(Key)) {
+        return cudaErrorInvalidValue;
+    }
+    if (Parts == 1) {
+        const auto Direct = detail::GatherBulk<true, Key, SinglePart, Emit>;
+
+        return cudaLaunchKernel(reinterpret_cast<const void *>(Direct),
+            1 + (Count - 1) / (4 * detail::BulkThreads),
+            detail::BulkThreads, Arguments, 0, Stream);
+    }
+    if (!Workspace || uintptr_t(Workspace) % 16 || !Required ||
+        Bytes < Required) {
+        return cudaErrorInvalidValue;
+    }
+    const auto Partition = detail::PartitionBulk<Key, SinglePart>;
+    const auto Metadata = detail::BulkMetadata(Tiles, Parts);
+    cudaFuncAttributes Attr{};
+
+    Status = cudaFuncGetAttributes(&Attr, Partition);
+    if (Status != cudaSuccess) {
+        return Status;
+    }
+    Records = reinterpret_cast<detail::BulkRecord<Key> *>(
+        static_cast<uint8_t *>(Workspace) + Metadata);
+    Status = cudaMemsetAsync(Workspace, 0, Metadata, Stream);
+    if (Status != cudaSuccess) {
+        return Status;
+    }
+    const unsigned Grid = Attr.binaryVersion >= 100 || Tiles < 256 ?
+                          Tiles : 256;
+
+    Status = cudaLaunchKernel(reinterpret_cast<const void *>(Partition),
+        Grid, detail::BulkThreads + 32, Arguments, 0, Stream);
+    if (Status != cudaSuccess) {
+        return Status;
+    }
+#if CUDART_VERSION >= 12000 && !defined(__clang__)
+    if (Attr.binaryVersion >= 90) {
+        cudaLaunchConfig_t Config{};
+        cudaLaunchAttribute Attribute{};
+
+        Attribute.id = cudaLaunchAttributeProgrammaticStreamSerialization;
+        Attribute.val.programmaticStreamSerializationAllowed = 1;
+        Config.attrs = &Attribute;
+        Config.numAttrs = 1;
+        Config.gridDim = Tiles + Parts - 1;
+        Config.blockDim = detail::BulkThreads;
+        Config.stream = Stream;
+        return cudaLaunchKernelExC(&Config,
+            reinterpret_cast<const void *>(Gather), Arguments);
+    }
+#endif
+    return cudaLaunchKernel(reinterpret_cast<const void *>(Gather),
+        Tiles + Parts - 1, detail::BulkThreads, Arguments, 0, Stream);
+}
+#endif
 
 //
 // Prepare the parallel extract stages once on the host. A contiguous

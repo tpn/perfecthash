@@ -356,6 +356,31 @@ Finish any asynchronous copies your own code issued before calling `load_to_smem
 
 Both are [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"}. Only build keys have meaningful slots. A nonmember gets some slot value, and that value is not evidence of membership. There is no `operator()` and no method named `stage`.
 
+### Group bulk probes by slot or pilot {#sec-cuda-bulk-lookup}
+
+Use `perfecthash::cuda::launch_bulk_lookup` in a CUDA C++17 translation unit to apply a device functor to every candidate. Build `View` with `static_mphf_ref::make` for `staging::none`. The functor receives the original key, an unchecked slot, the input position and the output position in bucket order. For an exact join, check `Slot < View.Count` and compare the original key with `OrderedKeys[Slot]` before reading a payload.
+
+```cpp
+using namespace perfecthash::cuda;
+const auto Bytes = bulk_workspace_bytes<uint64_t>(Count, Parts);
+if (Bytes <= Capacity) {
+    return launch_bulk_lookup(View, Keys, Count, Parts, Workspace,
+                              Bytes, Emit, Stream, bulk_order::slot);
+}
+return cudaErrorInvalidValue;
+```
+
+| Argument | Contract |
+|---|---|
+| `Keys`, `Count` | Aligned device array of `Count` unsigned keys of the build width. Zero probes enqueue no work. |
+| `Parts` | Use 1 for direct lookup, or 16, 32 or 64 buckets. This count is independent of the table's `NumParts`. |
+| `Workspace`, `Bytes` | Disjoint 16-byte aligned device storage of at least `bulk_workspace_bytes<Key>(Count, Parts)` bytes. One bucket needs no workspace. |
+| `Emit` | Pass a trivially copyable functor by value. Write to `Probe` to restore input order or to `Position` for dense bucket output. Each index occurs once. Order within a bucket can change between runs. |
+| `Stream` | Keep all arrays and workspace alive through stream completion. Serialize workspace reuse. Check the returned CUDA status and the eventual stream completion status. |
+| `Order` | `bulk_order::slot` groups by candidate slot range. `bulk_order::pilot` groups by high bits of `static_mphf_ref::mix` and defers the pilot read until the gather. |
+
+`bulk_partitions(DimensionBytes, Keys, Count, L2Bytes)` estimates a bucket count from the dimension footprint, build key count, probe count and device L2 size. Measure against the direct kernel before enabling grouping. The extra write and read of each record can cost more than the cache misses they save. See `examples/cpp-cuda-device-view-join-remap/src/partition.cuh` for checked joins and known-member indexing.
+
 ### `device_view` {#sec-cuda-device-view-find}
 
 ```cpp

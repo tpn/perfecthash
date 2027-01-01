@@ -1,12 +1,12 @@
 # Device-resident dimension lookup and dictionary remapping
 
 Build a lookup table once, then map each probe key to the **original input
-row**, including misses. The join also returns that row's payload. A single
-probe kernel writes the final output directly. There is no intermediate
-vector of hash slots.
+row**, including misses. The join also returns that row's payload. The default
+methods write the final output in one kernel. The optional partition
+benchmark groups probes before reading the dimension columns.
 
-This example covers a distinct, non-null `uint64_t` dimension. It preserves
-probe order and duplicates. It does not implement a many-to-many join, SQL
+This example covers a distinct, non-null `uint64_t` dimension. The default
+methods preserve probe order and duplicates. It does not implement a many-to-many join, SQL
 null semantics or dictionary discovery. The dictionary is already known.
 Use the [online CUDA driver](../cpp-console-online-cuda-nvrtc/README.md) to
 compare solver and kernel compilation modes.
@@ -71,6 +71,48 @@ cmake --build build/join-cuco --config Release
 ctest --test-dir build/join-cuco -C Release --output-on-failure
 build/join-cuco/"$example" --keys 31000 --probes 4000000 --op remap > remap.csv
 ```
+
+## Compare direct and partitioned probes
+
+Use `--method sweep` for `ordered`, `bag` and `wide`. Each runs a direct
+control (suffix `1`) followed by the requested partition count, if larger.
+The original `--method all` set and CSV columns stay unchanged.
+
+```sh
+"$bench" --op join --keys 8000000 --probes 40000000 --hit-rate 100 \
+    --method sweep --partitions 32
+"$bench" --op join --keys 8000000 --probes 40000000 --zipf \
+    --method ordered --window 8388608 --partitions 16
+"$bench" --op remap --keys 8000000 --probes 40000000 --hit-rate 100 \
+    --method bulk --partitions 64
+```
+
+| Method | Result | Host check |
+|---|---|---|
+| `ordered` | Split row and payload at the input position | Compare each probe |
+| `bag` | Same words in bucket order, including one sentinel per miss | Compare every payload and row multiplicity |
+| `wide` | Original row and upper half of a sum over four 64-bit slot columns | Recompute the sum from the input row |
+| `widebag` | Same four-column result as `wide` in bucket order | Recompute sums and check multiplicity |
+| `bulk` | Known-member slots in pilot bucket order | Convert slots to rows and compare all counts |
+
+`bulk` requires `--op remap` and all hits. Both `ordered` and `bag` support
+remapping. Choose `--stage global`, `persist` or `auto` to control pilot
+persistence. Generated probes default to uniform sampling. `--zipf`
+samples rank `k` with probability proportional to `1/k` within the hit
+and miss domains. Use the same input hash and hit rate for comparisons.
+
+[partition.cuh](src/partition.cuh) reads the input once per pass and
+places 16-byte records in pages. Each probe window reuses one workspace.
+The second kernel reads those records in bucket order and checks the
+full dimension key for joins. Cache residency depends on the hardware
+and distribution. Time both kernels, including the metadata clear for
+each window. Compare the same output, window and cache pressure.
+`--partitions auto` estimates a count from the dimension and L2 sizes
+for bag outputs. Ordered, Zipfian and known-member probes default to
+direct lookup. Force a count to compare either path on your GPU.
+`--partitions 1` skips the workspace. A window bounds the scratch space
+and the output range touched by each scatter. The input and final output
+still occupy the full batch.
 
 ## Follow one row
 

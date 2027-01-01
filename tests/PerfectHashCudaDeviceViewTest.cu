@@ -180,16 +180,58 @@ Upload(
 }
 
 template<class Key>
+uint8_t *
+Build(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    std::vector<Key> &Keys,
+    std::vector<uint32_t> &Expected,
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D,
+    size_t &Bytes
+    )
+{
+    PH_ONLINE_JIT_TABLE *Table = nullptr;
+    constexpr auto Hash = PhOnlineJitHashMulshrolate4RX;
+    constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    const size_t Length = Keys.size();
+    size_t Elements;
+    uint32_t ElementSize;
+    void *Data;
+    uint8_t *DeviceData;
+
+    for (size_t Index = 0; Index < Length; ++Index) {
+        Keys[Index] = Key(Index * 0x9E3779B97F4A7C15ULL) & (~Key{0} >> 1);
+    }
+    Keys.back() = ~Key{0};
+    if constexpr (sizeof(Key) == 4) {
+        REQUIRE(PhOnlineJitCreateTable32Ex(Context, Hash, Keys.data(), Length,
+                                           Flags, &Table) == 0);
+        REQUIRE(PhOnlineJitIndex32Batch(Table, Keys.data(), Length,
+                                        Expected.data()) == 0);
+    } else {
+        REQUIRE(PhOnlineJitCreateTable64Ex(Context, Hash, Keys.data(), Length,
+                                           Flags, &Table) == 0);
+        REQUIRE(PhOnlineJitIndex64Batch(Table, Keys.data(), Length,
+                                        Expected.data()) == 0);
+    }
+    D.SizeOfStruct = sizeof(D);
+    REQUIRE(PhOnlineJitGetCudaTableDescriptor(Table, &D) == 0);
+    REQUIRE(PhOnlineJitGetCudaTableData(Table, &Data, &Bytes,
+                                        &ElementSize, &Elements) == 0);
+    PhOnlineJitReleaseTable(Table);
+
+    DeviceData = Upload(static_cast<uint8_t *>(Data), Bytes);
+    PhOnlineJitFreeCudaTableData(Data);
+    return DeviceData;
+}
+
+template<class Key>
 void
 Verify(
     PH_ONLINE_JIT_CONTEXT *Context
     )
 {
-    PH_ONLINE_JIT_TABLE *Table = nullptr;
     PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snapshot{};
     auto &D = Snapshot.Descriptor;
-    constexpr auto Hash = PhOnlineJitHashMulshrolate4RX;
-    constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
     std::vector<Key> Keys(Count), Ordered(Count);
     std::vector<Word<Key>> Values(Count);
     std::vector<typename Packed<Key>::Entry> Entries(Count);
@@ -198,9 +240,6 @@ Verify(
     Words WordColumn[Count];
     std::vector<uint32_t> Expected(Count), Actual(Count);
     size_t Bytes;
-    size_t Elements;
-    uint32_t ElementSize;
-    void *Data;
     uint32_t *Output;
     Split<Key> Map;
     Packed<Key> Pairs;
@@ -210,27 +249,7 @@ Verify(
     Ph::PLAN Plan{};
     const dim3 Block(8, 4, 2);
     constexpr auto Grid = (Count + Items * Threads - 1) / (Items * Threads);
-
-    for (size_t Index = 0; Index < Count; ++Index) {
-        Keys[Index] = Key(Index * 0x9E3779B97F4A7C15ULL) & (~Key{0} >> 1);
-    }
-    Keys.back() = ~Key{0};
-    if constexpr (sizeof(Key) == 4) {
-        REQUIRE(PhOnlineJitCreateTable32Ex(Context, Hash, Keys.data(), Count,
-                                           Flags, &Table) == 0);
-        REQUIRE(PhOnlineJitIndex32Batch(Table, Keys.data(), Count,
-                                        Expected.data()) == 0);
-    } else {
-        REQUIRE(PhOnlineJitCreateTable64Ex(Context, Hash, Keys.data(), Count,
-                                           Flags, &Table) == 0);
-        REQUIRE(PhOnlineJitIndex64Batch(Table, Keys.data(), Count,
-                                        Expected.data()) == 0);
-    }
-    D.SizeOfStruct = sizeof(D);
-    REQUIRE(PhOnlineJitGetCudaTableDescriptor(Table, &D) == 0);
-    REQUIRE(PhOnlineJitGetCudaTableData(Table, &Data, &Bytes,
-                                        &ElementSize, &Elements) == 0);
-    PhOnlineJitReleaseTable(Table);
+    auto *DeviceData = Build(Context, Keys, Expected, D, Bytes);
 
     for (size_t Index = 0; Index < Count; ++Index) {
         const uint32_t Slot = Expected[Index];
@@ -252,7 +271,6 @@ Verify(
         }
     }
 
-    auto *DeviceData = Upload(static_cast<uint8_t *>(Data), Bytes);
     auto *DeviceKeys = Upload(Keys.data(), Count);
     auto *DeviceOrdered = Upload(Ordered.data(), Count);
     auto *DeviceValues = Upload(Values.data(), Count);
@@ -260,7 +278,6 @@ Verify(
     auto *DeviceScalars = Upload(ScalarEntries.data(), Count);
     auto *DeviceArrays = Upload(WordsBySlot.data(), Count);
     auto *DeviceColumn = Upload(WordColumn, Count);
-    PhOnlineJitFreeCudaTableData(Data);
     REQUIRE(cudaMalloc(&Output, Count * sizeof(uint32_t)) == cudaSuccess);
     Snapshot.SizeOfStruct = sizeof(Snapshot);
     Snapshot.TableData = DeviceData;
@@ -318,6 +335,150 @@ Verify(
     REQUIRE(cudaFree(DeviceData) == cudaSuccess);
 }
 
+template<class Key>
+struct Collect {
+    const Key *Input;
+    const Key *Ordered;
+    uint32_t Length;
+    uint32_t *Restored;
+    uint2 *Bag;
+
+    __device__ void
+    operator()(
+        Key Value,
+        uint32_t Slot,
+        uint32_t Probe,
+        uint32_t Position
+        ) const
+    {
+        const bool Match = Slot < Length && Ordered[Slot] == Value;
+
+        Restored[Probe] = Match ? Slot : UINT32_MAX;
+        Bag[Position] = make_uint2(Input[Probe] == Value ? Probe : Invalid,
+                                   Slot);
+    }
+};
+
+template<class Key, bool SinglePart>
+void
+VerifyBulk(
+    PH_ONLINE_JIT_CONTEXT *Context
+    )
+{
+    constexpr uint32_t Length = SinglePart ? Count : 262144;
+    constexpr uint32_t Capacity = 524289;
+    constexpr Key HighBit = Key{1} << (sizeof(Key) * 8 - 1);
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
+    std::vector<Key> Keys(Length), Ordered(Length), Probes(Capacity);
+    std::vector<uint32_t> Slots(Length), Restored(Capacity), Expected(Capacity);
+    std::vector<uint2> Bag(Capacity);
+    size_t TableBytes;
+    auto *Table = Build(Context, Keys, Slots, D, TableBytes);
+    Ph::static_mphf_ref<Key, Ph::staging::none, SinglePart> View;
+    Key *Input;
+    uint32_t *Output;
+    uint2 *Pairs;
+
+    REQUIRE(decltype(View)::make(View, D, Table));
+    REQUIRE((View.NumParts == 1) == SinglePart);
+    for (uint32_t Row = 0; Row < Length; ++Row) {
+        REQUIRE(Slots[Row] < Length);
+        Ordered[Slots[Row]] = Keys[Row];
+    }
+    auto *DeviceOrdered = Upload(Ordered.data(), Length);
+    REQUIRE(cudaMalloc(&Input, Capacity * sizeof(Key)) == cudaSuccess);
+    REQUIRE(cudaMalloc(&Output, Capacity * sizeof(uint32_t)) == cudaSuccess);
+    REQUIRE(cudaMalloc(&Pairs, Capacity * sizeof(uint2)) == cudaSuccess);
+    const Collect<Key> Emit{Input, DeviceOrdered, Length, Output, Pairs};
+
+    REQUIRE(Ph::launch_bulk_lookup(View, Input, 1, 3, nullptr, 0, Emit,
+                                   nullptr) == cudaErrorInvalidValue);
+    for (unsigned Parts : {1u, 16u, 32u, 64u}) {
+        const size_t Limit = Ph::bulk_workspace_bytes<Key>(Capacity, Parts);
+        uint8_t *Workspace = nullptr;
+
+        if (Parts != 1) {
+            REQUIRE(Limit && cudaMalloc(&Workspace, Limit) == cudaSuccess);
+            REQUIRE(Ph::launch_bulk_lookup(View, Input, Capacity, Parts,
+                Workspace, Limit - 1, Emit, nullptr) == cudaErrorInvalidValue);
+            REQUIRE(Ph::launch_bulk_lookup(View, Input, Capacity, Parts,
+                Workspace + 1, Limit, Emit, nullptr) == cudaErrorInvalidValue);
+        }
+        REQUIRE(Ph::launch_bulk_lookup(View, Input, 0, Parts, nullptr, 0,
+                                       Emit, nullptr) == cudaSuccess);
+
+        auto Run = [&](uint32_t Size, unsigned Rate, bool Skew,
+                       Ph::bulk_order Order) {
+            const size_t Bytes = Ph::bulk_workspace_bytes<Key>(Size, Parts);
+            uint64_t Previous = 0;
+
+            for (uint32_t I = 0; I < Size; ++I) {
+                const uint64_t Mixed = I * 2654435761u;
+                const uint32_t Row = Skew ? 0 : uint32_t(Mixed * Length >> 32);
+                const bool Hit = Rate == 100 || (Rate == 50 && (I & 1));
+
+                Probes[I] = Hit ? Keys[Row] : HighBit | Key(Row);
+                Expected[I] = Hit ? Slots[Row] : UINT32_MAX;
+            }
+            REQUIRE(Bytes <= Limit);
+            REQUIRE(cudaMemcpy(Input, Probes.data(), Size * sizeof(Key),
+                               cudaMemcpyHostToDevice) == cudaSuccess);
+            REQUIRE(cudaMemset(Output, 0xab, Size * sizeof(uint32_t)) ==
+                    cudaSuccess);
+            REQUIRE(cudaMemset(Pairs, 0xff, Size * sizeof(uint2)) ==
+                    cudaSuccess);
+            REQUIRE(Ph::launch_bulk_lookup(View, Input, Size, Parts, Workspace,
+                                           Bytes, Emit, nullptr, Order) ==
+                    cudaSuccess);
+            REQUIRE(cudaMemcpy(Bag.data(), Pairs, Size * sizeof(uint2),
+                               cudaMemcpyDeviceToHost) == cudaSuccess);
+            REQUIRE(cudaMemcpy(Restored.data(), Output, Size * sizeof(uint32_t),
+                               cudaMemcpyDeviceToHost) == cudaSuccess);
+
+            //
+            // Every probe appears exactly once, in nondecreasing bucket
+            // order. Check the restored match independently of that order.
+            //
+
+            for (uint32_t I = 0; I < Size; ++I) {
+                const auto [Probe, Slot] = Bag[I];
+                uint64_t Bin = Slot < Length ?
+                               uint64_t(Slot) * Parts / Length : 0;
+
+                REQUIRE(Probe < Size && Restored[Probe] == Expected[Probe]);
+                Restored[Probe] = Invalid;
+                if (Order == Ph::bulk_order::pilot) {
+                    uint64_t X = Probes[Probe] ^ View.Seed;
+
+                    X = (X ^ (X >> 30)) * 0xBF58476D1CE4E5B9ULL;
+                    X = (X ^ (X >> 27)) * 0x94D049BB133111EBULL;
+                    X ^= X >> 31;
+                    Bin = ((X >> 32) * Parts) >> 32;
+                }
+                REQUIRE(Bin >= Previous);
+                Previous = Bin;
+            }
+        };
+        for (auto Size : {1u, 31u, 32u, 33u, 4096u, 65537u}) {
+            for (bool Skew : {false, true}) {
+                for (unsigned Rate : {0u, 50u, 100u}) {
+                    Run(Size, Rate, Skew, Ph::bulk_order::slot);
+                }
+                Run(Size, 100, Skew, Ph::bulk_order::pilot);
+            }
+        }
+        if (Parts == 32) {
+            Run(Capacity, 50, false, Ph::bulk_order::slot);
+        }
+        REQUIRE(cudaFree(Workspace) == cudaSuccess);
+    }
+    REQUIRE(cudaFree(Pairs) == cudaSuccess);
+    REQUIRE(cudaFree(Output) == cudaSuccess);
+    REQUIRE(cudaFree(Input) == cudaSuccess);
+    REQUIRE(cudaFree(DeviceOrdered) == cudaSuccess);
+    REQUIRE(cudaFree(Table) == cudaSuccess);
+}
+
 } // namespace
 
 int
@@ -335,6 +496,10 @@ main()
     REQUIRE(PhOnlineJitOpen(&Context) == 0);
     Verify<uint32_t>(Context);
     Verify<uint64_t>(Context);
+    VerifyBulk<uint32_t, true>(Context);
+    VerifyBulk<uint64_t, true>(Context);
+    VerifyBulk<uint32_t, false>(Context);
+    VerifyBulk<uint64_t, false>(Context);
     PhOnlineJitClose(Context);
     return 0;
 }
