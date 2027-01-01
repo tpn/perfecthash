@@ -19,6 +19,7 @@
   })();
 
   const wasmBaseUrl = new URL("./wasm/", currentScriptUrl).href;
+  const benchmarksDataUrl = new URL("../benchmarks/data.json", currentScriptUrl).href;
 
   const submitConfig = window.PERFECTHASH_DEMO_SUBMIT_CONFIG || {};
   const pendingKey = "ph-demo-pending";
@@ -759,6 +760,304 @@
           }
         })
         .catch(() => {});
+    }
+
+    let officialBenchmarks =
+      window.PERFECTHASH_BENCHMARKS_DATA &&
+      typeof window.PERFECTHASH_BENCHMARKS_DATA === "object"
+        ? window.PERFECTHASH_BENCHMARKS_DATA
+        : null;
+
+    function roundNs2(value) {
+      return Math.round(Number(value) * 100) / 100;
+    }
+
+    function baseFleetCpuLabel(cpuModel) {
+      const raw = String(cpuModel || "").trim();
+      if (!raw) return "Reference CPU";
+      if (/Pi\s*5/i.test(raw)) return "Raspberry Pi 5";
+      if (/Jetson Orin Nano/i.test(raw)) return "Jetson Orin Nano";
+      return raw
+        .replace(/^AMD Ryzen Threadripper PRO\s+/i, "Threadripper PRO ")
+        .replace(/^AMD Ryzen Threadripper\s+/i, "Threadripper ")
+        .replace(/^Intel Xeon Platinum\s+/i, "Xeon ")
+        .replace(/\s*\(ARM Neoverse-[^)]+\)/i, "")
+        .replace(/\s*\(ARM Cortex-A78AE\)/i, "")
+        .trim();
+    }
+
+    function formatFleetEntries(rawItems) {
+      const baseCounts = new Map();
+      for (const item of rawItems) {
+        const base = baseFleetCpuLabel(item.cpuModel);
+        baseCounts.set(base, (baseCounts.get(base) || 0) + 1);
+      }
+      return rawItems
+        .map((item) => {
+          const base = baseFleetCpuLabel(item.cpuModel);
+          const needsOs = (baseCounts.get(base) || 0) > 1 && item.os;
+          const shortLabel = needsOs ? `${base} (${item.os})` : base;
+          const fullLabel = item.os
+            ? `${item.cpuModel} (${item.os})`
+            : String(item.cpuModel || base);
+          return {
+            ns: Number(item.ns),
+            baseLabel: base,
+            shortLabel,
+            fullLabel,
+          };
+        })
+        .sort((a, b) => a.ns - b.ns);
+    }
+
+    function resolveOfficialFleetCohort(rep) {
+      if (!officialBenchmarks || !rep || !Array.isArray(rep.results)) return null;
+      const phTpRows = rep.results
+        .filter(
+          (r) =>
+            (r.family === "perfecthash_chm" || r.family === "perfecthash_pilot") &&
+            r.throughput &&
+            Number.isFinite(r.throughput.medianNsPerKey) &&
+            r.throughput.medianNsPerKey > 0
+        )
+        .sort((a, b) => a.throughput.medianNsPerKey - b.throughput.medianNsPerKey);
+      if (phTpRows.length === 0) return null;
+
+      const winner = phTpRows[0];
+      const hasChmTp = phTpRows.some((r) => r.family === "perfecthash_chm");
+      const pilotOnlyRun = !hasChmTp;
+      const nKeys = Number(rep.dataset?.numberOfKeys || 31016);
+      const leaderboard = Array.isArray(officialBenchmarks.leaderboard)
+        ? officialBenchmarks.leaderboard
+        : [];
+      const scaleLadder = Array.isArray(officialBenchmarks.scalar_jit?.scale_ladder)
+        ? officialBenchmarks.scalar_jit.scale_ladder
+        : [];
+
+      if (nKeys > 65536 && scaleLadder.length > 0) {
+        const ladderTargets = [
+          [100000, "100K"],
+          [1000000, "1M"],
+          [10000000, "10M"],
+        ];
+        let bestTarget = ladderTargets[0];
+        let bestDist = Infinity;
+        for (const cand of ladderTargets) {
+          const dist = Math.abs(Math.log(Math.max(1, nKeys) / cand[0]));
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestTarget = cand;
+          }
+        }
+        const [targetN, targetTag] = bestTarget;
+        const byHw = new Map();
+        for (const row of scaleLadder) {
+          if (Number(row.n_keys) !== targetN) continue;
+          const isPilotRow = row.mode === "CompactPilot";
+          if (pilotOnlyRun !== isPilotRow) continue;
+          const ns = Number(row.ns_per_key);
+          if (!Number.isFinite(ns) || ns <= 0) continue;
+          const key = String(row.hw_id || row.platform_label || row.cpu_model || "");
+          if (!key) continue;
+          const osMatch = String(row.platform_label || "").match(/\(([^)]+)\)\s*$/);
+          const prev = byHw.get(key);
+          if (!prev || ns < prev.ns) {
+            byHw.set(key, {
+              cpuModel: row.cpu_model || row.platform_label || key,
+              os: osMatch ? osMatch[1] : "",
+              ns,
+            });
+          }
+        }
+        if (byHw.size >= 4) {
+          return {
+            winner,
+            userNs: winner.throughput.medianNsPerKey,
+            entries: formatFleetEntries([...byHw.values()]),
+            cohortLabel: pilotOnlyRun
+              ? `/benchmarks/ ${targetTag} CompactPilot set`
+              : `/benchmarks/ ${targetTag} set`,
+            href: "../benchmarks/#tab=scalar",
+          };
+        }
+      }
+
+      if (leaderboard.length === 0) return null;
+      const metricKey = pilotOnlyRun ? "pilot_31k_ns" : "best_ns";
+      const items = leaderboard
+        .filter((r) => Number.isFinite(Number(r[metricKey])) && Number(r[metricKey]) > 0)
+        .map((r) => ({
+          cpuModel: r.cpu_model || r.platform_slug || "CPU",
+          os: r.os || "",
+          ns: Number(r[metricKey]),
+        }));
+      if (items.length === 0) return null;
+
+      return {
+        winner,
+        userNs: winner.throughput.medianNsPerKey,
+        entries: formatFleetEntries(items),
+        cohortLabel: pilotOnlyRun
+          ? "/benchmarks/ 31K CompactPilot set"
+          : rep.dataset?.id === "hologram-31016"
+            ? "/benchmarks/ official set"
+            : "/benchmarks/ 31K set",
+        href: pilotOnlyRun ? "../benchmarks/#tab=scalar" : "../benchmarks/",
+      };
+    }
+
+    function computeFleetStanding(userNs, entries) {
+      const u2 = roundNs2(userNs);
+      const faster = entries.filter((e) => roundNs2(e.ns) < u2);
+      const tied = entries.filter((e) => roundNs2(e.ns) === u2);
+      const slower = entries.filter((e) => roundNs2(e.ns) > u2);
+      const position = faster.length + 1;
+      const isTied = tied.length > 0;
+      const total = isTied ? entries.length : entries.length + 1;
+      const tiedBaseNames = [...new Set(tied.map((t) => t.baseLabel))];
+      const tiedShortNames = [...new Set(tied.map((t) => t.shortLabel))];
+      return {
+        u2,
+        position,
+        total,
+        isTied,
+        isPodium: position <= 3,
+        tiedDisplay:
+          tiedBaseNames.length === 1 ? tiedBaseNames[0] : tiedShortNames.join(" & "),
+        beatenCount: slower.length,
+        fleetCount: entries.length,
+        aheadPeer: faster.length > 0 ? faster[faster.length - 1] : null,
+        behindPeer: slower.length > 0 ? slower[0] : null,
+      };
+    }
+
+    function renderFleetDotStripHtml(rep = state.report) {
+      const cohort = resolveOfficialFleetCohort(rep);
+      if (!cohort || cohort.entries.length === 0) return "";
+      const st = computeFleetStanding(cohort.userNs, cohort.entries);
+      const tone = st.isPodium ? "podium" : st.isTied ? "tie" : "standard";
+      const badgeToneCls =
+        tone === "podium"
+          ? " ph-bench-fleet-badge-podium"
+          : tone === "tie"
+            ? " ph-bench-fleet-badge-tie"
+            : "";
+      const pinToneCls =
+        tone === "podium"
+          ? " ph-bench-fleet-pin-podium"
+          : tone === "tie"
+            ? " ph-bench-fleet-pin-tie"
+            : "";
+      const icon = st.isPodium ? "♛" : st.isTied ? "◎" : "✦";
+      const rankHeadline = st.isTied
+        ? `Comes in tied at #${st.position}`
+        : st.position === 1
+          ? "Comes in at #1!"
+          : `Comes in at #${st.position}`;
+
+      let contextHtml;
+      if (st.isTied) {
+        const beatPart =
+          st.beatenCount > 0 ? ` · beats ${st.beatenCount}/${st.fleetCount}` : "";
+        contextHtml = `of ${st.total} · tied with <strong>${escapeHtml(
+          st.tiedDisplay
+        )}</strong> (${st.u2.toFixed(2)} ns)${beatPart}`;
+      } else if (st.position === 1) {
+        contextHtml = `of ${st.total} · ahead of <strong>${escapeHtml(
+          cohort.entries[0].shortLabel
+        )}</strong> (${cohort.entries[0].ns.toFixed(2)} ns)`;
+      } else if (st.behindPeer) {
+        contextHtml = `of ${st.total} · ahead of <strong>${escapeHtml(
+          st.behindPeer.shortLabel
+        )}</strong> (${st.behindPeer.ns.toFixed(2)} ns) · beats ${st.beatenCount}/${st.fleetCount}`;
+      } else {
+        const tail = cohort.entries[cohort.entries.length - 1];
+        contextHtml = `of ${st.total} · right behind <strong>${escapeHtml(
+          tail.shortLabel
+        )}</strong> (${tail.ns.toFixed(2)} ns)`;
+      }
+
+      const minFleetNs = cohort.entries[0].ns;
+      const maxFleetNs = cohort.entries[cohort.entries.length - 1].ns;
+      const domainMin = Math.max(0.05, Math.min(minFleetNs, cohort.userNs));
+      const domainMax = Math.max(domainMin * 1.05, Math.max(maxFleetNs, cohort.userNs));
+      const logLo = Math.log(domainMin);
+      const logSpan = Math.max(1e-6, Math.log(domainMax) - logLo);
+      const pctForNs = (ns) => {
+        const clamped = Math.max(domainMin, Math.min(domainMax, ns));
+        return 3 + ((Math.log(clamped) - logLo) / logSpan) * 94;
+      };
+
+      const dotsHtml = cohort.entries
+        .map((entry, idx) => {
+          const isTiedDot = roundNs2(entry.ns) === st.u2;
+          const pct = pctForNs(entry.ns).toFixed(2);
+          const tip = `#${idx + 1} ${entry.fullLabel}: ${entry.ns.toFixed(3)} ns/key`;
+          return `<span class="ph-bench-fleet-dot${
+            isTiedDot ? " ph-bench-fleet-dot-tie" : ""
+          }" style="left:${pct}%" title="${escapeHtml(tip)}"></span>`;
+        })
+        .join("");
+
+      const userPct = pctForNs(cohort.userNs).toFixed(2);
+      const userPinTip = `Your run (${cohort.winner.shortLabel}): ${cohort.userNs.toFixed(
+        2
+      )} ns/key — ${rankHeadline.toLowerCase()} of ${st.total}`;
+      const trackAria = `Official ${cohort.cohortLabel} from ${domainMin.toFixed(
+        2
+      )} to ${domainMax.toFixed(2)} ns/key; your run at ${cohort.userNs.toFixed(
+        2
+      )} ns/key ${rankHeadline.toLowerCase()} of ${st.total}`;
+
+      return `
+        <div class="ph-bench-fleet-strip" id="phb-fleet-strip">
+          <div class="ph-bench-fleet-top">
+            <div class="ph-bench-fleet-summary">
+              <span class="ph-bench-fleet-badge${badgeToneCls}">
+                <span aria-hidden="true">${icon}</span>
+                <span>${escapeHtml(rankHeadline)}</span>
+              </span>
+              <span class="ph-bench-fleet-context">${contextHtml}</span>
+            </div>
+            <a class="ph-bench-fleet-link" href="${escapeHtml(
+              cohort.href
+            )}">${escapeHtml(cohort.cohortLabel)} ↗</a>
+          </div>
+          <div class="ph-bench-fleet-track-row">
+            <span class="ph-bench-fleet-bound">${domainMin.toFixed(2)}ns</span>
+            <div class="ph-bench-fleet-track" role="img" aria-label="${escapeHtml(
+              trackAria
+            )}">
+              ${dotsHtml}
+              <span class="ph-bench-fleet-pin${pinToneCls}" style="left:${userPct}%" title="${escapeHtml(
+        userPinTip
+      )}"></span>
+            </div>
+            <span class="ph-bench-fleet-bound">${domainMax.toFixed(2)}ns</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function updateFleetStripDom() {
+      const slot = host.querySelector("#phb-fleet-slot");
+      if (slot && state.report) {
+        slot.innerHTML = renderFleetDotStripHtml(state.report);
+      }
+    }
+
+    if (!officialBenchmarks && typeof fetch === "function") {
+      fetch(benchmarksDataUrl)
+        .then((r) => (r && r.ok ? r.json() : null))
+        .then((json) => {
+          if (json && typeof json === "object") {
+            officialBenchmarks = json;
+            updateFleetStripDom();
+          }
+        })
+        .catch(() => {
+          // Keep /demo/ standalone when ../benchmarks/data.json is unavailable.
+        });
     }
 
     setupWorker();
@@ -2366,10 +2665,18 @@
         provenancePreset
       )}
           </span>
-          <span class="ph-bench-results-stale" data-phb-results-stale ${
-            isReportStale(rep) ? "" : "hidden"
-          }>Controls changed — press Run to refresh</span>
+          <div class="ph-bench-results-meta-actions">
+            <span class="ph-bench-results-stale" data-phb-results-stale ${
+              isReportStale(rep) ? "" : "hidden"
+            }>Controls changed — press Run to refresh</span>
+            <button type="button" class="ph-bench-meta-submit-btn" data-phb-action="submit" aria-haspopup="dialog">
+              Submit Results
+            </button>
+          </div>
         </div>
+        <div class="ph-bench-fleet-slot" id="phb-fleet-slot">${renderFleetDotStripHtml(
+          rep
+        )}</div>
         <div class="ph-bench-kpis">
           <div class="ph-bench-kpi">
             <div class="ph-bench-kpi-label">${tipHeadingHtml(
@@ -5726,7 +6033,9 @@
         });
       });
 
-      host.querySelector('[data-phb-action="submit"]')?.addEventListener("click", () => openSubmission());
+      host.querySelectorAll('[data-phb-action="submit"]').forEach((btn) => {
+        btn.addEventListener("click", () => openSubmission());
+      });
 
       const shareBtn = host.querySelector('[data-phb-action="share"]');
       if (shareBtn) shareBtn.addEventListener("click", handleShare);

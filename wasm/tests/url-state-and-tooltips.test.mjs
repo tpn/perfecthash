@@ -614,10 +614,16 @@ test("live demo places progress and results ahead of the spec matrix on phones a
     "\n.ph-bench-spec-pane {",
     "\n.ph-bench-results-box {",
     "\n.ph-bench-metric-pill {",
+    "\n.ph-bench-meta-submit-btn {",
+    "\n.ph-bench-fleet-strip {",
     "\n  .ph-bench-host {",
   ]) {
     const baseIdx = css.indexOf(baseSelector);
-    assert.ok(baseIdx > 0 && narrowMediaIdx > baseIdx, `${baseSelector.trim()} must precede final 560px media overrides`);
+    const lastBaseIdx = css.slice(0, narrowMediaIdx).lastIndexOf(baseSelector);
+    assert.ok(
+      baseIdx > 0 && lastBaseIdx >= baseIdx && narrowMediaIdx > lastBaseIdx,
+      `${baseSelector.trim()} must precede final 560px media overrides`
+    );
   }
 
   async function mountDemo({
@@ -626,6 +632,8 @@ test("live demo places progress and results ahead of the spec matrix on phones a
     calm = false,
     query = "",
     visualViewport = null,
+    benchmarksData = null,
+    fetchImpl = null,
     rects = {},
   } = {}) {
     const { document, window, ids, url, context, load, ready } = page();
@@ -635,6 +643,9 @@ test("live demo places progress and results ahead of the spec matrix on phones a
     window.innerHeight = isCompact ? 660 : 900;
     if (visualViewport) {
       window.visualViewport = visualViewport;
+    }
+    if (benchmarksData) {
+      window.PERFECTHASH_BENCHMARKS_DATA = benchmarksData;
     }
     window.PERFECTHASH_WASM_SDK = {
       ...wasmSdk,
@@ -737,6 +748,17 @@ test("live demo places progress and results ahead of the spec matrix on phones a
         staleBadge.hidden = value.includes("data-phb-results-stale hidden");
         liveNodes.stale = staleBadge;
         host.include("[data-phb-results-stale]", staleBadge);
+        const fleetSlot = element({ id: "phb-fleet-slot" });
+        fleetSlot.innerHTML = "";
+        liveNodes.fleetSlot = fleetSlot;
+        host.include("#phb-fleet-slot", fleetSlot);
+        const submitBtns = [];
+        const submitCount = (value.match(/data-phb-action="submit"/g) || []).length;
+        for (let i = 0; i < submitCount; i++) {
+          submitBtns.push(element({ "data-phb-action": "submit" }));
+        }
+        liveNodes.submitBtns = submitBtns;
+        host.include('[data-phb-action="submit"]', ...submitBtns);
         const actions = element({ class: "ph-bench-left-actions" });
         actions.getBoundingClientRect = () =>
           rects.actions || { top: 560, bottom: 604 };
@@ -826,6 +848,7 @@ test("live demo places progress and results ahead of the spec matrix on phones a
       },
       Worker: FakeWorker,
       URLSearchParams,
+      ...(fetchImpl ? { fetch: fetchImpl } : {}),
     });
 
     load("ph-benchmark");
@@ -1312,4 +1335,168 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   });
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(desktop.scrollCalls.length, 0);
+
+  // 8. Official /benchmarks/ Fleet Dot-Strip ranks untied, tied, #1 podium, and 100K
+  //    CompactPilot runs accurately, updates in place on late data.json fetch, and
+  //    renders both top and bottom Submit Results triggers.
+  const officialData = JSON.parse(
+    readFileSync(
+      new URL("../../docs/guide/benchmarks/data.json", import.meta.url),
+      "utf8"
+    )
+  );
+  const officialCount = officialData.leaderboard.length;
+  assert.ok(officialCount >= 20);
+
+  // 8a. Untied mid-pack run (0.78 ns/key) + both top and bottom Submit Results buttons.
+  const fleetDemo = await mountDemo({ compact: true, benchmarksData: officialData });
+  fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
+  fleetDemo.suiteQueue[0].worker.emitMessage({
+    id: fleetDemo.suiteQueue[0].id,
+    type: "result",
+    payload: sampleReport,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(fleetDemo.liveNodes.submitBtns.length, 2);
+  assert.match(fleetDemo.host.innerHTML, /class="ph-bench-meta-submit-btn"[^>]*data-phb-action="submit"/);
+  assert.match(fleetDemo.host.innerHTML, /id="phb-fleet-strip"/);
+  assert.match(fleetDemo.host.innerHTML, new RegExp(`Comes in at #\\d+<\\/span>[\\s\\S]*?of ${officialCount + 1}`));
+  assert.equal(
+    (fleetDemo.host.innerHTML.match(/class="ph-bench-fleet-dot(?:\s|")/g) || []).length,
+    officialCount
+  );
+  assert.equal(
+    (fleetDemo.host.innerHTML.match(/class="ph-bench-fleet-pin(?:\s|")/g) || []).length,
+    1
+  );
+
+  // 8b. Tied run matching an official entry's 0.01 ns display precision (e.g. 0.676 -> 0.68 ns).
+  const tieTarget = officialData.leaderboard.find((r) => Math.round(r.best_ns * 100) === 68) ||
+    officialData.leaderboard[5];
+  const tieNs = Math.round(tieTarget.best_ns * 100) / 100;
+  const expectedTiePos =
+    officialData.leaderboard.filter((r) => Math.round(r.best_ns * 100) / 100 < tieNs).length + 1;
+  fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
+  fleetDemo.suiteQueue[1].worker.emitMessage({
+    id: fleetDemo.suiteQueue[1].id,
+    type: "result",
+    payload: {
+      ...sampleReport,
+      results: sampleReport.results.map((r) =>
+        r.id === "rawdog_wasm_simd128"
+          ? { ...r, throughput: { ...r.throughput, medianNsPerKey: tieNs, minNsPerKey: tieNs } }
+          : r
+      ),
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.match(fleetDemo.host.innerHTML, new RegExp(`Comes in tied at #${expectedTiePos}`));
+  assert.match(fleetDemo.host.innerHTML, new RegExp(`of ${officialCount} · tied with <strong>`));
+  assert.ok(fleetDemo.host.innerHTML.includes("ph-bench-fleet-dot-tie"));
+  assert.ok(fleetDemo.host.innerHTML.includes("ph-bench-fleet-pin-tie"));
+
+  // 8c. Record #1 podium run faster than the entire official leaderboard.
+  const recordNs = Math.max(0.2, Math.round((officialData.leaderboard[0].best_ns - 0.05) * 100) / 100);
+  fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
+  fleetDemo.suiteQueue[2].worker.emitMessage({
+    id: fleetDemo.suiteQueue[2].id,
+    type: "result",
+    payload: {
+      ...sampleReport,
+      results: sampleReport.results.map((r) =>
+        r.id === "rawdog_wasm_simd128"
+          ? { ...r, throughput: { ...r.throughput, medianNsPerKey: recordNs, minNsPerKey: recordNs } }
+          : r
+      ),
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.match(fleetDemo.host.innerHTML, /Comes in at #1!/);
+  assert.ok(fleetDemo.host.innerHTML.includes("ph-bench-fleet-badge-podium"));
+
+  // 8d. 100K CompactPilot-only run compares against the 100K CompactPilot scale_ladder cohort.
+  fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
+  fleetDemo.suiteQueue[3].worker.emitMessage({
+    id: fleetDemo.suiteQueue[3].id,
+    type: "result",
+    payload: {
+      ...sampleReport,
+      dataset: {
+        id: "synth-100k-u64-full",
+        label: "Synthetic-100K (64-bit Full-Entropy)",
+        numberOfKeys: 100000,
+        keyBits: 64,
+        keysVerified: true,
+      },
+      configuration: {
+        ...sampleReport.configuration,
+        layoutId: "compact_pilot",
+        layoutName: "CompactPilot MPHF",
+      },
+      chmTable: null,
+      compactPilotTable: {
+        numberOfKeys: 100000,
+        keyBits: 64,
+        numberOfParts: 4,
+        bucketsPerPart: 6000,
+        slotsPerPart: 25300,
+        remapCount: 1200,
+        tableBytes: 32512,
+        bitsPerKey: 2.6,
+      },
+      results: [
+        {
+          id: "compact_pilot_wasm",
+          tierCode: "CompactPilot_WASM",
+          family: "perfecthash_pilot",
+          label: "CompactPilot WASM (~2.6 bpk)",
+          shortLabel: "CompactPilot",
+          isa: "wasm32",
+          tableBytes: 32512,
+          bitsPerKey: 2.6,
+          jitWarmUs: 0,
+          jitBytes: 0,
+          solveMs: 4.5,
+          usedFixedSeed: false,
+          driftPct: 0.9,
+          checksum: 0x12345678,
+          throughput: {
+            minNsPerKey: 3.1,
+            medianNsPerKey: 3.25,
+            q1NsPerKey: 3.18,
+            q3NsPerKey: 3.31,
+            mkeysPerSec: 307.7,
+            peakMkeysPerSec: 322.6,
+            speedupVsJsMap: 4.2,
+          },
+          latency: null,
+        },
+      ],
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.match(fleetDemo.host.innerHTML, /\/benchmarks\/ 100K CompactPilot set/);
+  assert.match(fleetDemo.host.innerHTML, /href="\.\.\/benchmarks\/#tab=scalar"/);
+
+  // 8e. Late fetch("../benchmarks/data.json") populates #phb-fleet-slot in place without full re-render.
+  let resolveBenchmarksFetch;
+  const deferredFetch = (reqUrl) => {
+    assert.match(String(reqUrl), /\/benchmarks\/data\.json$/);
+    return new Promise((resolve) => {
+      resolveBenchmarksFetch = resolve;
+    });
+  };
+  const lateDemo = await mountDemo({ compact: true, fetchImpl: deferredFetch });
+  lateDemo.host.querySelector('[data-phb-action="run"]').emit("click");
+  lateDemo.suiteQueue[0].worker.emitMessage({
+    id: lateDemo.suiteQueue[0].id,
+    type: "result",
+    payload: sampleReport,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(lateDemo.liveNodes.fleetSlot.innerHTML, "");
+  resolveBenchmarksFetch({ ok: true, json: async () => officialData });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.match(lateDemo.liveNodes.fleetSlot.innerHTML, /id="phb-fleet-strip"/);
+  assert.match(lateDemo.liveNodes.fleetSlot.innerHTML, /Comes in at #/);
 });
