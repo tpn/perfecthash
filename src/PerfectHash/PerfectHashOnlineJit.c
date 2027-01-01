@@ -3274,6 +3274,7 @@ PhCreateOnlineJitTableInternal(
     return S_OK;
 }
 
+_Success_(return == 0)
 HRESULT
 PhCreateOnlineJitTable(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,

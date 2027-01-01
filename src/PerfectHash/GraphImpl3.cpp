@@ -752,6 +752,12 @@ GraphAssignLoop(
     ULONG NumberOfKeys = Graph->NumberOfKeys;
     ULONG Index;
 
+    if constexpr (WithOutputs) {
+        if (PH_UNLIKELY(!Outputs)) {
+            PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+        }
+    }
+
     Index = 0;
     if constexpr (Rescue) {
         ULONG Remaining = (ULONG)Graph->OrderIndex;
