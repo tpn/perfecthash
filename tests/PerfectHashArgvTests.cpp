@@ -692,11 +692,20 @@ TEST_F(PerfectHashArgvTests, PathCreateChecksLengthAfterAddingDevicePrefix) {
       nullptr, nullptr, nullptr, nullptr));
 }
 
+TEST_F(PerfectHashArgvTests, PathRejectsCurrentDriveRootedTableNames) {
+  for (std::wstring Name : {L"\\Demo.pht1", L"\\tables\\Demo.pht1"}) {
+    auto Source = NewTestPath(classFactory_);
+    if (!Source) {
+      FAIL() << "CreateInstance returned no path";
+    }
+    auto Input = AsString(Name);
+    EXPECT_EQ(PH_E_PATH_PARTS_EXTRACTION_FAILED,
+              Source->Vtbl->Copy(Source.get(), &Input, nullptr, nullptr));
+  }
+}
+
 TEST_F(PerfectHashArgvTests, CreatesExtendedDrivePathParents) {
-  std::random_device Entropy;
-  retryDirectory_ = std::filesystem::temp_directory_path() /
-      ("ph-drive-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
-  ASSERT_TRUE(std::filesystem::create_directory(retryDirectory_));
+  ASSERT_NO_FATAL_FAILURE(CreateRetryDirectory());
   const auto Target = retryDirectory_ / "new" / "child" / "out";
   auto Name = L"\\\\?\\" + Target.wstring();
   auto Directory = AsString(Name);
@@ -705,7 +714,8 @@ TEST_F(PerfectHashArgvTests, CreatesExtendedDrivePathParents) {
 }
 #else
 TEST_F(PerfectHashArgvTests, PathCopyAndCreateKeepRootAndRelativeNames) {
-  for (std::wstring Name : {L"/k.keys", L"/tmp", L"k.keys", L"k", L"ab"}) {
+  for (std::wstring Name : {L"/k.keys", L"/tmp", L"k.keys", L"k", L"ab",
+                            L".", L".."}) {
     auto Source = NewTestPath(classFactory_);
     auto Dest = NewTestPath(classFactory_);
     if (!Source || !Dest) {
@@ -727,6 +737,42 @@ TEST_F(PerfectHashArgvTests, PathCopyAndCreateKeepRootAndRelativeNames) {
     }
     EXPECT_EQ(Name, Parts->FullPath.Buffer);
   }
+}
+
+TEST_F(PerfectHashArgvTests, PathRejectsEmptyResultAfterRemovingExtension) {
+  auto Source = NewTestPath(classFactory_);
+  auto Dest = NewTestPath(classFactory_);
+  if (!Source || !Dest) {
+    FAIL() << "CreateInstance returned no path";
+  }
+  std::wstring Name = L".keys";
+  auto Input = AsString(Name);
+  ASSERT_EQ(S_OK, Source->Vtbl->Copy(Source.get(), &Input, nullptr, nullptr));
+  UNICODE_STRING Empty = {};
+  EXPECT_EQ(E_INVALIDARG, Dest->Vtbl->Create(
+      Dest.get(), Source.get(), nullptr, nullptr, nullptr, nullptr,
+      &Empty, nullptr, nullptr, nullptr));
+}
+
+TEST_F(PerfectHashArgvTests, GeneratedFilesIgnoreColonInOutputDirectory) {
+  ASSERT_NO_FATAL_FAILURE(CreateRetryDirectory());
+  const auto File = retryDirectory_ / "Example.keys";
+  const auto Output = retryDirectory_ / "run:1.2";
+  {
+    const ULONG Keys[] = {1, 3, 5, 7};
+    std::ofstream Stream(File, std::ios::binary);
+    Stream.write(reinterpret_cast<const char *>(Keys), sizeof(Keys));
+    ASSERT_TRUE(Stream.good());
+  }
+  ASSERT_EQ(S_OK, RunTableCreate({
+      "PerfectHashCreate", File.string(), Output.string(), "Chm01",
+      "MultiplyShiftR", "And", "1", "--Quiet"}));
+  EXPECT_TRUE(HasCsvReport(Output));
+  const std::string Table = "Example_Chm01_MultiplyShiftR_And";
+  EXPECT_TRUE(std::filesystem::is_regular_file(
+      Output / Table / "CMakeLists.txt"));
+  EXPECT_TRUE(std::filesystem::is_regular_file(
+      Output / Table / (Table + ".pht1:Info")));
 }
 #endif
 

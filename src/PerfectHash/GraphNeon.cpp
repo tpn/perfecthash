@@ -2722,8 +2722,10 @@ EDGE
 PhNeonRunAotGeneral16(
     _In_reads_(VectorEnd16) PKEY Keys,
     _Out_writes_bytes_to_(
-        VectorEnd16 * (Spec->Assigned16 ? sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR)),
-        return * (Spec->Assigned16 ? sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR)))
+        VectorEnd16 * (Spec->Assigned16 ?
+            sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR)),
+        return * (Spec->Assigned16 ?
+            sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR)))
         PVOID Output,
     _In_range_(16, 0xfffffff0u) ULONG VectorEnd16,
     _In_ PCPH_NEON_EMIT_SPEC Spec,
@@ -2848,8 +2850,10 @@ EDGE
 PhNeonRunCleanup4(
     _In_reads_(VectorEnd4) PKEY Keys,
     _Out_writes_bytes_to_(
-        VectorEnd4 * (Spec->Assigned16 ? sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR)),
-        return * (Spec->Assigned16 ? sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR)))
+        VectorEnd4 * (Spec->Assigned16 ?
+            sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR)),
+        return * (Spec->Assigned16 ?
+            sizeof(VERTEX16_PAIR) : sizeof(VERTEX_PAIR)))
         PVOID Output,
     _In_ PH_NEON_HASH_VARIANT Variant,
     _In_ EDGE StartEdge,

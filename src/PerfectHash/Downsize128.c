@@ -671,9 +671,11 @@ _Success_(return == 0)
 int32_t
 PhOnlineJitIndex128Batch(
     _In_ PH_ONLINE_JIT_TABLE *Table,
-    _In_reads_opt_(NumberOfKeys) const PH_KEY128 *Keys,
+    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const PH_KEY128 *Keys,
     _In_ size_t NumberOfKeys,
-    _Out_writes_opt_(NumberOfKeys) uint32_t *Indexes
+    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Indexes
     )
 {
     uint64_t Wide[64];
@@ -731,9 +733,11 @@ _Success_(return == 0)
 int32_t
 PhOnlineJitFind128Batch(
     _In_ PH_ONLINE_JIT_TABLE *Table,
-    _In_reads_opt_(NumberOfKeys) const PH_KEY128 *Keys,
+    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const PH_KEY128 *Keys,
     _In_ size_t NumberOfKeys,
-    _Out_writes_opt_(NumberOfKeys) uint32_t *Indexes
+    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Indexes
     )
 {
     SIZE_T Count;

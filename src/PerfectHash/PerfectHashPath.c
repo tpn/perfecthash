@@ -242,6 +242,29 @@ Return Value:
     return;
 }
 
+#ifdef PH_WINDOWS
+static
+BOOLEAN
+IsCurrentDriveRootedPath(
+    _In_ PCUNICODE_STRING Name
+    )
+{
+    return (Name->Length >= sizeof(WCHAR) && Name->Buffer[0] == PATHSEP &&
+            (Name->Length == sizeof(WCHAR) || Name->Buffer[1] != PATHSEP));
+}
+#else
+static
+BOOLEAN
+IsDotDirectory(
+    _In_ PCUNICODE_STRING Name
+    )
+{
+    return ((Name->Length == sizeof(WCHAR) ||
+             (Name->Length == 2 * sizeof(WCHAR) && Name->Buffer[1] == L'.')) &&
+            Name->Buffer[0] == L'.');
+}
+#endif
+
 PERFECT_HASH_PATH_EXTRACT_PARTS PerfectHashPathExtractParts;
 
 _Use_decl_annotations_
@@ -330,7 +353,12 @@ Return Value:
     }
 
 #ifdef PH_WINDOWS
-    if (!LastSlash) {
+    //
+    // A path rooted on the current drive cannot receive a device prefix
+    // without first resolving the drive.
+    //
+
+    if (!LastSlash || IsCurrentDriveRootedPath(&Path->FullPath)) {
         goto Error;
     }
 #endif
@@ -339,6 +367,12 @@ Return Value:
     Path->FileName.Length = (USHORT)RtlPointerToOffset(Path->FileName.Buffer,
                                                        End);
     Path->FileName.MaximumLength = Path->FileName.Length;
+
+#ifndef PH_WINDOWS
+    if (IsDotDirectory(&Path->FileName)) {
+        LastDot = NULL;
+    }
+#endif
 
     //
     // Strip the stream and extension in order. Char always points one
@@ -851,6 +885,7 @@ Return Value:
     PWSTR LastExpectedDest;
     HRESULT ResetResult;
     HRESULT Result = S_OK;
+    BOOLEAN CopyBaseName;
     BOOLEAN HasStream = FALSE;
     BOOLEAN HasExtension = FALSE;
     BOOLEAN HasDrivePath = FALSE;
@@ -948,6 +983,11 @@ Return Value:
     DirectoryLength = Directory->Length;
 
 #ifdef PH_WINDOWS
+
+    if (IsCurrentDriveRootedPath(Directory)) {
+        Result = E_INVALIDARG;
+        goto Error;
+    }
 
     HasDrivePath = (
         IsDevicePathInDrivePathFormat(
@@ -1095,6 +1135,24 @@ Return Value:
         }
     } else if (IsValidUnicodeString(&ExistingPath->StreamName)) {
         StreamName = &ExistingPath->StreamName;
+#ifndef PH_WINDOWS
+        //
+        // A colon is legal in a POSIX directory name. Child files in
+        // that directory or its descendants must not inherit the suffix.
+        //
+
+        if (NewDirectory) {
+            PCUNICODE_STRING Parent = &ExistingPath->FullPath;
+            USHORT Length = Parent->Length;
+
+            if (Directory->Length >= Length &&
+                (Directory->Length == Length ||
+                 Directory->Buffer[Length / sizeof(WCHAR)] == PATHSEP) &&
+                !memcmp(Directory->Buffer, Parent->Buffer, Length)) {
+                StreamName = &EmptyString;
+            }
+        }
+#endif
     } else {
         StreamName = &EmptyString;
     }
@@ -1125,6 +1183,11 @@ Return Value:
     if (HasStream) {
         AllocSize.LongPart += sizeof(WCHAR);
         AllocSize.LongPart += StreamName->Length;
+    }
+
+    if (!AllocSize.LongPart) {
+        Result = E_INVALIDARG;
+        goto Error;
     }
 
     //
@@ -1285,7 +1348,14 @@ Return Value:
     Source = BaseName;
     Count = Source->Length / sizeof(WCHAR);
 
-    if (IsCharReplacementDisabled(Path)) {
+    CopyBaseName = (IsCharReplacementDisabled(Path) != FALSE);
+#ifndef PH_WINDOWS
+    if (!NewBaseName && IsDotDirectory(BaseName)) {
+        CopyBaseName = TRUE;
+    }
+#endif
+
+    if (CopyBaseName) {
 
         CopyInline(Dest, Source->Buffer, Source->Length);
         Dest += Count;

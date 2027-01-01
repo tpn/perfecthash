@@ -92,9 +92,14 @@ PerfectHashTableCompileJit(
     }
 
 #if defined(PH_WINDOWS)
+    //
+    // Translate any exception from the optional LLVM module to an HRESULT.
+    //
+
     __try {
         return Functions->TableCompileJit(Table, CompileFlags);
-    } CATCH_EXCEPTION_ILLEGAL_INSTRUCTION {
+#pragma warning(suppress: 6320)
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
         return PH_E_TABLE_COMPILATION_FAILED;
     }
 #else

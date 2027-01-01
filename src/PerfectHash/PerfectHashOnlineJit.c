@@ -601,6 +601,10 @@ PhOnlineJitCheckProjectedSize(
         PH_FAST_RANGE_OPTIONS DefaultBanks = { 0 };
         PERFECT_HASH_TABLE_CREATE_PARAMETER SeedParam = { 0 };
 
+#ifdef PH_WINDOWS
+        C_ASSERT(__alignof(PERFECT_HASH_CONTEXT) <= MEMORY_ALLOCATION_ALIGNMENT);
+#endif
+
         Solver = (PPERFECT_HASH_CONTEXT)calloc(1, sizeof(*Solver));
         if (!Solver) {
             return E_OUTOFMEMORY;
@@ -616,15 +620,12 @@ PhOnlineJitCheckProjectedSize(
         Table.State.UsingCacheSkew = (CreateFlags.UseCacheSkew != FALSE);
         Result = PhChm01InitializeFastRangeBanks(&Table,
                                                  Banks ? Banks : &DefaultBanks);
+        if (SUCCEEDED(Result) &&
+            Table.RequestedNumberOfTableElements.QuadPart <= NumberOfKeys) {
+            Result = PH_E_NUM_VERTICES_LESS_THAN_OR_EQUAL_NUM_EDGES;
+        }
         free(Solver);
-        if (FAILED(Result)) {
-            return Result;
-        }
-
-        if (Table.RequestedNumberOfTableElements.QuadPart <= NumberOfKeys) {
-            return PH_E_NUM_VERTICES_LESS_THAN_OR_EQUAL_NUM_EDGES;
-        }
-        return S_OK;
+        return Result;
     }
 }
 
@@ -6927,10 +6928,13 @@ _Success_(return == 0)
 int32_t
 PhOnlineJitLookupExact32(
     _In_ PH_ONLINE_JIT_TABLE *Table,
-    _In_reads_opt_(NumberOfKeys) const uint32_t *Keys,
+    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const uint32_t *Keys,
     _In_ size_t NumberOfKeys,
-    _In_opt_ const PH_ONLINE_JIT_VERIFY *Verify,
-    _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
+    _When_(NumberOfKeys != 0, _In_)
+    _When_(NumberOfKeys == 0, _In_opt_) const PH_ONLINE_JIT_VERIFY *Verify,
+    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Rows
     )
 {
     return PhLookupBatch(Table,
@@ -6946,10 +6950,13 @@ _Success_(return == 0)
 int32_t
 PhOnlineJitLookupExact64(
     _In_ PH_ONLINE_JIT_TABLE *Table,
-    _In_reads_opt_(NumberOfKeys) const uint64_t *Keys,
+    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const uint64_t *Keys,
     _In_ size_t NumberOfKeys,
-    _In_opt_ const PH_ONLINE_JIT_VERIFY *Verify,
-    _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
+    _When_(NumberOfKeys != 0, _In_)
+    _When_(NumberOfKeys == 0, _In_opt_) const PH_ONLINE_JIT_VERIFY *Verify,
+    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Rows
     )
 {
     return PhLookupBatch(Table,

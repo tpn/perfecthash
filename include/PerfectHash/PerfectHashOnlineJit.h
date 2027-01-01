@@ -70,6 +70,14 @@ Abstract:
 #define PH_ONLINE_JIT_DEFINED_OUT_OPT
 #define _Out_opt_
 #endif
+#ifndef _Out_writes_
+#define PH_ONLINE_JIT_DEFINED_OUT_WRITES
+#define _Out_writes_(Count)
+#endif
+#ifndef _When_
+#define PH_ONLINE_JIT_DEFINED_WHEN
+#define _When_(Predicate, Annotation)
+#endif
 #ifndef _Out_writes_bytes_
 #define PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES
 #define _Out_writes_bytes_(Count)
@@ -710,9 +718,11 @@ _Success_(return == 0)
 int32_t
 PhOnlineJitIndex128Batch(
     _In_ PH_ONLINE_JIT_TABLE *Table,
-    _In_reads_opt_(NumberOfKeys) const PH_KEY128 *Keys,
+    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const PH_KEY128 *Keys,
     _In_ size_t NumberOfKeys,
-    _Out_writes_opt_(NumberOfKeys) uint32_t *Indexes
+    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Indexes
     );
 
 PH_ONLINE_JIT_API
@@ -729,9 +739,11 @@ _Success_(return == 0)
 int32_t
 PhOnlineJitFind128Batch(
     _In_ PH_ONLINE_JIT_TABLE *Table,
-    _In_reads_opt_(NumberOfKeys) const PH_KEY128 *Keys,
+    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const PH_KEY128 *Keys,
     _In_ size_t NumberOfKeys,
-    _Out_writes_opt_(NumberOfKeys) uint32_t *Indexes
+    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Indexes
     );
 
 //
@@ -1546,10 +1558,13 @@ _Success_(return == 0)
 int32_t
 PhOnlineJitLookupExact32(
     _In_ PH_ONLINE_JIT_TABLE *Table,
-    _In_reads_opt_(NumberOfKeys) const uint32_t *Keys,
+    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const uint32_t *Keys,
     _In_ size_t NumberOfKeys,
-    _In_opt_ const PH_ONLINE_JIT_VERIFY *Verify,
-    _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
+    _When_(NumberOfKeys != 0, _In_)
+    _When_(NumberOfKeys == 0, _In_opt_) const PH_ONLINE_JIT_VERIFY *Verify,
+    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Rows
     );
 
 PH_ONLINE_JIT_API
@@ -1557,10 +1572,13 @@ _Success_(return == 0)
 int32_t
 PhOnlineJitLookupExact64(
     _In_ PH_ONLINE_JIT_TABLE *Table,
-    _In_reads_opt_(NumberOfKeys) const uint64_t *Keys,
+    _When_(NumberOfKeys != 0, _In_reads_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _In_reads_opt_(0)) const uint64_t *Keys,
     _In_ size_t NumberOfKeys,
-    _In_opt_ const PH_ONLINE_JIT_VERIFY *Verify,
-    _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
+    _When_(NumberOfKeys != 0, _In_)
+    _When_(NumberOfKeys == 0, _In_opt_) const PH_ONLINE_JIT_VERIFY *Verify,
+    _When_(NumberOfKeys != 0, _Out_writes_(NumberOfKeys))
+    _When_(NumberOfKeys == 0, _Out_writes_opt_(0)) uint32_t *Rows
     );
 
 #ifdef PH_ONLINE_JIT_DEFINED_IN
@@ -1594,6 +1612,14 @@ PhOnlineJitLookupExact64(
 #ifdef PH_ONLINE_JIT_DEFINED_OUT_OPT
 #undef _Out_opt_
 #undef PH_ONLINE_JIT_DEFINED_OUT_OPT
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_OUT_WRITES
+#undef _Out_writes_
+#undef PH_ONLINE_JIT_DEFINED_OUT_WRITES
+#endif
+#ifdef PH_ONLINE_JIT_DEFINED_WHEN
+#undef _When_
+#undef PH_ONLINE_JIT_DEFINED_WHEN
 #endif
 #ifdef PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES
 #undef _Out_writes_bytes_

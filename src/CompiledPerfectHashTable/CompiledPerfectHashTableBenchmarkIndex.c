@@ -22,7 +22,7 @@ static ULONG CPHCALLTYPE CphBenchmarkIndexBody(ULONG Seconds)
 
     if (Seconds) {
 
-        while (!CtrlCPressed) {
+        while (!CphReadCtrlCPressed()) {
 
             CphQueryPerformanceCounter(&Start);
 
