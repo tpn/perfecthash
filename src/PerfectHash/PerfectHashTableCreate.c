@@ -1285,11 +1285,11 @@ Return Value:
     }
 
     //
-    // Successfully created the table.  Create the values array if applicable,
-    // then update flags and state.
+    // Online CHM assignment handles its own label storage. Retrying a
+    // failed allocation here would leave all the labels unassigned.
     //
 
-    if (!IsTableCreateOnly(Table)) {
+    if (!IsTableCreateOnly(Table) && !Table->State.UsingOutputLabels32) {
         CreateValuesResult = PerfectHashTableCreateValuesArray(Table, 0);
         if (FAILED(CreateValuesResult)) {
             if (CreateValuesResult != E_OUTOFMEMORY) {

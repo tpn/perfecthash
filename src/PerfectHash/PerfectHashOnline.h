@@ -17,6 +17,26 @@ Abstract:
 #pragma once
 
 #include "stdafx.h"
+#include <stdint.h>
+
+//
+// The input belongs to the caller. Reverse assignment writes labels
+// directly into the table's zero-initialized values array.
+//
+
+typedef struct _PH_CHM_OUTPUTS32 {
+    const uint32_t *Values;
+    uint32_t *Labels;
+} PH_CHM_OUTPUTS32, *PPH_CHM_OUTPUTS32;
+
+#if defined(__ELF__) || defined(__APPLE__)
+__attribute__((visibility("hidden")))
+#endif
+PPH_CHM_OUTPUTS32
+PhPrepareChmOutputs32(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONG NumberOfVertices
+    );
 
 DEFINE_UNUSED_STATE(PERFECT_HASH_ONLINE);
 DEFINE_UNUSED_FLAGS(PERFECT_HASH_ONLINE);

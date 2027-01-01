@@ -3372,6 +3372,201 @@ static size_t EndpointLines(
 using OnlineTable = std::unique_ptr<PH_ONLINE_JIT_TABLE,
                                     decltype(&PhOnlineJitReleaseTable)>;
 
+class OnlineOutputTests : public ::testing::Test {
+protected:
+    static constexpr auto Sorted = PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
+    static constexpr auto Fast = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+    static constexpr auto Flags = Sorted | Fast;
+    PH_ONLINE_JIT_CONTEXT *Context = nullptr;
+
+    void SetUp() override
+    {
+        ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
+        ASSERT_EQ(PhOnlineJitSetMaxConcurrency(Context, 1), S_OK);
+        ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(Context, 50903, 1), S_OK);
+    }
+
+    void TearDown() override
+    {
+        PhOnlineJitClose(Context);
+    }
+};
+
+TEST_F(OnlineOutputTests, FastRangeOutputsAndRanks)
+{
+    constexpr uint32_t Count = 257;
+    std::vector<uint32_t> Keys(Count);
+    std::vector<uint64_t> Wide(Count);
+    std::vector<uint32_t> Expected(Count);
+
+    for (uint32_t I = 0; I < Count; I++) {
+        Keys[I] = static_cast<uint32_t>(Mix64(I));
+        Expected[I] = I % 3 == 0 ? UINT32_MAX :
+                      I % 3 == 1 ? 0 : I * 2654435761u;
+    }
+    std::sort(Keys.begin(), Keys.end());
+    Keys.front() = 0;
+    Keys.back() = UINT32_MAX;
+    for (uint32_t I = 0; I < Count; I++) {
+        Wide[I] = uint64_t(Keys[I]) << 32;
+    }
+    ASSERT_EQ(PhOnlineJitSetFastRangeOptions(Context, 0.75, 2.0, 0), S_OK);
+
+    for (auto Hash : {PhOnlineJitHashMultiplyShiftR,
+                      PhOnlineJitHashMultiplyShiftRX,
+                      PhOnlineJitHashMulshrolate2RX,
+                      PhOnlineJitHashMulshrolate4RX,
+                      PhOnlineJitHashXorShiftMultiplyRX,
+                      PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
+        SCOPED_TRACE(Hash);
+        for (auto Width : {2u, 4u}) {
+            SCOPED_TRACE(Width);
+            const auto Options = Flags |
+                (Width == 4 ? PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 : 0u);
+            for (bool IsWide : {false, true}) {
+                SCOPED_TRACE(IsWide);
+                PH_ONLINE_JIT_TABLE *Raw = nullptr;
+                {
+                    auto Values = Expected;
+                    auto Status = IsWide ?
+                        PhOnlineJitCreateTable64WithOutputs32(
+                            Context, Hash, Wide.data(), Count, Options,
+                            Values.data(), &Raw) :
+                        PhOnlineJitCreateTable32WithOutputs32(
+                            Context, Hash, Keys.data(), Count, Options,
+                            Values.data(), &Raw);
+                    ASSERT_EQ(Status, S_OK);
+                    EXPECT_EQ(Values, Expected);
+                    std::fill(Values.begin(), Values.end(), 42u);
+                }
+                OnlineTable Table(Raw, PhOnlineJitReleaseTable);
+                PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc{};
+                const uint32_t *Labels = nullptr;
+                size_t Size = 0;
+                uint32_t Value = 0;
+
+                Desc.SizeOfStruct = sizeof(Desc);
+                ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(Raw, &Desc), S_OK);
+                ASSERT_EQ(Desc.Info.AssignedElementSizeInBytes, Width);
+                ASSERT_EQ(PhOnlineJitGetOutputLabels32(Raw, &Labels, &Size),
+                          S_OK);
+                ASSERT_NE(Labels, nullptr);
+                ASSERT_EQ(Size, Desc.Info.NumberOfTableElements);
+                if (!IsWide) {
+                    EXPECT_EQ(PhOnlineJitGetOutput32(Raw, 1ULL << 32, &Value),
+                              E_INVALIDARG);
+                }
+                for (uint32_t I = 0; I < Count; I++) {
+                    uint32_t Rank = UINT32_MAX;
+                    uint64_t Key = IsWide ? Wide[I] : Keys[I];
+                    ASSERT_EQ(PhOnlineJitGetOutput32(Raw, Key, &Value), S_OK);
+                    ASSERT_EQ(Value, Expected[I]);
+                    ASSERT_EQ(IsWide ? PhOnlineJitIndex64(Raw, Wide[I], &Rank) :
+                                       PhOnlineJitIndex32(Raw, Keys[I], &Rank),
+                              S_OK);
+                    ASSERT_EQ(Rank, I);
+
+                    // Check the exposed labels independently of GetOutput32.
+                    // All wide keys project back to the original 32-bit keys.
+                    if (Hash == PhOnlineJitHashMultiplyShiftRX) {
+                        auto Vertex = [&](uint32_t Seed, uint32_t Bank) {
+                            return (uint64_t(Keys[I] * Seed) * Bank) >> 32;
+                        };
+                        auto U = Vertex(Desc.Info.Seed1, Desc.SecondOffset);
+                        auto V = Vertex(Desc.Info.Seed2, Desc.Info.HashMask) +
+                                 Desc.SecondOffset;
+                        ASSERT_LT(U, Size);
+                        ASSERT_LT(V, Size);
+                        ASSERT_EQ(Labels[U] + Labels[V], Expected[I]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#ifdef PH_HAS_RAWDOG_JIT
+TEST_F(OnlineOutputTests, CompilePreservesLabelsAndBatchRanks)
+{
+    constexpr uint32_t Count = 65537;
+    auto Keys = MakeDownsized64Keys(Count);
+    std::vector<uint32_t> Values(Count, UINT32_MAX);
+    std::vector<uint32_t> Ranks(Count);
+    PH_ONLINE_JIT_TABLE *Raw = nullptr;
+    const uint32_t *Before = nullptr;
+    const uint32_t *After = nullptr;
+    size_t Size = 0;
+    size_t NewSize = 0;
+
+    Values.back() = 0;
+    ASSERT_EQ(PhOnlineJitCreateTable64WithOutputs32(
+                  Context, PhOnlineJitHashXorShiftMultiplyRX, Keys.data(),
+                  Count, Flags, Values.data(), &Raw), S_OK);
+    OnlineTable Table(Raw, PhOnlineJitReleaseTable);
+    ASSERT_EQ(PhOnlineJitGetOutputLabels32(Raw, &Before, &Size), S_OK);
+    ASSERT_EQ(PhOnlineJitCompileTable(Context, Raw, PhOnlineJitBackendRawDogJit,
+                                      1, PhOnlineJitMaxIsaAuto), S_OK);
+    ASSERT_EQ(PhOnlineJitGetOutputLabels32(Raw, &After, &NewSize), S_OK);
+    EXPECT_EQ(Before, After);
+    EXPECT_EQ(Size, NewSize);
+    ASSERT_EQ(PhOnlineJitIndex64Batch(Raw, Keys.data(), Count, Ranks.data()),
+              S_OK);
+    for (uint32_t I = 0; I < Count; I++) {
+        uint32_t Rank;
+        uint32_t Value;
+        ASSERT_EQ(PhOnlineJitIndex64(Raw, Keys[I], &Rank), S_OK);
+        ASSERT_EQ(Rank, I);
+        ASSERT_EQ(PhOnlineJitGetOutput32(Raw, Keys[I], &Value), S_OK);
+        ASSERT_EQ(Value, Values[I]);
+        ASSERT_EQ(Ranks[I], I);
+    }
+}
+#endif
+
+TEST_F(OnlineOutputTests, RejectInvalidOutputRequests)
+{
+    constexpr auto Hash = PhOnlineJitHashMultiplyShiftRX;
+    const uint32_t Keys[] = {1, 2, 4, 8};
+    const uint64_t Unsorted[] = {8, 4, 2, 1};
+    const uint32_t Values[] = {7, 7, 0, UINT32_MAX};
+    PH_ONLINE_JIT_TABLE *Raw = nullptr;
+    const uint32_t *Labels = nullptr;
+    size_t Size = 0;
+    uint32_t Value = 0;
+
+    ASSERT_EQ(PhOnlineJitCreateTable32Ex(Context, Hash, Keys, 4, Flags,
+                                         &Raw), S_OK);
+    OnlineTable Ordinary(Raw, PhOnlineJitReleaseTable);
+    EXPECT_EQ(PhOnlineJitGetOutput32(Raw, 1, &Value), E_INVALIDARG);
+    EXPECT_EQ(PhOnlineJitGetOutputLabels32(Raw, &Labels, &Size), E_INVALIDARG);
+    EXPECT_EQ(PhOnlineJitCreateTable64WithOutputs32(
+                  Context, Hash, Unsorted, 4, Flags, Values, &Raw),
+              PH_E_KEYS_NOT_SORTED);
+    EXPECT_EQ(Raw, nullptr);
+
+    auto Reject = [&](uint32_t Options, const uint32_t *Input) {
+        auto Out = Ordinary.get();
+        EXPECT_EQ(PhOnlineJitCreateTable32WithOutputs32(
+                      Context, Hash, Keys, 4, Options, Input, &Out),
+                  E_INVALIDARG);
+        EXPECT_EQ(Out, nullptr);
+    };
+    Reject(Flags, nullptr);
+    Reject(Sorted, Values);
+    Reject(Fast, Values);
+    Reject(Flags | PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS, Values);
+    Reject(Flags | PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER, Values);
+    Reject(Flags | PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, Values);
+    Reject(Flags | PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE, Values);
+    ASSERT_EQ(PhOnlineJitSetMaxConcurrency(Context, 2), S_OK);
+    Reject(Flags, Values);
+    ASSERT_EQ(PhOnlineJitSetMaxConcurrency(Context, 1), S_OK);
+    ASSERT_EQ(PhOnlineJitSetBestGraphOptions32(
+                  Context, PhOnlineJitBestCoverageLowestEndpointUsedCacheLines,
+                  16, 0, Keys, 1), S_OK);
+    Reject(Flags, Values);
+}
+
 class OnlineBestGraphTests : public ::testing::Test {
 protected:
     static constexpr auto Hash = PhOnlineJitHashMultiplyShiftRX;

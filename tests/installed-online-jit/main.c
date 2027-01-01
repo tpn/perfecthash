@@ -86,6 +86,39 @@ End:
     return Valid;
 }
 
+static
+int
+CheckOutputs32(
+    PH_ONLINE_JIT_CONTEXT *Context
+    )
+{
+    const uint32_t Keys[] = {1, 3, 5, 7};
+    const uint64_t Wide[] = {1ULL << 40, 3ULL << 40, 5ULL << 40, 7ULL << 40};
+    const uint32_t Values[] = {0, 42, UINT32_MAX, 42};
+    const uint32_t Flags = PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
+                           PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+    const PH_ONLINE_JIT_HASH_FUNCTION Hash = PhOnlineJitHashMultiplyShiftRX;
+    PH_ONLINE_JIT_TABLE *Small = NULL;
+    PH_ONLINE_JIT_TABLE *Large = NULL;
+    const uint32_t *Labels = NULL;
+    size_t Count = 0;
+    uint32_t Value;
+    int Valid;
+
+    Valid = PhOnlineJitSetMaxConcurrency(Context, 1) == 0 &&
+            PhOnlineJitCreateTable32WithOutputs32(
+                Context, Hash, Keys, 4, Flags, Values, &Small) == 0 &&
+            PhOnlineJitCreateTable64WithOutputs32(
+                Context, Hash, Wide, 4, Flags, Values, &Large) == 0 &&
+            PhOnlineJitGetOutputLabels32(Small, &Labels, &Count) == 0 &&
+            Labels && Count &&
+            PhOnlineJitGetOutput32(Large, Wide[2], &Value) == 0 &&
+            Value == UINT32_MAX;
+    PhOnlineJitReleaseTable(Large);
+    PhOnlineJitReleaseTable(Small);
+    return Valid;
+}
+
 int main(int argc, char **argv)
 {
     const uint32_t keys[16] = {1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53};
@@ -137,6 +170,10 @@ int main(int argc, char **argv)
     }
     if (!CheckIndex128(context)) {
         fputs("Installed Core 128-bit lookup failed\n", stderr);
+        goto done;
+    }
+    if (!CheckOutputs32(context)) {
+        fputs("Installed Core 32-bit output lookup failed\n", stderr);
         goto done;
     }
     result = 0;

@@ -710,10 +710,12 @@ GraphIsAcyclicImpl(
 // reverse peeling order.  Older graphs without that record use the bitmap.
 //
 
-template<typename Traits, bool HasPeeledVertices, bool Rescue = false>
+template<typename Traits, bool HasPeeledVertices, bool Rescue = false,
+         bool WithOutputs = false>
 VOID
 GraphAssignLoop(
-    _Inout_ PGRAPH Graph
+    _Inout_ PGRAPH Graph,
+    _In_opt_ PPH_CHM_OUTPUTS32 Outputs = nullptr
     )
 {
     using Vertex = typename Traits::Vertex;
@@ -755,6 +757,11 @@ GraphAssignLoop(
         Assigned[Leaf] = (Vertex)(((ULONG)Edge - Assigned[Neighbor]) &
                                   IndexMask);
 
+        if constexpr (WithOutputs) {
+            Outputs->Labels[Leaf] = Outputs->Values[Edge] -
+                                    Outputs->Labels[Neighbor];
+        }
+
         if constexpr (!HasPeeledVertices) {
             SetGraphBit(VisitedVerticesBitmap, Leaf);
             SetGraphBit(VisitedVerticesBitmap, Neighbor);
@@ -774,14 +781,31 @@ GraphAssignImpl(
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
+    PPH_CHM_OUTPUTS32 Outputs = nullptr;
+
     ASSERT(Graph->Flags.IsAcyclic || (Rescue && Graph->OrderIndex > 0));
     ZeroMemory(Graph->*Traits::Assigned, Graph->Info->AssignedSizeInBytes);
 
     EVENT_WRITE_GRAPH_ASSIGN_START();
     START_GRAPH_COUNTER();
 
+    //
+    // Choose the loop once per solved graph. Ordinary rank assignment
+    // has no extra per-edge check or output traffic.
+    //
+
+    if (!Rescue && Graph->Context->Table->State.UsingFastRange) {
+        Outputs = PhPrepareChmOutputs32(Graph->Context->Table,
+                                         Graph->NumberOfVertices);
+    }
     if constexpr (Rescue) {
         GraphAssignLoop<Traits, true, true>(Graph);
+    } else if (PH_UNLIKELY(Outputs != nullptr)) {
+        if (Graph->*Traits::Peeled != nullptr) {
+            GraphAssignLoop<Traits, true, false, true>(Graph, Outputs);
+        } else {
+            GraphAssignLoop<Traits, false, false, true>(Graph, Outputs);
+        }
     } else if (Graph->*Traits::Peeled != nullptr) {
         GraphAssignLoop<Traits, true>(Graph);
     } else {

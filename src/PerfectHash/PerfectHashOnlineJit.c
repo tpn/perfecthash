@@ -248,8 +248,51 @@ typedef struct _PH_ONLINE_JIT_CREATE_PARAMETERS {
     BOOL MatchSearchPages;
     const uint64_t *Keys64;
     PKEYS_SUBSET Projection;
+    PH_CHM_OUTPUTS32 Outputs;
+    HRESULT OutputResult;
+    ULONG Reserved;
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[PH_ONLINE_JIT_MAX_CREATE_PARAMS];
 } PH_ONLINE_JIT_CREATE_PARAMETERS, *PPH_ONLINE_JIT_CREATE_PARAMETERS;
+
+//
+// The online handle exposes no mutable Insert or Lookup methods.
+// Allocate the table's zeroed values array in time to hold labels
+// for the winning graph. CPU assignment must still finish on error.
+// The synchronous creator checks OutputResult before publishing.
+//
+
+_Use_decl_annotations_
+PPH_CHM_OUTPUTS32
+PhPrepareChmOutputs32(
+    PPERFECT_HASH_TABLE Table,
+    ULONG NumberOfVertices
+    )
+{
+    PPERFECT_HASH_TABLE_CREATE_PARAMETERS Base;
+    PPH_ONLINE_JIT_CREATE_PARAMETERS Create;
+    PTABLE_INFO_ON_DISK Info;
+
+    Base = Table->TableCreateParameters;
+    if (!Base || Base->SizeOfStruct != sizeof(*Create)) {
+        return NULL;
+    }
+    Create = (PPH_ONLINE_JIT_CREATE_PARAMETERS)Base;
+    if (Base->Params != Create->Params || !Create->Outputs.Values) {
+        return NULL;
+    }
+
+    Info = Table->TableInfoOnDisk;
+    if (!Info || Info->NumberOfTableElements.QuadPart != NumberOfVertices) {
+        return NULL;
+    }
+    Table->State.UsingOutputLabels32 = TRUE;
+    Create->OutputResult = PerfectHashTableCreateValuesArray(Table, 0);
+    if (FAILED(Create->OutputResult)) {
+        return NULL;
+    }
+    Create->Outputs.Labels = (uint32_t *)Table->ValuesBaseAddress;
+    return &Create->Outputs;
+}
 
 static
 int
@@ -3029,14 +3072,16 @@ PhOnlineJitCreateTable32(
                                       TablePointer);
 }
 
+static
 HRESULT
-PhCreateOnlineJitTable(
+PhCreateOnlineJitTableInternal(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
     _In_reads_bytes_(NumberOfKeys * KeySizeInBytes) const VOID *Keys,
     _In_ ULONG KeySizeInBytes,
     _In_ uint64_t NumberOfKeys,
     _In_ uint32_t Flags,
+    _In_reads_opt_(NumberOfKeys) const uint32_t *Values,
     _Outptr_ PH_ONLINE_JIT_TABLE **TablePointer
     )
 {
@@ -3064,6 +3109,14 @@ PhCreateOnlineJitTable(
         return E_INVALIDARG;
     }
 
+    Best = PhOnlineJitBestGraph(Context);
+    if (Values && (Context->MaxConcurrency != 1 || Best ||
+                   !(Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) ||
+                   !(Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) ||
+                   (Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE))) {
+        return E_INVALIDARG;
+    }
+
     Result = PhValidateOnlineJitCreateFlags(Context,
                                             HashFunction,
                                             Flags,
@@ -3072,7 +3125,6 @@ PhCreateOnlineJitTable(
         return Result;
     }
 
-    Best = PhOnlineJitBestGraph(Context);
     if (Best && Best->Count && Best->Width != KeySizeInBytes) {
         return E_INVALIDARG;
     }
@@ -3149,6 +3201,7 @@ PhCreateOnlineJitTable(
                                         &TableCreateFlags,
                                         &CreateParams);
 
+    CreateParams.Outputs.Values = Values;
     Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
         Context->Online,
         AlgorithmId,
@@ -3188,6 +3241,12 @@ PhCreateOnlineJitTable(
         return PH_E_NOT_IMPLEMENTED;
     }
 
+    if (Values && !CreateParams.Outputs.Labels) {
+        Table->Vtbl->Release(Table);
+        return FAILED(CreateParams.OutputResult) ?
+               CreateParams.OutputResult : E_UNEXPECTED;
+    }
+
     Wrapper = (PH_ONLINE_JIT_TABLE *)calloc(1, sizeof(*Wrapper));
     if (!Wrapper) {
         Table->Vtbl->Release(Table);
@@ -3199,6 +3258,27 @@ PhCreateOnlineJitTable(
     *TablePointer = Wrapper;
 
     return S_OK;
+}
+
+HRESULT
+PhCreateOnlineJitTable(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    _In_reads_bytes_(NumberOfKeys * KeySizeInBytes) const VOID *Keys,
+    _In_ ULONG KeySizeInBytes,
+    _In_ uint64_t NumberOfKeys,
+    _In_ uint32_t Flags,
+    _Outptr_ PH_ONLINE_JIT_TABLE **TablePointer
+    )
+{
+    return PhCreateOnlineJitTableInternal(Context,
+                                          HashFunction,
+                                          Keys,
+                                          KeySizeInBytes,
+                                          NumberOfKeys,
+                                          Flags,
+                                          NULL,
+                                          TablePointer);
 }
 
 PH_ONLINE_JIT_API
@@ -6885,4 +6965,122 @@ PhOnlineJitReleaseTable(
     }
     free(Table->Ordered128);
     free(Table);
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitCreateTable32WithOutputs32(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    const uint32_t *Keys,
+    uint64_t NumberOfKeys,
+    uint32_t Flags,
+    const uint32_t *Values,
+    PH_ONLINE_JIT_TABLE **TablePointer
+    )
+{
+    if (!Values) {
+        if (TablePointer) {
+            *TablePointer = NULL;
+        }
+        return E_INVALIDARG;
+    }
+
+    return PhCreateOnlineJitTableInternal(Context,
+                                          HashFunction,
+                                          Keys,
+                                          sizeof(*Keys),
+                                          NumberOfKeys,
+                                          Flags,
+                                          Values,
+                                          TablePointer);
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitCreateTable64WithOutputs32(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    const uint64_t *Keys,
+    uint64_t NumberOfKeys,
+    uint32_t Flags,
+    const uint32_t *Values,
+    PH_ONLINE_JIT_TABLE **TablePointer
+    )
+{
+    if (!Values) {
+        if (TablePointer) {
+            *TablePointer = NULL;
+        }
+        return E_INVALIDARG;
+    }
+
+    return PhCreateOnlineJitTableInternal(Context,
+                                          HashFunction,
+                                          Keys,
+                                          sizeof(*Keys),
+                                          NumberOfKeys,
+                                          Flags,
+                                          Values,
+                                          TablePointer);
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetOutput32(
+    PH_ONLINE_JIT_TABLE *Table,
+    uint64_t Key,
+    uint32_t *Value
+    )
+{
+    PPERFECT_HASH_TABLE Inner;
+    PTABLE_INFO_ON_DISK Info;
+    const uint32_t *Labels;
+    ULARGE_INTEGER Pair;
+    ULONG Word;
+
+    if (!Table || !Table->Table || !Value ||
+        !Table->Table->State.UsingOutputLabels32) {
+        return E_INVALIDARG;
+    }
+
+    Inner = Table->Table;
+    Info = Inner->TableInfoOnDisk;
+    if (Info->OriginalKeySizeInBytes == sizeof(uint64_t)) {
+        Word = (ULONG)PhExtractBits64Fast(Inner->Rtl,
+                                          Key,
+                                          Inner->DownsizeBitmap);
+    } else {
+        if (Key > UINT32_MAX) {
+            return E_INVALIDARG;
+        }
+        Word = (ULONG)Key;
+    }
+
+    Pair.QuadPart = PhChm01HashPair32(Inner,
+                                      Word,
+                                      &Info->FirstSeed,
+                                      Info->HashMask);
+    Labels = (const uint32_t *)Inner->ValuesBaseAddress;
+    *Value = Labels[Pair.HighPart] + Labels[Pair.LowPart];
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetOutputLabels32(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint32_t **Labels,
+    size_t *Count
+    )
+{
+    if (!Table || !Table->Table || !Labels || !Count ||
+        !Table->Table->State.UsingOutputLabels32) {
+        return E_INVALIDARG;
+    }
+
+    *Labels = (const uint32_t *)Table->Table->ValuesBaseAddress;
+    *Count = (size_t)Table->Table->TableInfoOnDisk->
+                         NumberOfTableElements.QuadPart;
+    return S_OK;
 }

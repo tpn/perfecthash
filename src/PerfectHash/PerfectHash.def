@@ -73,3 +73,7 @@ EXPORTS
     PhOnlineJitFreeCudaPtx
     PhOnlineJitQueryRecommendedCpuAffinityForSize
     PhOnlineJitGetTableRecommendedCpuAffinity
+    PhOnlineJitCreateTable32WithOutputs32
+    PhOnlineJitCreateTable64WithOutputs32
+    PhOnlineJitGetOutput32
+    PhOnlineJitGetOutputLabels32
