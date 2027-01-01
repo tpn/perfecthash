@@ -350,7 +350,7 @@ PhAllocateChm01TableData(
             (PPH_ONLINE_JIT_CREATE_PARAMETERS)Base;
 
         if (Base->Params == Create->Params) {
-            Disable = Create->Flags.DisableLargePages;
+            Disable = Create->Flags.DisableLargePages != 0;
             if (!Create->MatchSearchPages && Minimum && Size >= Minimum) {
                 *LargePages = !Disable;
             }
@@ -1100,7 +1100,7 @@ PhEmitOnlinePilotCudaSource(
     if (TotalTableBytes == 0ULL) {
         return E_INVALIDARG;
     }
-    OmitTableData = Flags->OmitTableData;
+    OmitTableData = Flags->OmitTableData != 0;
 
     UNREFERENCED_PARAMETER(Capacity);
     Output = Base;
@@ -3078,7 +3078,7 @@ PhCreateOnlineJitTableInternal(
     if (Flags->CompactPilot) {
         PPH_PILOT_MPHF_TABLE PilotTable = NULL;
         PH_PILOT_PAGE_POLICY Policy = PhPilotPagesAuto;
-        BOOLEAN UseAes = Flags->PilotAes;
+        BOOLEAN UseAes = Flags->PilotAes != 0;
         ULONGLONG Seed;
 
         if (Flags->DisableLargePages) {
@@ -3126,7 +3126,7 @@ PhCreateOnlineJitTableInternal(
 
     MaximumConcurrency = Context->MaxConcurrency;
     AlgorithmId = PerfectHashChm01AlgorithmId;
-    CudaSolve = Flags->CudaSolve;
+    CudaSolve = Flags->CudaSolve != 0;
 #ifdef PH_USE_CUDA
     if (CudaSolve) {
 
@@ -3391,7 +3391,7 @@ PhOnlineJitCompileTableEx(
     if (!Flags) {
         Flags = &Defaults;
     }
-    DeepPrefetch = Flags->DeepPrefetchBatch;
+    DeepPrefetch = Flags->DeepPrefetchBatch != 0;
     if (!IsValidPhOnlineJitCompileFlags(Flags) ||
         (DeepPrefetch && (!Table->PilotTable ||
                           (VectorWidth != 0 && VectorWidth != 16)))) {
@@ -3441,7 +3441,7 @@ PhOnlineJitCompileTableEx(
             return PH_E_TABLE_LOCKED;
         }
         Width = VectorWidth ? VectorWidth : 16;
-        StrictVectorWidth = Flags->StrictVectorWidth;
+        StrictVectorWidth = Flags->StrictVectorWidth != 0;
         Prefetch = DeepPrefetch || Flags->PrefetchBatch;
 #if defined(PH_HAS_RAWDOG_JIT)
         Isa = RawDogPilotIsa(Context->Online->Rtl,
@@ -3524,7 +3524,7 @@ PhOnlineJitCompileTableEx(
         return S_OK;
     }
 
-    StrictVectorWidth = Flags->StrictVectorWidth;
+    StrictVectorWidth = Flags->StrictVectorWidth != 0;
 
     if (ARGUMENT_PRESENT(EffectiveBackend)) {
         *EffectiveBackend = Backend;
@@ -3583,7 +3583,7 @@ PhOnlineJitCompileTableEx(
                                                CandidateWidths[Index],
                                                JitMaxIsa);
             if (SUCCEEDED(Result)) {
-                Table->UsePrefetchBatch = Flags->PrefetchBatch;
+                Table->UsePrefetchBatch = Flags->PrefetchBatch != 0;
                 Table->CompiledVectorWidth =
                     (CandidateWidths[Index] == 0) ? 1 : CandidateWidths[Index];
                 if (ARGUMENT_PRESENT(EffectiveBackend)) {

@@ -1855,8 +1855,8 @@ BuildFromDevice(
     auto &Descriptor = Owner.Descriptor;
     auto &Info = Descriptor.Info;
     PH_PILOT_CUDA_BUILD Build = {};
-    const bool ExportKeys = Options.Flags.OrderedKeys;
-    const bool ExportRows = Options.Flags.SlotToRowId;
+    const bool ExportKeys = Options.Flags.OrderedKeys != 0;
+    const bool ExportRows = Options.Flags.SlotToRowId != 0;
     size_t KeyBytes;
     size_t RowBytes;
     size_t Offset;

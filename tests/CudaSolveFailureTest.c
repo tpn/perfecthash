@@ -657,7 +657,7 @@ LaunchBatchWithFault(
     ULONG Mask = 1;
 
     if (Probe.Fault == ObserveHash) {
-        BOOLEAN Fast = Probe.Mode.FastRange;
+        BOOLEAN Fast = Probe.Mode.FastRange != 0;
 
         if (Batch->HashFunctionId != Probe.Hash || !Batch->Normalize ||
             Batch->Bipartite != (Probe.Mode.Bipartite || Fast) ||

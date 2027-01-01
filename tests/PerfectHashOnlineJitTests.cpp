@@ -391,7 +391,7 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context,
   SCOPED_TRACE(sizeof(Key));
   SCOPED_TRACE(FlagWord(flags));
   SCOPED_TRACE(count);
-  const bool pilot = flags.CompactPilot;
+  const bool pilot = flags.CompactPilot != 0;
   std::vector<Key> keys(count);
   for (size_t i = 0; i < count; ++i) {
     keys[i] = static_cast<Key>(pilot ? i * 0x9e3779b97f4a7c15ULL : 2 * i + 1);
@@ -416,7 +416,7 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context,
       table(raw, &PhOnlineJitReleaseTable);
   PH_ONLINE_JIT_TABLE_INFO info{};
   ASSERT_GE(PhOnlineJitGetTableInfo(raw, &info), 0);
-  const bool wide = flags.NoAssigned16;
+  const bool wide = flags.NoAssigned16 != 0;
   EXPECT_EQ(info.AssignedElementSizeInBytes, pilot ? 1u : (wide ? 4u : 2u));
 
   // End each verification array at a guard page. Reserve an additional
@@ -4769,7 +4769,7 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
     SCOPED_TRACE(hash);
     for (auto mode : {Modes.Plain, split_wide, Modes.Fast, Modes.FastWide}) {
       SCOPED_TRACE(FlagWord(mode));
-      const bool downsize = mode.FastRange;
+      const bool downsize = mode.FastRange != 0;
       const bool scattered = mode.FastRange && mode.NoAssigned16;
       std::array<uint32_t, count> keys{};
       std::array<uint64_t, count> keys64{};
@@ -4883,7 +4883,7 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
                          uint32_t first, uint32_t second,
                          uint32_t shift, uint32_t expected, bool collision) {
     SCOPED_TRACE(FlagWord(mode));
-    const bool split = mode.Bipartite;
+    const bool split = mode.Bipartite != 0;
     const auto hash = split ? PhOnlineJitHashMulshrolate4RX
                             : PhOnlineJitHashMultiplyShiftRX;
     const uint32_t keys[] = {1u, 2u};

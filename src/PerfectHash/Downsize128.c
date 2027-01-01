@@ -390,8 +390,8 @@ PhOnlineJitCreateTable128Ex(
         }
         Inner = *Flags;
     }
-    Pilot = Inner.CompactPilot;
-    Aes = Inner.PilotAes;
+    Pilot = Inner.CompactPilot != 0;
+    Aes = Inner.PilotAes != 0;
     Bits = Pilot ? 64 : 32;
     TryProjection = Inner.PilotTryLow64 || Inner.PilotTryFold;
     Inner.PilotTryLow64 = FALSE;
@@ -410,7 +410,7 @@ PhOnlineJitCreateTable128Ex(
         }
     }
 
-    CheckSorted = Inner.KeysAreSorted;
+    CheckSorted = Inner.KeysAreSorted != 0;
     SortPairs = !Pilot && !Inner.PreserveKeyOrder;
 
     if ((Aes || TryProjection) && CheckSorted &&

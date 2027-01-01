@@ -276,7 +276,7 @@ PtxChm(
 
     Info = &Emit->Table->Info;
     Hash = Info->HashFunctionId;
-    FastRange = Emit->Table->Flags.FastRange;
+    FastRange = Emit->Table->Flags.FastRange != 0;
     Narrow = (Info->AssignedElementSizeInBytes == sizeof(USHORT));
     Offset = Emit->Table->SecondOffset;
 
@@ -653,7 +653,7 @@ PtxLoadDescriptor(
     BOOLEAN Pilot;
 
     Hash = Emit->Table->Info.HashFunctionId;
-    Pilot = Emit->Table->Flags.CompactPilot;
+    Pilot = Emit->Table->Flags.CompactPilot != 0;
 
     PtxWrite(Emit, ".reg .u32 %seed1, %seed2, %range;\n");
     PtxLoadField(Emit, "ld.param.u32 %seed1", PTX_OFFSET(Info.Seed1));
@@ -912,12 +912,12 @@ PhEmitCudaPtx(
     Items = Options->ItemsPerThread ? Options->ItemsPerThread : 1;
     Emit.Wide = (Descriptor->Info.OriginalKeySizeInBytes == sizeof(ULONGLONG));
     Emit.Async = (!Options->TargetSmMajor || Options->TargetSmMajor >= 8);
-    Emit.Baked = Flags->BakeDevicePointers;
-    Emit.Check = Flags->CheckMembership;
-    Emit.Streaming = Flags->StreamIo;
+    Emit.Baked = Flags->BakeDevicePointers != 0;
+    Emit.Check = Flags->CheckMembership != 0;
+    Emit.Streaming = Flags->StreamIo != 0;
 
-    DirectOnly = Flags->DirectOnly;
-    Emit.Parameterized = Flags->Parameterized;
+    DirectOnly = Flags->DirectOnly != 0;
+    Emit.Parameterized = Flags->Parameterized != 0;
     if ((Emit.Parameterized && Emit.Baked) ||
         ((DirectOnly || Emit.Parameterized) &&
          Flags->OmitKernels) ||
