@@ -55,6 +55,7 @@ Abstract:
 //
 
 static _Thread_local uint32_t ThreadStarts;
+static _Thread_local uint32_t SuccessfulStarts;
 static _Thread_local uint32_t FailAtStart;
 
 extern __typeof__(pthread_create) PhPilotRealThreadCreate
@@ -70,10 +71,16 @@ PhPilotTestThreadCreate(
     _In_opt_ void *Argument
     )
 {
+    int Status;
+
     if (++ThreadStarts == FailAtStart) {
         return EAGAIN;
     }
-    return PhPilotRealThreadCreate(Thread, Attributes, Start, Argument);
+    Status = PhPilotRealThreadCreate(Thread, Attributes, Start, Argument);
+    if (Status == 0) {
+        SuccessfulStarts++;
+    }
+    return Status;
 }
 
 //
@@ -1055,6 +1062,117 @@ PhPilotTestUnmix64(
     return Value;
 }
 
+//
+// First seed selected by the solver with base seed 1.
+//
+
+static const uint64_t FirstSeed = 0x910A2DEC89025CC1ULL;
+
+static
+BOOLEAN
+PhPilotTestSameTable(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ const PH_PILOT_MPHF_TABLE *Reference
+    )
+{
+    return Table->GlobalSeed == Reference->GlobalSeed &&
+           Table->TotalBuckets == Reference->TotalBuckets &&
+           Table->RemapCount == Reference->RemapCount &&
+           memcmp(Table->Pilots, Reference->Pilots,
+                  (size_t)Table->TotalBuckets) == 0 &&
+           memcmp(Table->Remap, Reference->Remap,
+                  (size_t)Table->RemapCount * sizeof(*Table->Remap)) == 0;
+}
+
+static
+int
+PhPilotTestShardSlices(
+    VOID
+    )
+{
+    const uint32_t PartBits = 6u;
+    const uint32_t NumParts = 1u << PartBits;
+    const uint32_t KeysPerPart = 98305u;
+    const uint32_t KeyCount = NumParts * KeysPerPart;
+    const uint32_t Threads[] = { 1u, 2u, 3u, 7u, 16u, 32u };
+    PPH_PILOT_MPHF_TABLE Reference = NULL;
+    PPH_PILOT_MPHF_TABLE Table = NULL;
+    uint64_t *Keys;
+    uint32_t Index;
+    int Failed = 1;
+
+    Keys = (uint64_t *)malloc(KeyCount * sizeof(*Keys));
+    if (!Keys) {
+        return 1;
+    }
+
+    //
+    // Encode the shard in the top bits of each first-attempt hash.
+    // Worker zero sends exactly 7, 8 and 9 hashes to the last three
+    // shards for every parallel split. Spread some of its remaining
+    // input over the next 60 shards. The first shard drops below half
+    // capacity, so it stores owners in the sort tail. The others reuse
+    // their scatter slices. Three and seven workers get uneven ranges.
+    //
+
+    for (Index = 0u; Index < KeyCount; Index++) {
+        uint32_t Part = Index / KeysPerPart;
+        uint32_t Top;
+        uint64_t Hx;
+
+        if (Index < 7u) {
+            Part = NumParts - 3u;
+        } else if (Index < 15u) {
+            Part = NumParts - 2u;
+        } else if (Index < 24u) {
+            Part = NumParts - 1u;
+        } else if (Index < 24u + 60u * 820u) {
+            Part = 1u + Index % 60u;
+        }
+        Top = (Part << (32u - PartBits)) |
+              (PhPilotTestPermute32(Index) >> PartBits);
+        Hx = ((uint64_t)Top << 32) | Index;
+        Keys[Index] = PhPilotTestUnmix64(Hx) ^ FirstSeed;
+    }
+
+    for (Index = 0u; Index < ARRAYSIZE(Threads); Index++) {
+        const uint32_t Count = Threads[Index];
+        HRESULT Hr;
+
+#ifdef PH_PILOT_TEST_WRAP_POSIX
+        SuccessfulStarts = 0u;
+#endif
+        Hr = PhPilotMphfCreate64(Keys, KeyCount, Count, 1ULL, &Table);
+        if (Hr != S_OK || !Table || Table->NumParts != NumParts ||
+            Table->Attempts != 1ULL || Table->GlobalSeed != FirstSeed ||
+            (Reference && !PhPilotTestSameTable(Table, Reference))) {
+            fprintf(stderr, "Shard parity failed at %u workers (0x%08x)\n",
+                    Count, (unsigned)Hr);
+            goto Cleanup;
+        }
+#ifdef PH_PILOT_TEST_WRAP_POSIX
+        if (SuccessfulStarts != Count - 1u) {
+            fprintf(stderr, "Expected %u workers, got %u\n",
+                    Count, SuccessfulStarts + 1u);
+            goto Cleanup;
+        }
+#endif
+        if (!Reference) {
+            Reference = Table;
+        } else {
+            PhPilotMphfDestroy(Table);
+        }
+        Table = NULL;
+    }
+    Failed = 0;
+
+Cleanup:
+    PhPilotMphfDestroy(Table);
+    PhPilotMphfDestroy(Reference);
+    free(Keys);
+    return Failed;
+}
+
 static
 int
 PhPilotTestParallelRetry64(
@@ -1123,12 +1241,7 @@ PhPilotTestParallelRetry64(
         goto Cleanup;
     }
 
-    if (Table->GlobalSeed != Fresh->GlobalSeed ||
-        Table->TotalBuckets != Fresh->TotalBuckets ||
-        Table->RemapCount != Fresh->RemapCount ||
-        memcmp(Table->Pilots, Fresh->Pilots, (size_t)Table->TotalBuckets) ||
-        memcmp(Table->Remap, Fresh->Remap,
-               (size_t)Table->RemapCount * sizeof(*Table->Remap))) {
+    if (!PhPilotTestSameTable(Table, Fresh)) {
         fprintf(stderr, "Pilot retry differed from a fresh serial solve\n");
         goto Cleanup;
     }
@@ -1161,7 +1274,6 @@ PhPilotTestForcedRetry64(
 {
     const size_t KeyCount = 1u << 19;
     const uint64_t SeedStep = 0x9E3779B97F4A7C15ULL;
-    const uint64_t FirstSeed = 0x910A2DEC89025CC1ULL;
     uint64_t *Keys = NULL;
     PPH_PILOT_MPHF_TABLE Table = NULL;
     PPH_PILOT_MPHF_TABLE Fresh = NULL;
@@ -1514,7 +1626,8 @@ main(
             return 1;
         }
     } else {
-        if (PhPilotTestParallelSolve64Workers() != 0) {
+        if (PhPilotTestShardSlices() != 0 ||
+            PhPilotTestParallelSolve64Workers() != 0) {
             return 1;
         }
     }

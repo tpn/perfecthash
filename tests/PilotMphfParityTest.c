@@ -149,6 +149,46 @@ CheckLookups(
 
 static
 BOOLEAN
+CheckAesParity(
+    _In_reads_bytes_(Count * Width) const VOID *Keys,
+    _In_ uint32_t Count,
+    _In_ uint32_t Width
+    )
+{
+    PPH_PILOT_MPHF_TABLE Serial = NULL;
+    PPH_PILOT_MPHF_TABLE Parallel = NULL;
+    HRESULT Result;
+    BOOLEAN Passed;
+
+    //
+    // Ten shards split unevenly among seven workers. Compare the
+    // complete pilot and remap arrays for the AES hash path as well.
+    //
+
+    Result = PhPilotMphfCreateEx(Keys, Width, Count, 1u, 111,
+                                 PhPilotPagesDisabled, TRUE, &Serial);
+    if (Result == S_OK) {
+        Result = PhPilotMphfCreateEx(Keys, Width, Count, 7u, 111,
+                                     PhPilotPagesDisabled, TRUE, &Parallel);
+    }
+    Passed = Result == S_OK && Serial && Parallel &&
+             Serial->UseAes && Parallel->UseAes &&
+             Serial->NumParts == 10u && Parallel->NumParts == 10u &&
+             Serial->GlobalSeed == Parallel->GlobalSeed &&
+             Serial->Attempts == Parallel->Attempts &&
+             Serial->TotalBuckets == Parallel->TotalBuckets &&
+             Serial->RemapCount == Parallel->RemapCount &&
+             memcmp(Serial->Pilots, Parallel->Pilots,
+                    (size_t)Serial->TotalBuckets) == 0 &&
+             memcmp(Serial->Remap, Parallel->Remap,
+                    (size_t)Serial->RemapCount * sizeof(*Serial->Remap)) == 0;
+    PhPilotMphfDestroy(Serial);
+    PhPilotMphfDestroy(Parallel);
+    return Passed;
+}
+
+static
+BOOLEAN
 CheckCase(
     _In_ const PH_PILOT_REFERENCE *Reference,
     _In_ BOOLEAN Wide,
@@ -173,6 +213,13 @@ CheckCase(
         } else {
             ((uint32_t *)Keys)[Index] = Index * 0x9E3779B1u;
         }
+    }
+
+    if (Count == 1000000u && Threads == 1u &&
+        !CheckAesParity(Keys, Count, Width)) {
+        fprintf(stderr, "AES parity failed for %u-bit keys\n", Width * 8u);
+        free(Keys);
+        return FALSE;
     }
 
     Result = Wide ? PhPilotMphfCreate64(Keys, Count, Threads, 111, &Table) :

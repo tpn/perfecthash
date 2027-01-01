@@ -382,6 +382,14 @@ The 1.5% margin and the both-directions rule keep timing noise from changing the
 
 `PhPilotMphfCreateInternal` retries with a new global seed up to `PH_PILOT_MAX_GLOBAL_ATTEMPTS` (64) times.
 
+### Parallel CPU construction
+
+Workers count hashes per shard and use prefix sums to reserve disjoint slices. Scattering directly into those slices preserves input order within each shard, including the order of keys in an eviction. The pilot bytes and remap stay identical across worker counts.
+
+After scatter, the worker that claims a shard clears its pilots and occupancy words. Once it groups the hashes by bucket, it can reuse the shard’s scatter slice for the 32-bit slot owners. If the shard is less than half full, the unused end of the sort buffer has room instead. This saves four bytes per shard slot in each parallel worker’s scratch space. Single-worker builds keep their original scratch layout.
+
+Ashton Six describes sending 64-byte boxes to partition owners in [A Hash Table for Data-Intensive Work](https://consurgent.net/blog/2026-12-31-a-hash-table-for-data-intensive-work/) (IkeaHT, Consurgent, December 2026). That design and [DRAMHiT](https://mars-research.github.io/dramhit/) (2023) inspired the use of shard ownership here. On an AMD Ryzen Threadripper PRO 7975WX, buffering eight hashes per box cost more CPU time than direct scatter. Giving workers contiguous ranges to initialize and solve before stealing work from peers showed no consistent improvement.
+
 ### CPU-only AES mapping {#sec-solvers-pilot-aes}
 
 The optional `PILOT_AES` mapping uses one 128-bit state per key. A 32-bit or 64-bit key supplies the low word $K$, with 32-bit keys extended by zeros. The high word is $K$ rotated by 32 bits. This layout avoided repeated hashes observed with a zero high word on 50 million page-aligned addresses. A `PH_KEY128` supplies both limbs. Adjacent keys never share a state, so the batch length cannot change the result.

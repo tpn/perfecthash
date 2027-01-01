@@ -461,7 +461,7 @@ PhPilotComputeDimensions(
 typedef struct _PH_PILOT_THREAD_TASK {
     struct _PH_PILOT_BUILD_SHARED *Shared;
     uint64_t *SortedHx;
-    uint32_t *SlotOwner;
+    uint8_t *SlotOwner;
     uint32_t *BucketOffsets;
     uint32_t *BucketCursor;
     uint32_t *SortedBuckets;
@@ -707,8 +707,9 @@ PhPilotInitializeScratch(
 {
     const size_t Slots = Task->Shared->SlotsPerPart;
     const size_t Buckets = Task->Shared->BucketsPerPart;
+    const size_t OwnerCount = Task->Shared->ThreadCount == 1u ? Slots : 0u;
     const size_t Bytes = Slots * sizeof(uint64_t) +
-                         (Slots + 4u * Buckets + 3u) * sizeof(uint32_t) +
+                         (OwnerCount + 4u * Buckets + 3u) * sizeof(uint32_t) +
                          Buckets * sizeof(uint8_t);
     size_t Offset;
     uint8_t *Buffer;
@@ -728,9 +729,14 @@ PhPilotInitializeScratch(
     }
     Buffer[Bytes - 1u] = 0;
 
+    //
+    // Reserve a dedicated owner map only for the serial path. Parallel
+    // workers bind SlotOwner to reusable storage after grouping a shard.
+    //
+
     Task->SortedHx = (uint64_t *)Buffer;
-    Task->SlotOwner = (uint32_t *)(Task->SortedHx + Slots);
-    Task->BucketOffsets = Task->SlotOwner + Slots;
+    Task->SlotOwner = (uint8_t *)(Task->SortedHx + Slots);
+    Task->BucketOffsets = (uint32_t *)Task->SlotOwner + OwnerCount;
     Task->BucketCursor = Task->BucketOffsets + Buckets + 1u;
     Task->SortedBuckets = Task->BucketCursor + Buckets + 1u;
     Task->EvictQueue = Task->SortedBuckets + Buckets;
@@ -791,7 +797,7 @@ PhPilotHasDuplicates(
 typedef struct _PH_PILOT_BUCKET {
     const uint64_t *Hx;
     uint64_t *Occupied;
-    uint32_t *Owners;
+    uint8_t *Owners;
     uint32_t SlotsPerPart;
     uint32_t Bucket;
     uint32_t Size;
@@ -809,6 +815,30 @@ PhPilotSlotOccupied(
 }
 
 FORCEINLINE
+uint32_t
+PhPilotReadOwner(
+    _In_ const uint8_t *Owners,
+    _In_ uint32_t Slot
+    )
+{
+    uint32_t Owner;
+
+    memcpy(&Owner, Owners + Slot * sizeof(Owner), sizeof(Owner));
+    return Owner;
+}
+
+FORCEINLINE
+VOID
+PhPilotWriteOwner(
+    _Inout_ uint8_t *Owners,
+    _In_ uint32_t Slot,
+    _In_ uint32_t Owner
+    )
+{
+    memcpy(Owners + Slot * sizeof(Owner), &Owner, sizeof(Owner));
+}
+
+FORCEINLINE
 VOID
 PhPilotClaimSlot(
     _In_ const PH_PILOT_BUCKET *Probe,
@@ -816,7 +846,7 @@ PhPilotClaimSlot(
     )
 {
     Probe->Occupied[Slot >> 6] |= 1ULL << (Slot & 63u);
-    Probe->Owners[Slot] = Probe->Bucket;
+    PhPilotWriteOwner(Probe->Owners, Slot, Probe->Bucket);
 }
 
 //
@@ -890,6 +920,8 @@ PhPilotTryPlaceFixedBucket(
 
 //
 // Keep the caller's eviction state out of the probe loop's register set.
+// The probe is a local in PhPilotPlaceBuckets. Stores through the byte
+// pointers to slot owners and pilots cannot modify the probe itself.
 //
 
 template<bool Tableless>
@@ -897,7 +929,7 @@ static
 PH_PILOT_NOINLINE
 BOOLEAN
 PhPilotTryPlaceBucket(
-    _In_ const PH_PILOT_BUCKET *Probe,
+    _In_ const PH_PILOT_BUCKET *__restrict Probe,
     _Inout_ uint8_t *PlacedPilot
     )
 {
@@ -977,7 +1009,7 @@ PhPilotPlaceBuckets(
     const uint32_t *BucketOffsets = Task->BucketOffsets;
     uint64_t *SortedHx = Task->SortedHx;
     uint32_t *SortedBuckets = Task->SortedBuckets;
-    uint32_t *SlotOwner = Task->SlotOwner;
+    uint8_t *SlotOwner = Task->SlotOwner;
     uint8_t *BucketPlaced = Task->BucketPlaced;
     uint32_t *EvictQueue = Task->EvictQueue;
     uint32_t SizeHist[PH_PILOT_MAX_BUCKET_KEYS + 2];
@@ -1148,7 +1180,7 @@ PhPilotPlaceBuckets(
                         Coeff,
                         SlotsPerPart
                     );
-                    const uint32_t Owner = SlotOwner[Slot];
+                    const uint32_t Owner = PhPilotReadOwner(SlotOwner, Slot);
                     BOOLEAN Charge = Owner != UINT32_MAX;
 
                     //
@@ -1199,7 +1231,9 @@ PhPilotPlaceBuckets(
             //
 
             for (KeyOffset = 0; KeyOffset < Sz; KeyOffset++) {
-                const uint32_t Victim = SlotOwner[BestSlots[KeyOffset]];
+                const uint32_t Victim = PhPilotReadOwner(
+                    SlotOwner, BestSlots[KeyOffset]
+                );
                 uint64_t VictimCoeff;
                 uint32_t VStart;
                 uint32_t VEnd;
@@ -1221,7 +1255,7 @@ PhPilotPlaceBuckets(
                         SlotsPerPart
                     );
                     PartOccupiedWords[VSlot >> 6] &= ~(1ULL << (VSlot & 63u));
-                    SlotOwner[VSlot] = UINT32_MAX;
+                    PhPilotWriteOwner(SlotOwner, VSlot, UINT32_MAX);
                 }
                 BucketPlaced[Victim] = 0u;
                 EvictQueue[QTail] = Victim;
@@ -1270,7 +1304,7 @@ HRESULT
 PhPilotSolvePart(
     _Inout_ PPH_PILOT_THREAD_TASK Task,
     _In_ uint32_t PartIndex,
-    _In_reads_(PartKeyCount) const uint64_t *PartHx,
+    _Inout_updates_(PartKeyCount) uint64_t *PartHx,
     _In_ uint32_t PartKeyCount,
     _Out_writes_(Task->Shared->BucketsPerPart) uint8_t *PartPilots,
     _Out_writes_((Task->Shared->SlotsPerPart + 63u) / 64u)
@@ -1339,6 +1373,20 @@ PhPilotSolvePart(
         );
 
         SortedHx[BucketCursor[RelBucket]++] = Hx;
+    }
+
+    //
+    // A claim gives this worker exclusive use of the shard's scatter
+    // slice. Once grouping finishes, only SortedHx is read. The old
+    // slice and the unused sort tail together hold SlotsPerPart hashes.
+    // Either the slice or the tail can therefore hold one 32-bit owner
+    // per slot. Byte copies avoid aliasing hashes as uint32_t values.
+    //
+
+    if (!SingleShard && Shared->ThreadCount > 1u) {
+        Task->SlotOwner = (uint8_t *)(
+            PartKeyCount * 2u >= SlotsPerPart ? PartHx : SortedHx + PartKeyCount
+        );
     }
 
     if (Shared->Table->UseAes) {
@@ -1434,6 +1482,16 @@ PhPilotRecordWorkerError(
 #endif
 }
 
+//
+// Ashton Six, "A Hash Table for Data-Intensive Work" (IkeaHT,
+// Consurgent, December 2026), sends 64-byte boxes to partition
+// owners. See also DRAMHiT (2023) on batched delegation.
+// https://consurgent.net/blog/2026-12-31-a-hash-table-for-data-intensive-work/
+//
+// Here direct scatter costs less than staging eight hashes per box.
+// Apply the ownership idea after the scatter barrier. Each worker
+// initializes its claimed shard's pilots and bitmap, then reuses
+// the consumed hashes for slot owners in PhPilotSolvePart.
 //
 // Both phases partition the same key range.  The histogram counts entries
 // per shard and scatter consumes the corresponding prefix sums as cursors.
