@@ -406,8 +406,14 @@ jobs:
           $vs = Join-Path $env:RUNNER_TEMP 'vs-build'
           cmake -S . -B $vs -A x64 -DPERFECTHASH_NASM_EXECUTABLE= -DPERFECTHASH_ENABLE_PENTER=ON `
             -DPERFECTHASH_ENABLE_LLVM=OFF -DBUILD_TESTING=OFF
-          cmake --build $vs --config Release --parallel `
-            --target PerfectHash FunctionHook PerfectHashCreateExe PerfectHashBulkCreateExe
+          # Build the solution in parallel so all libraries share the RawDog generation step.
+          if (!(Select-String -Quiet -Path "$vs/CMakeCache.txt" -Pattern '^PERFECTHASH_HAS_RAWDOG_JIT_BLOBS:BOOL=ON$')) {
+            throw 'Expected preassembled RawDog JIT templates in Visual Studio'
+          }
+          cmake --build $vs --config Release --parallel
+          foreach ($exe in 'PerfectHashCreate', 'PerfectHashBulkCreate') {
+            if (!(Test-Path "$vs/bin/Release/$exe.exe")) { throw "Missing $exe.exe" }
+          }
           Assert-EtwProvider $vs
           # Visual Studio may omit the source extension from object names.
           $asm = Get-ChildItem "$vs/src/PerfectHashAsm/PerfectHashAsm.dir/Release" -Filter *.obj
