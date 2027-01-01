@@ -568,12 +568,14 @@ unsafe extern "C" {
         Key: u64,
         Value: *mut u32,
     ) -> i32;
+    #[cfg(perfecthash_output32_batch)]
     pub fn PhOnlineJitGetOutput32BatchForKeys32(
         Table: *mut PH_ONLINE_JIT_TABLE,
         Keys: *const u32,
         NumberOfKeys: usize,
         Values: *mut u32,
     ) -> i32;
+    #[cfg(perfecthash_output32_batch)]
     pub fn PhOnlineJitGetOutput32BatchForKeys64(
         Table: *mut PH_ONLINE_JIT_TABLE,
         Keys: *const u64,

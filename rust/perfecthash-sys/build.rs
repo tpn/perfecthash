@@ -850,6 +850,11 @@ fn emit_capabilities(header: Option<&str>, external: bool) -> Vec<(&'static str,
     let declarations = header.unwrap_or_default();
     let capabilities = vec![
         (
+            "perfecthash_output32_batch",
+            declarations.contains("PhOnlineJitGetOutput32BatchForKeys32(")
+                && declarations.contains("PhOnlineJitGetOutput32BatchForKeys64("),
+        ),
+        (
             "perfecthash_index128",
             declarations.contains("PhOnlineJitIndex128("),
         ),

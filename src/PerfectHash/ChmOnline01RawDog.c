@@ -3570,6 +3570,9 @@ PerfectHashTableJitRundownRawDog(
     PPERFECT_HASH_TABLE_JIT Jit;
 #if defined(PH_WINDOWS) && (defined(PH_RAWDOG_ARM64) || defined(PH_RAWDOG_X64))
     ULONG Slot;
+#if defined(PH_RAWDOG_X64)
+    ULONG Slots;
+#endif
 #endif
 
     if (!ARGUMENT_PRESENT(Table)) {
@@ -3601,7 +3604,13 @@ PerfectHashTableJitRundownRawDog(
         }
     }
 #elif defined(PH_WINDOWS) && defined(PH_RAWDOG_X64)
-    for (Slot = 0; Slot < ARRAYSIZE(Jit->RawDogX64Unwind); Slot++) {
+    //
+    // Only the extended JIT state has a fifth unwind registration.
+    //
+
+    Slots = Jit->SizeOfStruct >= sizeof(*Jit) ?
+            ARRAYSIZE(Jit->RawDogX64Unwind) : 4u;
+    for (Slot = 0; Slot < Slots; Slot++) {
         PRUNTIME_FUNCTION Entry = &Jit->RawDogX64Unwind[Slot];
         if (Entry->EndAddress != 0) {
             RtlDeleteFunctionTable(Entry);
@@ -3616,7 +3625,9 @@ PerfectHashTableJitRundownRawDog(
     FreeRawDogCode(&Jit->Index32x8Function);
     FreeRawDogCode(&Jit->Index32x16Function);
     FreeRawDogCode(&Jit->Index32BatchFunction);
-    FreeRawDogCode(&Jit->Output32BatchFunction);
+    if (Jit->SizeOfStruct >= sizeof(*Jit)) {
+        FreeRawDogCode(&Jit->Output32BatchFunction);
+    }
     FreeRawDogCode(&Jit->Index32x4PtrFunction);
     FreeRawDogCode(&Jit->Index32x8PtrFunction);
     FreeRawDogCode(&Jit->Index32x16PtrFunction);

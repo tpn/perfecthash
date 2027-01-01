@@ -87,6 +87,35 @@ CompileRawDogWithMinimumFeatures(
 
 #endif
 
+//
+// The test owns this freshly compiled table. Swap the entry point and
+// advertised size together to exercise native and legacy dispatch.
+//
+
+void *
+ExchangeRawDogOutputBatch(
+    PH_ONLINE_JIT_TABLE *Table,
+    void *Function,
+    int Legacy
+    )
+{
+    PPERFECT_HASH_TABLE_JIT Jit = Table->Table->Jit;
+    PVOID Saved = Jit->Output32BatchFunction;
+
+    Jit->Output32BatchFunction = Function;
+    Jit->SizeOfStruct = sizeof(*Jit);
+    if (Legacy) {
+#if defined(PH_WINDOWS) && defined(_M_X64)
+        Jit->SizeOfStruct = FIELD_OFFSET(PERFECT_HASH_TABLE_JIT,
+                                          RawDogX64Unwind[4]);
+#else
+        Jit->SizeOfStruct = FIELD_OFFSET(PERFECT_HASH_TABLE_JIT,
+                                          Output32BatchFunction);
+#endif
+    }
+    return Saved;
+}
+
 int
 InspectRawDogBatch(
     PH_ONLINE_JIT_TABLE *Table,

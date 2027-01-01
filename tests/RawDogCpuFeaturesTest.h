@@ -45,6 +45,13 @@ typedef struct _RAWDOG_TEST_KERNEL_INFO {
     uint32_t BatchBank2RangeVec;
 } RAWDOG_TEST_KERNEL_INFO;
 
+void *
+ExchangeRawDogOutputBatch(
+    PH_ONLINE_JIT_TABLE *Table,
+    void *Function,
+    int Legacy
+    );
+
 int
 InspectRawDogBatch(
     PH_ONLINE_JIT_TABLE *Table,

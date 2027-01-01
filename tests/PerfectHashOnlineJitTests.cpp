@@ -3549,6 +3549,24 @@ CheckOutputBatches(
             EXPECT_EQ(Info.BatchSimdLanes, Width);
             EXPECT_NE(Info.BatchHasBoundCheck, 0u);
             EXPECT_NE(Info.BatchHasBackEdge, 0u);
+
+            // A sentinel distinguishes actual dispatch from a correct
+            // scalar loop. A shorter legacy state must ignore the slot.
+            auto Stub = +[](const ULONG *, PULONG Out, SIZE_T Count) {
+                std::fill_n(Out, Count, 0x71ee1359u);
+            };
+            auto Hook = reinterpret_cast<void *>(Stub);
+            auto Saved = ExchangeRawDogOutputBatch(Table, Hook, 1);
+            auto Legacy = Read(Table, Keys.data(), 65, Values.data());
+            ExchangeRawDogOutputBatch(Table, Hook, 0);
+            auto Native = Read(Table, Keys.data(), 65, Values.data() + 65);
+            ExchangeRawDogOutputBatch(Table, Saved, 0);
+            ASSERT_EQ(Legacy, S_OK);
+            ASSERT_EQ(Native, S_OK);
+            EXPECT_TRUE(std::equal(Values.begin(), Values.begin() + 65,
+                                   Expected.begin()));
+            EXPECT_TRUE(std::all_of(Values.begin() + 65, Values.begin() + 130,
+                                    [](uint32_t X) { return X == 0x71ee1359u; }));
 #ifdef _WIN32
             DWORD64 ImageBase = 0;
             EXPECT_NE(RtlLookupFunctionEntry(

@@ -7057,7 +7057,8 @@ PhOnlineJitGetOutput32(
         return E_INVALIDARG;
     }
     if (Key > UINT32_MAX &&
-        Table->Table->TableInfoOnDisk->OriginalKeySizeInBytes == sizeof(uint32_t)) {
+        Table->Table->TableInfoOnDisk->OriginalKeySizeInBytes ==
+            sizeof(uint32_t)) {
         return E_INVALIDARG;
     }
 
@@ -7094,8 +7095,13 @@ PhGetOutput32Batch(
     }
 
     Jit = Inner->Jit;
-    if (Jit && Jit->Flags.Valid && Jit->Flags.BackendRawDog &&
-        Jit->Output32BatchFunction) {
+    //
+    // Earlier ABI 4 libraries allocate a shorter JIT state. Their
+    // output tables have labels but no compiled output entry point.
+    //
+
+    if (Jit && Jit->SizeOfStruct >= sizeof(*Jit) && Jit->Flags.Valid &&
+        Jit->Flags.BackendRawDog && Jit->Output32BatchFunction) {
         Batch = (PPH_ONLINE_JIT_BATCH32_FN)Jit->Output32BatchFunction;
         if (KeySize == sizeof(uint64_t)) {
             PhRunDownsizedBatch(Inner, Batch, Keys, Count, Values);

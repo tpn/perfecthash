@@ -37,8 +37,6 @@ fn link_all_host_symbols() {
         PhOnlineJitCreateTable32WithOutputs32 as *const (),
         PhOnlineJitCreateTable64WithOutputs32 as *const (),
         PhOnlineJitGetOutput32 as *const (),
-        PhOnlineJitGetOutput32BatchForKeys32 as *const (),
-        PhOnlineJitGetOutput32BatchForKeys64 as *const (),
         PhOnlineJitGetOutputLabels32 as *const (),
         PhDownsizeKeys128 as *const (),
         PhOnlineJitCreateTable128 as *const (),
@@ -75,6 +73,11 @@ fn link_all_host_symbols() {
         PhOnlineJitLookupExact32 as *const (),
         PhOnlineJitLookupExact64 as *const (),
         PhOnlineJitReleaseTable as *const (),
+    ]);
+    #[cfg(perfecthash_output32_batch)]
+    std::hint::black_box([
+        PhOnlineJitGetOutput32BatchForKeys32 as *const (),
+        PhOnlineJitGetOutput32BatchForKeys64 as *const (),
     ]);
     #[cfg(perfecthash_index128)]
     std::hint::black_box(PhOnlineJitIndex128 as *const ());
