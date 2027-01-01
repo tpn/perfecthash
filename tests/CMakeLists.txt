@@ -663,6 +663,13 @@ if(PERFECTHASH_HAS_RAWDOG_JIT)
         target_compile_definitions(perfecthash_rawdog_va_ring_test PRIVATE
             PH_HAS_RAWDOG_JIT_BLOBS)
     endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+       CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
+        target_compile_definitions(perfecthash_rawdog_va_ring_test PRIVATE
+            PH_TEST_PILOT_MMAP)
+        target_link_options(perfecthash_rawdog_va_ring_test PRIVATE
+            "LINKER:--wrap=mmap" "LINKER:--wrap=mmap64")
+    endif()
     add_test(NAME perfecthash_unit_tests.RawDogVaRing
         COMMAND perfecthash_rawdog_va_ring_test)
     set_tests_properties(perfecthash_unit_tests.RawDogVaRing PROPERTIES
