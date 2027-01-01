@@ -780,4 +780,4 @@ PhCuLink64ContractBuild(
     return PhCuLink64Collect(&Winner, Status);
 }
 
-#endif // PH_LINK64_CONTRACTION_TEST
+#endif

@@ -158,7 +158,7 @@ CheckGroups(
     )
 {
     const ULONG Lengths[] = {
-        2, 3, 33, 257, 4097, 65535, 65536, 65537, 131101, 3
+        2, 3, 33, 257, 4097, 65535, 65536, 65537, 131101, 33
     };
     cudaStream_t Stream = (cudaStream_t)Request.Stream;
     std::vector<uint32_t> Vertices;
@@ -178,16 +178,18 @@ CheckGroups(
     SIZE_T Bytes;
 
     //
-    // Start each run one element before a tile boundary. Include the
-    // cap and a run spanning more than 128 tiles so workers must
-    // resume a prefix. The final short run must land immediately after
-    // the capped output. The sum must also survive 32-bit overflow.
+    // Start all but the last run one element before a tile boundary.
+    // The last run starts at lane 28 immediately after a clipped run.
+    // Its edges must move down in that same tile and keep the correct
+    // distance to the head across the row boundary. The sum must also
+    // survive 32-bit overflow.
     //
 
     for (Run = 0; Run < ARRAYSIZE(Lengths); Run++) {
         ULONG Length = Lengths[Run];
         ULONG Tile = Count / CONTRACT_TILE_ITEMS + 1;
-        ULONG Start = Tile * CONTRACT_TILE_ITEMS - 1;
+        ULONG Start = Run + 1 == ARRAYSIZE(Lengths) ?
+                      Count : Tile * CONTRACT_TILE_ITEMS - 1;
         ULONG Degree = Length < 65536 ? Length : 65536;
 
         for (Index = Count; Index < Start; Index++) {
