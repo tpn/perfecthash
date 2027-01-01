@@ -484,6 +484,12 @@ Comparing the tag and remainder compares every bit of the mixed difference. Look
 
 For sparse outliers the builder compares page-aligned image sizes. It can keep a narrower frame if at most 5% of keys need exceptions and the resulting image is smaller. In that case a single section after the records contains `ceil(Count / 64)` bitmap words of 64 bits each, immediately followed by `ExceptionCount` entries in increasing slot order. Each entry holds a `u32` slot and a full-width key without padding. A marked slot uses `PH_ONLINE_JIT_TAG8(Key)` for filtering and the full key for equality. Its row stays in the ordinary record. With no exceptions the entire section disappears.
 
+The version 3 reader enforces these limits even when the checksum matches.
+
+- `B = RemBytes + 1` must fit the original key width, and `RowBytes` must be between one and four. At least `Count` distinct keys must be representable from `BaseKey` through the maximum key. The frame must accommodate `Count - ExceptionCount` distinct differences.
+- `ExceptionCount` must be at most `floor(Count / 20)` and must be zero for a full-width frame. Every exception key must exceed the frame. Its tag must match the full key.
+- Bit `Slot % 64` of bitmap word `Slot / 64` marks an exception. All unused high bits must be zero. The bitmap and strictly increasing, in-range exception slots must agree exactly.
+
 ### Tagged batch lookup {#sec-codegen-phdict-batch}
 
 1. Resolve a block of candidate slots with the portable pilot probe or the compiled RawDog probe. Prefetch the tags.

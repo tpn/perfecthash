@@ -39,7 +39,10 @@ typedef struct _PH_DICT_HEADER {
 #define PH_DICT_ENDIAN 0x01020304u
 #define PH_DICT_HASH_ABI 2u
 
+//
 // Version 3 uses the first five reserved words of the version 2 header.
+//
+
 enum {
     PhDictRemBytes,
     PhDictRowBytes,

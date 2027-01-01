@@ -202,7 +202,11 @@ PhDictFrameTag(
         Mixed ^= (Mixed ^ PH_ONLINE_JIT_TAG8(Key)) & (0ull - Outside);
         Outside = Key < Dict->BaseKey;
     }
+
+    //
     // Bit eight rejects a query outside the representable range.
+    //
+
     return (uint8_t)Mixed | ((uint32_t)Outside << 8);
 }
 
@@ -351,7 +355,10 @@ PhDictSelect(
 {
     uint32_t Tag;
 
+    //
     // Reject a corrupt remap before indexing even the tag section.
+    //
+
     if (Slot >= Dict->Descriptor.Info.NumberOfKeys) {
         return 0;
     }
@@ -388,7 +395,10 @@ PhDictRetire(
         }
     }
 
+    //
     // Stage 3. Only surviving lanes read payloads. Mask mismatches.
+    //
+
     if (!Frame) {
         for (Index = 0; Index < Matches; Index++) {
             uint64_t Stored = 0;
@@ -464,7 +474,10 @@ PhDictProbeBlock(
     uint64_t Key;
     uint32_t Slot;
 
+    //
     // A second prefetch costs more than it saves for tiny split images.
+    //
+
     Split = Layout == PH_DICT_LAYOUT_SPLIT && Dict->Size > 32u * 1024u;
     Section = Dict->Bytes + (Tagged ? Dict->Tags : Dict->Keys);
     Step = Tagged ? 1 : Dict->Stride;
@@ -582,7 +595,10 @@ PhDictBatch(
             PhDictProbeBlock(Dict, Keys, Width, Block, Compiled, Slots,
                              Rows, PH_DICT_LAYOUT_SPLIT);
         } else {
+            //
             // Packed and Compact12 differ only in stride.
+            //
+
             PhDictProbeBlock(Dict, Keys, Width, Block, Compiled, Slots,
                              Rows, PH_DICT_LAYOUT_PACKED);
         }

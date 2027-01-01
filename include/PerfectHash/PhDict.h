@@ -141,8 +141,8 @@ PhDictCompile(
 
 //
 // Scalar queries return PH_DICT_MISS on width mismatch. Batches return
-// PH_DICT_INVALID_ARGUMENT for mismatched widths. Keep input and output
-// arrays separate. Both may be NULL for zero queries.
+// PH_DICT_INVALID_ARGUMENT for mismatched widths. Keys and Rows must
+// not overlap in any layout. Both may be NULL for zero queries.
 //
 
 uint32_t

@@ -88,7 +88,7 @@ public:
 
 `OpenBuffer(Span)` borrows the bytes. They must stay alive and unchanged until the borrowing `PhDict` is destroyed. Destroy the borrower before the owner of the bytes. A moved-from `PhDict` holds a null handle, and its `Find` returns `Miss`.
 
-`Find` and `FindBatch` are `const` and safe to call from many threads at once. `Compile` and destruction are exclusive.
+`Find` and `FindBatch` are `const` and safe to call from many threads at once. As in the C API, pass non-overlapping `Keys` and `Rows` arrays to `FindBatch` for every layout. `Compile` and destruction are exclusive.
 
 ### Overload resolution {#sec-cpp-phdict-overloads}
 

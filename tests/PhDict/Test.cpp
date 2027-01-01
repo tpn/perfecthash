@@ -461,6 +461,38 @@ MixedDelta(
     return Y ^ (Y >> Shift);
 }
 
+//
+// Fuzz the remaps and pilots without touching the verification arrays.
+// Even a corrupt index must never return another key's row.
+//
+
+template<class Key>
+void
+CheckDamagedIndex(
+    _In_ PhDict::Span Bytes,
+    _In_ size_t Tags,
+    _In_ const std::vector<Key> &Keys,
+    _In_ bool Ordinals
+    )
+{
+    Image Copy(Bytes.Data, Bytes.Data + Bytes.Size);
+    uint32_t State = 1;
+    for (size_t Index = 128; Index < Tags; ++Index) {
+        State = State * 1664525u + 1013904223u;
+        Copy[Index] = uint8_t(State >> 24);
+    }
+    {
+        auto Mutated = PhDict::OpenBuffer(Copy.data(), Copy.size());
+        std::vector<uint32_t> Result(Keys.size());
+        Mutated.FindBatch(Keys.data(), Keys.size(), Result.data());
+        for (size_t Index = 0; Index < Keys.size(); ++Index) {
+            CHECK(Mutated.Find(Keys[Index]) == Result[Index]);
+            const auto Expected = Ordinals ? Index : UINT32_MAX - 1 - Index;
+            CHECK(Result[Index] == PhDict::Miss || Result[Index] == Expected);
+        }
+    }
+}
+
 template<class Key>
 void CheckWire(PhDict::Span Bytes, uint32_t Layout,
                const std::vector<Key> &Keys)
@@ -477,8 +509,20 @@ void CheckWire(PhDict::Span Bytes, uint32_t Layout,
     const bool Split = Layout == PH_DICT_LAYOUT_QUOTIENT_TAG8 ||
                        Layout == PH_DICT_LAYOUT_SPLIT;
     const bool Tagged = Narrow || Layout == PH_DICT_LAYOUT_QUOTIENT_TAG8;
-    const size_t Width = Narrow ? (Keys.size() == 1 ? 0 : sizeof(Key) - 1) :
-                                  sizeof(Key);
+    const size_t Width = Narrow ? Read<uint32_t>(Base + 60) : sizeof(Key);
+    const auto Minimum = *std::min_element(Keys.begin(), Keys.end());
+    if (Narrow) {
+        auto Delta = *std::max_element(Keys.begin(), Keys.end()) - Minimum;
+        size_t Expected = 0;
+        while (Delta > UINT8_MAX) {
+            Delta >>= 8;
+            Expected++;
+        }
+        CHECK(Width == Expected);
+        CHECK(Read<uint32_t>(Base + 64) == 4);
+        CHECK(Read<uint64_t>(Base + 68) == Minimum);
+        CHECK(Read<uint32_t>(Base + 76) == 0);
+    }
     const size_t Stride = Split ? Width :
         (Layout == PH_DICT_LAYOUT_PACKED ? 2 * Width : Width + 4);
     const size_t Parts = Read<uint32_t>(Base + 24);
@@ -499,7 +543,7 @@ void CheckWire(PhDict::Span Bytes, uint32_t Layout,
         CHECK(Id < Keys.size());
         if (Narrow) {
             const auto Seed = Read<uint64_t>(Base + 40);
-            const auto Mixed = MixedDelta(Keys[Id], Seed, Width + 1);
+            const auto Mixed = MixedDelta(Keys[Id] - Minimum, Seed, Width + 1);
             uint64_t Stored = 0;
             std::memcpy(&Stored, Record, Width);
             CHECK(Base[Tags + Index] == uint8_t(Mixed));
@@ -511,28 +555,11 @@ void CheckWire(PhDict::Span Bytes, uint32_t Layout,
             }
         }
     }
-    // Fuzz the remaps and pilots without touching the verification
-    // arrays. Even a corrupt index must never return another key's row.
-    Image Copy(Base, Base + Bytes.Size);
-    uint32_t State = 1;
-    for (size_t Index = 128; Index < Tags; ++Index) {
-        State = State * 1664525u + 1013904223u;
-        Copy[Index] = uint8_t(State >> 24);
-    }
-    {
-        auto Mutated = PhDict::OpenBuffer(Copy.data(), Copy.size());
-        std::vector<uint32_t> Result(Keys.size());
-        Mutated.FindBatch(Keys.data(), Keys.size(), Result.data());
-        for (size_t Index = 0; Index < Keys.size(); ++Index) {
-            CHECK(Mutated.Find(Keys[Index]) == Result[Index]);
-            CHECK(Result[Index] == PhDict::Miss ||
-                  Result[Index] == UINT32_MAX - 1 - Index);
-        }
-    }
+    CheckDamagedIndex(Bytes, Tags, Keys, false);
     if (Tagged && Width) {
         // Even a matching tag cannot substitute for full verification.
         const Key First = Keys[UINT32_MAX - 1 - Read<uint32_t>(Base + Rows)];
-        std::memcpy(Copy.data(), Base, Tags);
+        Image Copy(Base, Base + Bytes.Size);
         Copy[Start] ^= 1;
         CHECK(PhDict::OpenBuffer(Copy.data(), Copy.size()).Find(First) ==
               PhDict::Miss);
@@ -621,9 +648,7 @@ CheckByteWidths(
 template<class Key>
 void
 CheckCollisions(
-    _In_ const PhDict &Dict,
-    _In_ const uint8_t *Tags,
-    _In_ const uint8_t *Bitmap
+    _In_ const PhDict &Dict
     )
 {
     const auto *Data = Dict.Bytes().Data;
@@ -650,18 +675,31 @@ CheckCollisions(
     D.Info.NumberOfTableElements = D.TableDataSizeInBytes;
     CHECK(PhOnlineJitImportCompactPilot(&D, Data + 128,
                                        D.TableDataSizeInBytes, &Table) == 0);
+
+    const auto Align = [](size_t N) { return (N + 63) & ~size_t(63); };
+    const auto Rem = Read<uint32_t>(Data + 60);
+    const auto Cases = Rem == 1 ? 1u : 4u;
+    const auto Stride = Rem + Read<uint32_t>(Data + 64);
+    const auto Tags = Align(128 + D.TableDataSizeInBytes);
+    const auto Records = Align(Tags + D.Info.NumberOfKeys);
+    const auto Bitmap = Records + Align(Stride * D.Info.NumberOfKeys);
+
     //
-    // Search both sides of the frame for each slot kind. All the
-    // in-band probes use odd deltas, while all stored deltas are even.
+    // Search both sides of the three-byte frame for each slot kind.
+    // Its stored in-band deltas are even, so odd deltas must miss.
+    // The two-byte fixture targets only out-of-frame false positives.
     //
-    for (unsigned Kind = 0; Kind < 4; ++Kind) {
+
+    for (unsigned Case = 0; Case < Cases; ++Case) {
+        const unsigned Kind = Rem == 1 ? 2 : Case;
         const bool Outside = Kind >= 2;
 
         for (unsigned Index = 0; Index < 1000000; ++Index) {
             const auto Query = Outside ? Key(Key(-1) - 100000 - Index) :
                                          Key(Base + 2 * Index + 1);
+            const auto Mixed = MixedDelta(Query - Base, Seed, Rem + 1);
             const auto Tag = Outside ? PH_ONLINE_JIT_TAG8(Query) :
-                                uint8_t(MixedDelta(Query - Base, Seed, 3));
+                                       uint8_t(Mixed);
             uint32_t Slot;
 
             if constexpr (sizeof(Key) == 4) {
@@ -670,16 +708,28 @@ CheckCollisions(
                 CHECK(PhOnlineJitIndex64(Table, Query, &Slot) == 0);
             }
             CHECK(Slot < D.Info.NumberOfKeys);
-            if (((Bitmap[Slot / 8] >> (Slot % 8)) & 1u) == (Kind & 1u) &&
-                Tags[Slot] == Tag) {
-                Misses[Kind] = Query;
-                break;
+            const auto Flag = (Data[Bitmap + Slot / 8] >> (Slot % 8)) & 1u;
+            if (Flag != (Kind & 1u) || Data[Tags + Slot] != Tag) {
+                continue;
             }
+
+            //
+            // In the two-byte fixture require a collision on the
+            // truncated remainder too. Only the out-of-frame marker
+            // can reject this query at an ordinary slot.
+            //
+
+            if (Rem == 1 && Kind == 2 &&
+                Data[Records + Slot * Stride] != (Mixed >> 8)) {
+                continue;
+            }
+            Misses[Case] = Query;
+            break;
         }
     }
     PhOnlineJitReleaseTable(Table);
-    Dict.FindBatch(Misses, 4, Output);
-    for (unsigned Index = 0; Index < 4; ++Index) {
+    Dict.FindBatch(Misses, Cases, Output);
+    for (unsigned Index = 0; Index < Cases; ++Index) {
         CHECK(Misses[Index] && Dict.Find(Misses[Index]) == PhDict::Miss);
         CHECK(Output[Index] == PhDict::Miss);
     }
@@ -741,6 +791,8 @@ CheckExceptions(
         }
     }
     CHECK(Patch == End);
+    CHECK(Read<uint32_t>(Data + 36) > 0);
+    CheckDamagedIndex(ImageBytes, Tags, Keys, true);
 
     std::memcpy(Copy.data() + 1, Data, ImageBytes.Size);
     {
@@ -755,7 +807,7 @@ CheckExceptions(
                 CHECK(Borrowed.Find(Keys[Index]) == Index);
             }
             if (Outliers == 2000) {
-                CheckCollisions<Key>(Borrowed, Data + Tags, Data + Bitmap);
+                CheckCollisions<Key>(Borrowed);
             }
         }
     }
@@ -809,17 +861,34 @@ CheckFrameChoice(
 {
     for (unsigned Count : {100u, 4096u}) {
         std::vector<uint64_t> Keys(Count);
+        std::vector<uint32_t> Rows(Count);
+        std::vector<uint32_t> Output(Count);
 
         for (unsigned Tail : {Count / 20, Count / 20 + 1}) {
             for (unsigned Index = 0; Index < Count; Index++) {
                 Keys[Index] = Index < Tail ? UINT64_MAX - Index : Index;
+                Rows[Index] = UINT32_MAX - 1 - Index;
             }
             auto Dict = PhDict::Build(Keys.data(), Count,
-                                      PH_DICT_LAYOUT_BYTEPACKED);
+                                      PH_DICT_LAYOUT_BYTEPACKED, Rows.data());
             const auto *Data = Dict.Bytes().Data;
             const bool Patched = Count == 4096 && Tail <= Count / 20;
             CHECK(Read<uint32_t>(Data + 76) == (Patched ? Tail : 0));
             CHECK(Read<uint32_t>(Data + 60) == (Patched ? 1u : 7u));
+            CHECK(Read<uint32_t>(Data + 64) == 4);
+            if (Patched) {
+                for (bool Compile : {false, true}) {
+                    if (Compile && !Dict.Compile()) {
+                        break;
+                    }
+                    CheckCollisions<uint64_t>(Dict);
+                    Dict.FindBatch(Keys.data(), Count, Output.data());
+                    CHECK(Output == Rows);
+                    for (unsigned Index = 0; Index < Count; Index++) {
+                        CHECK(Dict.Find(Keys[Index]) == Rows[Index]);
+                    }
+                }
+            }
         }
     }
 }
