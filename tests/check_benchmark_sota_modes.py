@@ -665,6 +665,46 @@ def run_windows_child_helper(argv: list[str]) -> int:
     return rc
 
 
+def query_windows_worker_caches(k32) -> tuple[int, dict[tuple[int, int], int]]:
+    """Read the ARM64 cache topology independently of worker selection."""
+    query = k32.GetLogicalProcessorInformationEx
+    query.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    query.restype = ctypes.c_int
+    relation_cache = 2
+    size = ctypes.c_uint32()
+    query(relation_cache, None, ctypes.byref(size))
+    if not size.value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    buf = ctypes.create_string_buffer(size.value)
+    if not query(relation_cache, buf, ctypes.byref(size)):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    # SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX for RelationCache, followed
+    # by one or more GROUP_AFFINITY records. Older SDKs reserve GroupCount.
+    cache = struct.Struct("<IIB3xII18xH")
+    affinity = struct.Struct("<QH6x")
+    max_l2 = 0
+    l3 = {}
+    offset = 0
+    while offset < size.value:
+        _, length, level, capacity, kind, count = cache.unpack_from(buf, offset)
+        count = count or 1
+        if length < cache.size + count * affinity.size or offset + length > size.value:
+            raise RuntimeError("Invalid Windows cache relationship size")
+        if kind in (0, 2) and capacity:  # Unified or data cache.
+            if level == 2:
+                max_l2 = max(max_l2, capacity)
+            elif level == 3:
+                for i in range(count):
+                    pos = offset + cache.size + i * affinity.size
+                    mask, group = affinity.unpack_from(buf, pos)
+                    for lp in range(mask.bit_length()):
+                        if mask & (1 << lp):
+                            l3[group, lp] = capacity
+        offset += length
+    return max_l2, l3
+
+
 def run_cph_worker_pin_child_mode(mode: str, exe_path: str) -> int:
     """Run one generated CphCycleBenchmarkWorker placement/QoS mode on Windows ARM64."""
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -793,9 +833,6 @@ def run_cph_worker_pin_child_mode(mode: str, exe_path: str) -> int:
         )
 
     worst = min(sel, key=lambda e: (e[3], e[4], e[1], e[2]))
-    best_tier = max((e[3], e[4]) for e in sel)
-    best_gps_lps = [(e[1], e[2]) for e in sel if (e[3], e[4]) == best_tier]
-    best_lps = [e[2] for e in sel if (e[3], e[4]) == best_tier]
     with tempfile.TemporaryDirectory() as td:
         rep_path = os.path.join(td, "worker_report.txt")
         child_args = (
@@ -828,7 +865,7 @@ def run_cph_worker_pin_child_mode(mode: str, exe_path: str) -> int:
         r"init_group=(\d+)\s+group=(\d+)\s+lp=(\d+)\s+"
         r"mask=0x([0-9a-fA-F]+)\s+qos_known=(\d+)\s+"
         r"qos_status=0x([0-9a-fA-F]+)\s+qos_retlen=(\d+)\s+"
-        r"qos_ctrl=(\d+)\s+qos_state=(\d+)",
+        r"qos_ctrl=(\d+)\s+qos_state=(\d+)\s+working_set=(\d+)",
         rep_txt,
     )
     if not m:
@@ -849,6 +886,22 @@ def run_cph_worker_pin_child_mode(mode: str, exe_path: str) -> int:
             f"did not single-pin lp={obs_lp}\n"
         )
         return 5
+    max_l2, l3 = query_windows_worker_caches(k32)
+    asymmetric = len(set(l3.values())) > 1
+    prefer_large = int(m.group(10)) > max_l2
+
+    # Asymmetric workers are selected on the caller before thread creation.
+    # A deliberate single-CPU caller pin then narrows the process CPU set.
+    candidates = [worst] if asymmetric and not cpuset_only else sel
+
+    def worker_rank(cpu):
+        cache = l3.get((cpu[1], cpu[2]), 0) if asymmetric else 0
+        return cpu[3], bool(cache), cache if prefer_large else -cache, cpu[4]
+
+    best_tier = max(map(worker_rank, candidates))
+    best = [cpu for cpu in candidates if worker_rank(cpu) == best_tier]
+    best_gps_lps = [(cpu[1], cpu[2]) for cpu in best]
+    best_lps = [cpu[2] for cpu in best]
     if (obs_g, obs_lp) not in best_gps_lps:
         sys.stderr.write(
             f"Generated worker ({mode}) picked (group={obs_g}, lp={obs_lp}), "
