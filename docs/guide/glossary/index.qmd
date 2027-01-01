@@ -365,9 +365,9 @@ The counter-based random number generator Philox 4x32 with 10 rounds. The name p
 
 :::: {data-ph-filter-item="" data-group="keys"}
 
-### Pre-Whitened 2-Round Hardware AES (`PILOT_AES`, `PH_STRING_CREATE_FLAG_AES`) {#sec-glossary-pilot-aes}
+### Pre-Whitened 2-Round Hardware AES (`PILOT_AES`, `PH_STRING_CREATE_FLAGS`) {#sec-glossary-pilot-aes}
 
-An opt-in CPU-only non-cryptographic mapping used by `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`, `pilot_aes=True` in Python) and `PhString` (`PhStringCreateEx` with `PH_STRING_CREATE_FLAG_AES` for length groups of 16 bytes or longer).
+An opt-in CPU-only non-cryptographic mapping used by `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`, `pilot_aes=True` in Python) and `PhString` (set `Flags.Aes = 1` and pass `&Flags` to `PhStringCreateEx` for keys of 16 bytes or longer).
 
 Block layout
 :   A 128-bit `PH_KEY128` fills the state directly. A 32-bit or 64-bit integer key $K$ places $K$ in the low 64 bits and $\operatorname{rotr}_{64}(K, 32)$ in the high 64 bits.

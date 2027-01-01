@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import sys
 from pathlib import Path
 
@@ -32,6 +33,27 @@ def test_candidate_roots_include_repo_root(monkeypatch: pytest.MonkeyPatch) -> N
     assert roots[0] == expected_root
     assert (roots[0] / "pyproject.toml").is_file()
     assert (roots[0] / "python" / "perfecthash").is_dir()
+
+
+def test_rawdog_create_flags_layout() -> None:
+    assert ctypes.sizeof(rawdog_jit._RawdogCreateFlags) == ctypes.sizeof(
+        ctypes.c_uint32
+    )
+    for bit, field in enumerate(
+        (
+            "SortKeys",
+            "PreserveKeyOrder",
+            "KeysAreSorted",
+            "NoAssigned16",
+            "Bipartite",
+            "FastRange",
+            "DisableOddSeeds",
+            "Unused",
+        )
+    ):
+        flags = rawdog_jit._RawdogCreateFlags()
+        setattr(flags, field, 1)
+        assert ctypes.c_uint32.from_buffer_copy(flags).value == 1 << bit
 
 
 @requires_native_library

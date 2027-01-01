@@ -140,13 +140,23 @@ def test_cutler_declarations_and_abi(catalog: dict[str, Any]) -> None:
     assert (
         _named(headers["PhString.hpp"]["classes"])["PhPrefix"]["alias_of"] == "PhString"
     )
+    rawdog = headers["PerfectHashOnlineRawdog.h"]
+    flags = _named(rawdog["unions"])["PH_ONLINE_RAWDOG_CREATE_FLAGS"]
+    rawdog_fields = [field for field in flags["fields"] if "bit_width" in field]
+    assert [field["bit_width"] for field in rawdog_fields] == [1] * 7 + [25]
+    assert all(field["comment"] for field in rawdog_fields)
+    create_rawdog = _named(rawdog["functions"])["PhOnlineRawdogCreateTable32Ex"]
+    assert create_rawdog["parameters"][4]["type"] == "PCPH_ONLINE_RAWDOG_CREATE_FLAGS"
     strings = headers["PhString.h"]
-    assert "PH_STRING_CREATE_FLAG_AES" in _named(strings["macros"])
+    flags = _named(strings["unions"])["PH_STRING_CREATE_FLAGS"]
+    fields = _named(flags["fields"])
+    assert fields["Aes"]["bit_width"] == 1 and fields["Aes"]["comment"]
+    assert fields["Unused"]["bit_width"] == 31 and fields["Unused"]["comment"]
     create_ex = _named(strings["functions"])["PhStringCreateEx"]
     assert create_ex["parameters"][-1] == {
         "name": "Flags",
-        "type": "uint32_t",
-        "sal": ["_In_"],
+        "type": "PCPH_STRING_CREATE_FLAGS",
+        "sal": ["_In_opt_"],
     }
     cuda = _named(headers["PerfectHashCudaDeviceView.cuh"]["classes"])
     assert "lookup_tile" in _named(cuda["static_mphf_ref"]["methods"])

@@ -32,16 +32,6 @@ struct PH_ONLINE_RAWDOG_TABLE {
     uint32_t Reserved;
 };
 
-#define PH_ONLINE_RAWDOG_VALID_CREATE_FLAGS (         \
-    PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS |          \
-    PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER | \
-    PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED |    \
-    PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16 |      \
-    PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE |          \
-    PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE |          \
-    PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS    \
-)
-
 static
 int32_t
 PhNormalizeOnlineRawdogResult(
@@ -294,7 +284,7 @@ PhOnlineRawdogCreateTable32(
                                          HashFunction,
                                          Keys,
                                          NumberOfKeys,
-                                         0,
+                                         NULL,
                                          TablePointer);
 }
 
@@ -305,38 +295,34 @@ PhOnlineRawdogCreateTable32Ex(
     PH_ONLINE_RAWDOG_HASH_FUNCTION HashFunction,
     const uint32_t *Keys,
     uint64_t NumberOfKeys,
-    uint32_t Flags,
+    PCPH_ONLINE_RAWDOG_CREATE_FLAGS Flags,
     PH_ONLINE_RAWDOG_TABLE **TablePointer
     )
 {
     HRESULT Result;
-    uint32_t OrderFlags;
+    const PH_ONLINE_RAWDOG_CREATE_FLAGS DefaultFlags = {0};
     PERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags = {0};
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags = {0};
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
     PPERFECT_HASH_TABLE Table = NULL;
     PH_ONLINE_RAWDOG_TABLE *Wrapper = NULL;
 
-    if (!ARGUMENT_PRESENT(Context) ||
-        !ARGUMENT_PRESENT(Context->Online) ||
-        !ARGUMENT_PRESENT(Keys) ||
-        NumberOfKeys == 0 ||
-        !ARGUMENT_PRESENT(TablePointer)) {
+    if (!ARGUMENT_PRESENT(TablePointer)) {
         return E_INVALIDARG;
     }
 
     *TablePointer = NULL;
 
-    if ((Flags & ~PH_ONLINE_RAWDOG_VALID_CREATE_FLAGS) != 0) {
+    if (!ARGUMENT_PRESENT(Context) ||
+        !ARGUMENT_PRESENT(Context->Online) ||
+        !ARGUMENT_PRESENT(Keys) ||
+        NumberOfKeys == 0) {
         return E_INVALIDARG;
     }
 
-    OrderFlags = Flags & (
-        PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS |
-        PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER |
-        PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED
-    );
-    if ((OrderFlags & (OrderFlags - 1u)) != 0) {
+    if (!ARGUMENT_PRESENT(Flags)) {
+        Flags = &DefaultFlags;
+    } else if (!IsValidPhOnlineRawdogCreateFlags(Flags)) {
         return E_INVALIDARG;
     }
 
@@ -345,9 +331,9 @@ PhOnlineRawdogCreateTable32Ex(
         return Result;
     }
 
-    if ((Flags & PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER) != 0) {
+    if (Flags->PreserveKeyOrder) {
         KeysLoadFlags.PreserveKeyOrder = TRUE;
-    } else if ((Flags & PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED) != 0) {
+    } else if (Flags->KeysAreSorted) {
         KeysLoadFlags.KeysAreSorted = TRUE;
     } else {
         KeysLoadFlags.SortKeys = TRUE;
@@ -360,23 +346,10 @@ PhOnlineRawdogCreateTable32Ex(
     TableCreateFlags.TryUseAvx2HashFunction = TRUE;
     TableCreateFlags.TryUseAvx512HashFunction = TRUE;
 #endif
-    if ((Flags & PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16) != 0) {
-        TableCreateFlags.DoNotTryUseHash16Impl = TRUE;
-    } else {
-        TableCreateFlags.DoNotTryUseHash16Impl = FALSE;
-    }
-
-    if ((Flags & PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE) != 0) {
-        TableCreateFlags.UseFastRange = TRUE;
-        TableCreateFlags.UseBipartiteGraph = TRUE;
-    } else if ((Flags & PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE) != 0) {
-        TableCreateFlags.UseBipartiteGraph = TRUE;
-    }
-
-    TableCreateFlags.DisableOddSeeds =
-        ((Flags & PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS) != 0)
-            ? TRUE
-            : FALSE;
+    TableCreateFlags.DoNotTryUseHash16Impl = Flags->NoAssigned16;
+    TableCreateFlags.UseFastRange = Flags->FastRange;
+    TableCreateFlags.UseBipartiteGraph = Flags->Bipartite || Flags->FastRange;
+    TableCreateFlags.DisableOddSeeds = Flags->DisableOddSeeds;
 
     Result = Context->Online->Vtbl->CreateTableFromKeys(
         Context->Online,

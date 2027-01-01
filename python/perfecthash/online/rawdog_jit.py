@@ -28,15 +28,7 @@ from perfecthash.online.jit import (
 _ContextPointer = ctypes.c_void_p
 _TablePointer = ctypes.c_void_p
 
-PH_ONLINE_RAWDOG_HASH_ABI_VERSION = 2
-
-PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS = 1 << 0
-PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER = 1 << 1
-PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED = 1 << 2
-PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE = 1 << 4
-PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE = 1 << 5
-PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS = 1 << 6
-
+PH_ONLINE_RAWDOG_HASH_ABI_VERSION = 3
 PH_E_NOT_IMPLEMENTED = 0xE0040230 - (1 << 32)
 
 _RAWDOG_JIT_HASH_FUNCTIONS: dict[GoodHashFunction, int] = {
@@ -47,6 +39,21 @@ _RAWDOG_JIT_HASH_FUNCTIONS: dict[GoodHashFunction, int] = {
     GoodHashFunction.XorShiftMultiplyRX: 4,
     GoodHashFunction.MultiplyXorShiftMultiplyRX: 5,
 }
+
+
+class _RawdogCreateFlags(ctypes.Structure):
+    """Bit fields of PH_ONLINE_RAWDOG_CREATE_FLAGS, passed by pointer."""
+
+    _fields_ = [
+        ("SortKeys", ctypes.c_uint32, 1),
+        ("PreserveKeyOrder", ctypes.c_uint32, 1),
+        ("KeysAreSorted", ctypes.c_uint32, 1),
+        ("NoAssigned16", ctypes.c_uint32, 1),
+        ("Bipartite", ctypes.c_uint32, 1),
+        ("FastRange", ctypes.c_uint32, 1),
+        ("DisableOddSeeds", ctypes.c_uint32, 1),
+        ("Unused", ctypes.c_uint32, 25),
+    ]
 
 
 def find_default_rawdog_jit_library_path() -> Path | None:
@@ -71,7 +78,8 @@ def _load_library(library_path: Path | None = None) -> ctypes.CDLL:
     version_fn = getattr(library, "PhOnlineRawdogGetHashAbiVersion", None)
     if version_fn is None:
         raise OnlineLibraryNotFoundError(
-            "Loaded PerfectHash shared library predates RawDog hash ABI v2 "
+            "Loaded PerfectHash shared library predates RawDog hash ABI "
+            f"v{PH_ONLINE_RAWDOG_HASH_ABI_VERSION} "
             "(missing PhOnlineRawdogGetHashAbiVersion); rebuild the native library."
         )
     version_fn.argtypes = []
@@ -104,7 +112,7 @@ def _load_library(library_path: Path | None = None) -> ctypes.CDLL:
             ctypes.c_int32,
             ctypes.POINTER(ctypes.c_uint32),
             ctypes.c_uint64,
-            ctypes.c_uint32,
+            ctypes.POINTER(_RawdogCreateFlags),
             ctypes.POINTER(_TablePointer),
         ]
         library.PhOnlineRawdogCreateTable32Ex.restype = ctypes.c_int32
@@ -271,23 +279,23 @@ def build_rawdog_jit_table(
     library = _load_library(resolved_library_path)
 
     context = _ContextPointer()
-    create_flags = 0
+    create_flags = _RawdogCreateFlags()
     if preserve_order:
-        create_flags |= PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER
+        create_flags.PreserveKeyOrder = 1
     elif keys_are_sorted:
-        create_flags |= PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED
+        create_flags.KeysAreSorted = 1
     else:
-        create_flags |= PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS
+        create_flags.SortKeys = 1
 
     create_ex = getattr(library, "PhOnlineRawdogCreateTable32Ex", None)
     if fast_range is None:
         fast_range = create_ex is not None and not bipartite
     if fast_range:
-        create_flags |= PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE
+        create_flags.FastRange = 1
     elif bipartite:
-        create_flags |= PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE
+        create_flags.Bipartite = 1
     if disable_odd_seeds:
-        create_flags |= PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS
+        create_flags.DisableOddSeeds = 1
 
     table = _TablePointer()
 
@@ -301,7 +309,7 @@ def build_rawdog_jit_table(
                 _RAWDOG_JIT_HASH_FUNCTIONS[hash_function],
                 c_keys,
                 ctypes.c_uint64(count),
-                ctypes.c_uint32(create_flags),
+                ctypes.byref(create_flags),
                 ctypes.byref(table),
             )
             _check_hresult("PhOnlineRawdogCreateTable32Ex", result)

@@ -223,7 +223,7 @@ CheckGuardedPilotBatch(
                                    Keys[(Index / 2) % NumberOfKeys];
     }
     auto Software = *Table->PilotTable;
-    Software.HardwareAes = 0;
+    Software.Flags.HardwareAes = 0;
     Reference(&Software, Probes.data(), Probes.size(), Expected.data());
 
     //

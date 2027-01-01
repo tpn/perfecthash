@@ -77,25 +77,26 @@ Start with `MultiplyShiftR`. Move down the table when a key set fails to solve. 
 
 : Instruction-set caps. {#tbl-rawdog-isa}
 
-### Create flags {#sec-rawdog-flags}
+### `PH_ONLINE_RAWDOG_CREATE_FLAGS` {#sec-rawdog-flags}
 
-| Flag | Bit | Effect |
+Initialize the four-byte union with `{0}`, set the fields you need and pass its address to `PhOnlineRawdogCreateTable32Ex`. The call reads the flags during creation. A null pointer selects the same defaults as a zeroed union. The integer members `AsULong` and `AsLong` cover the whole word.
+
+| Field | Bits | Effect |
 |---|---|---|
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS` | `1u << 0` | Sort a private copy of the keys. A key's index is its ascending rank. This is the default when no order flag is set. |
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER` | `1u << 1` | Keep the input order. A key's index is its input position. |
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED` | `1u << 2` | Promise that the input is already ascending and skip the sort. |
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16` | `1u << 3` | Force 32-bit assigned elements even when 16-bit elements would fit. See [Assigned16]{.ph-term-tip data-ph-tip="assigned16"}. |
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE` | `1u << 4` | Split the vertices into two banks. Required when key `0` can appear. See [bipartite graph]{.ph-term-tip data-ph-tip="bipartite-graph"}. |
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE` | `1u << 5` | Map each hash into its bank with [FastRange]{.ph-term-tip data-ph-tip="fastrange"}. Implies `BIPARTITE`. |
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS` | `1u << 6` | Let the solver draw raw random multipliers. By default it forces [odd seeds]{.ph-term-tip data-ph-tip="odd-seeds"}. |
+| `SortKeys` | 0 | Sort a private copy of the keys. Each index is the key's ascending rank. This is the default when no order field is set. |
+| `PreserveKeyOrder` | 1 | Keep input order. Each index is the key's zero-based input position. |
+| `KeysAreSorted` | 2 | Skip sorting. The caller guarantees strictly ascending keys. |
+| `NoAssigned16` | 3 | Force 32-bit assigned elements even when 16-bit elements would fit. See [Assigned16]{.ph-term-tip data-ph-tip="assigned16"}. |
+| `Bipartite` | 4 | Split the vertices into disjoint banks to support key `0`. See [bipartite graph]{.ph-term-tip data-ph-tip="bipartite-graph"}. |
+| `FastRange` | 5 | Use Lemire [FastRange32]{.ph-term-tip data-ph-tip="fastrange"} for banks whose sizes need not be powers of two. Implies `Bipartite`. |
+| `DisableOddSeeds` | 6 | Skip the default [odd multiplier]{.ph-term-tip data-ph-tip="odd-seeds"} and shift or rotate seed normalization. |
+| `Unused` | 7–31 | Must be zero. |
 
-: Create flags for `PhOnlineRawdogCreateTable32Ex`. {#tbl-rawdog-flags}
+: Fields of `PH_ONLINE_RAWDOG_CREATE_FLAGS`. {#tbl-rawdog-flags}
 
-Rules:
+`IsValidPhOnlineRawdogCreateFlags` requires a non-null pointer, zero unused bits and at most one of `SortKeys`, `PreserveKeyOrder` and `KeysAreSorted`. Creation checks a supplied union and returns `E_INVALIDARG` if validation fails.
 
-- Set at most one of `SORT_KEYS`, `PRESERVE_KEY_ORDER` and `KEYS_ARE_SORTED`. Two order flags return `E_INVALIDARG`.
-- Any bit outside the table returns `E_INVALIDARG`.
-- Without `BIPARTITE` or `FASTRANGE`, key `0` hashes both endpoints to vertex 0. That edge is a [self-loop]{.ph-term-tip data-ph-tip="self-loop"} for every seed, so the create fails with `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`).
+Without `Bipartite` or `FastRange`, key `0` hashes both endpoints to vertex 0. That edge is a [self-loop]{.ph-term-tip data-ph-tip="self-loop"} for every seed, so creation fails with `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`).
 
 ### `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` {#sec-rawdog-abi}
 
@@ -103,7 +104,7 @@ Rules:
 uint32_t PhOnlineRawdogGetHashAbiVersion(void);
 ```
 
-Returns the hash ABI that the loaded library implements. The header constant `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` is `2u`. Compare the two once at startup when the library is loaded dynamically. A mismatch means the enum values in the header may name different hash routines in the library.
+Compare the result with `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` (`3u`) before creating a table. Version 3 changes the fifth argument of `PhOnlineRawdogCreateTable32Ex` from an integer to a pointer. Rebuild callers with the matching header and reject a mismatched library before calling it.
 
 ## Context lifecycle {#sec-rawdog-open}
 
@@ -145,12 +146,12 @@ PhOnlineRawdogCreateTable32Ex(
     PH_ONLINE_RAWDOG_HASH_FUNCTION HashFunction,
     const uint32_t *Keys,
     uint64_t NumberOfKeys,
-    uint32_t Flags,
+    PCPH_ONLINE_RAWDOG_CREATE_FLAGS Flags,
     PH_ONLINE_RAWDOG_TABLE **TablePointer
     );
 ```
 
-`PhOnlineRawdogCreateTable32` is `PhOnlineRawdogCreateTable32Ex` with `Flags` set to zero.
+`PhOnlineRawdogCreateTable32` is `PhOnlineRawdogCreateTable32Ex` with `Flags` set to `NULL`.
 
 | Parameter | Type | Dir | Extent | Null | Effect |
 |---|---|---|---|---|---|
@@ -158,7 +159,7 @@ PhOnlineRawdogCreateTable32Ex(
 | `HashFunction` | `PH_ONLINE_RAWDOG_HASH_FUNCTION` | In | | | One of the six enumerators. Any other value is `E_INVALIDARG`. |
 | `Keys` | `const uint32_t *` | In | `NumberOfKeys` | No | Distinct keys. The table copies what it needs. The caller can free the array after the call returns. |
 | `NumberOfKeys` | `uint64_t` | In | | | Must be nonzero. |
-| `Flags` | `uint32_t` | In | | | Bitwise OR of [create flags](#sec-rawdog-flags). |
+| `Flags` | `PCPH_ONLINE_RAWDOG_CREATE_FLAGS` | In | 1 | Yes | Pointer to [create flags](#sec-rawdog-flags) or `NULL` for the defaults. |
 | `TablePointer` | `PH_ONLINE_RAWDOG_TABLE **` | Out | 1 | No | Receives the table. `NULL` on failure. |
 
 : `PhOnlineRawdogCreateTable32Ex` parameters. {#tbl-rawdog-create}
@@ -168,10 +169,10 @@ What the call fixes for you: the algorithm is Chm01, the mask is `And` (or FastR
 | Result | Cause |
 |---|---|
 | `0` | Table created. |
-| `E_INVALIDARG` (`0x80070057`) | Null `Context`, `Keys` or `TablePointer`, zero keys, unknown flag, two order flags, or an unknown hash function. |
+| `E_INVALIDARG` (`0x80070057`) | Null `Context`, `Keys` or `TablePointer`, zero keys, nonzero unused bits, conflicting order fields, or an unknown hash function. |
 | `E_OUTOFMEMORY` (`0x8007000E`) | Allocation failed. The solver's low-memory informational codes map here too. |
 | `PH_E_DUPLICATE_KEYS_DETECTED` (`0xE0040211`) | Two keys are equal. |
-| `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`) | A key hashes both endpoints to one vertex. Key `0` without `BIPARTITE` or `FASTRANGE` always does. |
+| `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`) | A key hashes both endpoints to one vertex. Key `0` without `Bipartite` or `FastRange` always does. |
 | Other negative values | Solver failure. An informational solver code is returned with its high bit set, so it tests as a failure. |
 
 : `PhOnlineRawdogCreateTable32Ex` results. {#tbl-rawdog-create-results}
@@ -296,6 +297,9 @@ main(void)
     uint32_t Seen = 0;
     int32_t Result;
 
+    if (PhOnlineRawdogGetHashAbiVersion() != PH_ONLINE_RAWDOG_HASH_ABI_VERSION) {
+        return 1;
+    }
     Result = PhOnlineRawdogOpen(&Context);
     if (Result < 0) {
         return 1;
@@ -345,7 +349,7 @@ main(void)
 }
 ```
 
-The input is ascending and the default order is `SORT_KEYS`, so the program prints `1 -> 0`, `3 -> 1` through `53 -> 15`.
+The input is ascending and the default order is `SortKeys`, so the program prints `1 -> 0`, `3 -> 1` through `53 -> 15`.
 
 ### AVX2 or NEON batch lookups {#sec-rawdog-example-batch}
 
@@ -364,6 +368,7 @@ main(void)
 {
     PH_ONLINE_RAWDOG_CONTEXT *Context = NULL;
     PH_ONLINE_RAWDOG_TABLE *Table = NULL;
+    PH_ONLINE_RAWDOG_CREATE_FLAGS Flags = {0};
     uint32_t *Keys = malloc(KEY_COUNT * sizeof(*Keys));
     uint32_t *Indexes = malloc(KEY_COUNT * sizeof(*Indexes));
     uint8_t *Seen = calloc(KEY_COUNT, 1);
@@ -382,16 +387,18 @@ main(void)
         Keys[i] = i * 2654435761u;
     }
 
-    if (PhOnlineRawdogOpen(&Context) < 0) {
+    if (PhOnlineRawdogGetHashAbiVersion() != PH_ONLINE_RAWDOG_HASH_ABI_VERSION ||
+        PhOnlineRawdogOpen(&Context) < 0) {
         goto End;
     }
 
+    Flags.FastRange = 1;
     Result = PhOnlineRawdogCreateTable32Ex(
         Context,
         PhOnlineRawdogHashMultiplyShiftRX,
         Keys,
         KEY_COUNT,
-        PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE,
+        &Flags,
         &Table);
     if (Result < 0) {
         fprintf(stderr, "create failed: 0x%08x\n", (unsigned)Result);
@@ -434,11 +441,11 @@ End:
 }
 ```
 
-The multiplier is odd, so the 4096 products are distinct modulo 2^32^ and `i == 0` yields key `0`. `FASTRANGE` supplies the two banks that key `0` needs.
+The multiplier is odd, so the 4096 products are distinct modulo 2^32^ and `i == 0` yields key `0`. `FastRange` supplies the two banks that key `0` needs.
 
 ### Key-order preservation and a checked lookup {#sec-rawdog-example-order}
 
-`PRESERVE_KEY_ORDER` makes a key's index equal its input position. A parallel payload array can then stay in the order you already have, and the key array doubles as the verification column.
+`PreserveKeyOrder` makes a key's index equal its input position. A parallel payload array can then stay in the order you already have, and the key array doubles as the verification column.
 
 ```c
 #include <stdint.h>
@@ -483,19 +490,22 @@ main(void)
 {
     PH_ONLINE_RAWDOG_CONTEXT *Context = NULL;
     PH_ONLINE_RAWDOG_TABLE *Table = NULL;
+    PH_ONLINE_RAWDOG_CREATE_FLAGS Flags = {0};
     const char *Name;
     int32_t Result;
 
-    if (PhOnlineRawdogOpen(&Context) < 0) {
+    if (PhOnlineRawdogGetHashAbiVersion() != PH_ONLINE_RAWDOG_HASH_ABI_VERSION ||
+        PhOnlineRawdogOpen(&Context) < 0) {
         return 1;
     }
 
+    Flags.PreserveKeyOrder = 1;
     Result = PhOnlineRawdogCreateTable32Ex(
         Context,
         PhOnlineRawdogHashMultiplyShiftR,
         Opcodes,
         OPCODE_COUNT,
-        PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER,
+        &Flags,
         &Table);
     if (Result < 0) {
         PhOnlineRawdogClose(Context);
@@ -514,7 +524,7 @@ main(void)
 }
 ```
 
-With `SORT_KEYS` the same program would need `Names` rearranged into ascending opcode order. With `KEYS_ARE_SORTED` the caller promises that order up front and the library skips its sort.
+With `SortKeys`, arrange both `Opcodes` and `Names` in ascending opcode order so `NameOf` checks and reads the same row. The library sorts a private copy and leaves the caller's arrays alone. If the arrays are already in that order, set `KeysAreSorted` to skip the sort.
 
 ## Limits {#sec-rawdog-limits}
 

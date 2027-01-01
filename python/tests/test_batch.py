@@ -231,11 +231,16 @@ def test_signed_byte_view_range() -> None:
         table.index_many(memoryview((ctypes.c_byte * 1)(-1)))
 
 
-def test_rawdog_batch() -> None:
+@pytest.mark.parametrize("preserve_order", [False, True])
+def test_rawdog_batch(preserve_order: bool) -> None:
     keys = array("I", [37, 13, 1, 53, 7, 19, 41, 3])
     out = memoryview(array("I", [0]) * len(keys))
-    with build_rawdog_jit_table(keys, GoodHashFunction.MultiplyShiftR) as table:
+    ordered = list(keys) if preserve_order else sorted(keys)
+    with build_rawdog_jit_table(
+        keys, GoodHashFunction.MultiplyShiftR, preserve_order=preserve_order
+    ) as table:
         assert table.index_many(keys, out=out) is out
+        assert out.tolist() == [ordered.index(k) for k in keys]
         assert out.tolist() == table.indexes(keys) == [table.index(k) for k in keys]
 
 

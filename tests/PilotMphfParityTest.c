@@ -172,7 +172,7 @@ CheckAesParity(
                                      PhPilotPagesDisabled, TRUE, &Parallel);
     }
     Passed = Result == S_OK && Serial && Parallel &&
-             Serial->UseAes && Parallel->UseAes &&
+             Serial->Flags.UseAes && Parallel->Flags.UseAes &&
              Serial->NumParts == 10u && Parallel->NumParts == 10u &&
              Serial->GlobalSeed == Parallel->GlobalSeed &&
              Serial->Attempts == Parallel->Attempts &&

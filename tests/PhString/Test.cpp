@@ -44,7 +44,8 @@ static void Check(bool Ok)
     }
 }
 
-static void Test(const std::vector<std::string> &Strings, uint32_t Flags = 0)
+static void Test(const std::vector<std::string> &Strings,
+                 PCPH_STRING_CREATE_FLAGS Flags = nullptr)
 {
     std::vector<View> Keys(Strings.begin(), Strings.end());
     PhString Index(Keys, Flags);
@@ -90,7 +91,7 @@ static void Test(const std::vector<std::string> &Strings, uint32_t Flags = 0)
     Compare({});
     for (auto S : Strings) {
         const auto Offsets = Index.Offsets(S.size());
-        if (Flags && S.size() >= 16) {
+        if (Flags && Flags->Aes && S.size() >= 16) {
             Check(Offsets.size() >= 16 && Offsets.back() < S.size());
         } else {
             Check(Offsets.size() <= 8);
@@ -129,7 +130,7 @@ static void Test(const std::vector<std::string> &Strings, uint32_t Flags = 0)
 // Length bytes so ASan catches a load past the last candidate prefix.
 static void TestWindows()
 {
-    constexpr auto Aes = PH_STRING_CREATE_FLAG_AES;
+    PH_STRING_CREATE_FLAGS Flags = {0};
     std::vector<std::unique_ptr<char[]>> Arena;
     std::vector<View> Keys;
     for (size_t Length = 15; Length <= 256; ++Length) {
@@ -138,7 +139,19 @@ static void TestWindows()
         Keys.emplace_back(Data.get(), Length);
         Arena.push_back(std::move(Data));
     }
-    PhString Index(Keys, Aes);
+    Check(IsValidPhStringCreateFlags(&Flags));
+    Check(PhString(Keys, &Flags).Offsets(16) ==
+          PhString(Keys, nullptr).Offsets(16));
+    Flags.Unused = 1;
+    try {
+        PhString Invalid(Keys, &Flags);
+        Check(false);
+    } catch (const std::invalid_argument &) {
+    }
+
+    Flags.Unused = 0;
+    Flags.Aes = 1;
+    PhString Index(Keys, &Flags);
     for (size_t I = 0; I < Keys.size(); ++I) {
         Check(Index.Find(Keys[I]) == I && Index.Longest(Keys[I]) == I);
         Check(Index.Shortest(Keys[I]) == 0);
@@ -158,7 +171,7 @@ static void TestWindows()
             Windows.push_back(Key);
         }
     }
-    Test(Windows, Aes);
+    Test(Windows, &Flags);
 
     // The evenly spaced sample sees only zero at offset 56. Every
     // 16 keys alias in a single window, requiring full-key comparison.
@@ -169,7 +182,7 @@ static void TestWindows()
         Aliases.back()[56] = char(I & 15);
     }
     std::vector<View> Views(Aliases.begin(), Aliases.end());
-    PhString Buckets(Views, Aes);
+    PhString Buckets(Views, &Flags);
     Check(Buckets.Offsets(64).size() == 16);
     for (size_t I = 0; I < Views.size(); ++I) {
         Check(Buckets.Find(Views[I]) == I);

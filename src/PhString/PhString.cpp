@@ -541,10 +541,16 @@ struct _PH_STRING_TABLE {
     std::vector<Selection> Lengths;
     std::array<Id, 256> ByLength{};
 
-    _PH_STRING_TABLE(const std::vector<View> &Keys, uint32_t Flags)
+    _PH_STRING_TABLE(const std::vector<View> &Keys,
+                     PCPH_STRING_CREATE_FLAGS Flags)
     {
-        if (Flags & ~PH_STRING_CREATE_FLAG_AES) {
-            throw std::invalid_argument("Invalid string table flags");
+        PH_STRING_CREATE_FLAGS Options = {};
+        Options.Aes = 0;
+        if (Flags) {
+            if (!IsValidPhStringCreateFlags(Flags)) {
+                throw std::invalid_argument("Invalid string table flags");
+            }
+            std::memcpy(&Options, Flags, sizeof(Options));
         }
         if (Keys.size() > INT32_MAX) {
             throw std::length_error("Too many keys");
@@ -564,8 +570,7 @@ struct _PH_STRING_TABLE {
             if (Length < ByLength.size()) {
                 ByLength[Length] = Id(Lengths.size());
             }
-            const bool UseAes =
-                (Flags & PH_STRING_CREATE_FLAG_AES) && Length >= 16;
+            const bool UseAes = Options.Aes && Length >= 16;
             Lengths.push_back(UseAes ? SelectWindows(Length, Ids, Keys) :
                                      Select(Length, Ids, Keys));
             for (Id I : Ids) {
@@ -901,11 +906,12 @@ Id _PH_STRING_TABLE::Prefix(View Query, bool Longest, bool Parallel) const
 namespace perfect_hash {
 
 PhString::PhString(const std::vector<View> &Keys)
-    : PhString(Keys, 0)
+    : PhString(Keys, nullptr)
 {
 }
 
-PhString::PhString(const std::vector<View> &Keys, uint32_t Flags)
+PhString::PhString(const std::vector<View> &Keys,
+                   PCPH_STRING_CREATE_FLAGS Flags)
     : Table(std::make_unique<PH_STRING_TABLE>(Keys, Flags))
 {
 }
@@ -1007,7 +1013,7 @@ PhStringCreate(
     _In_ size_t Count
     )
 {
-    return PhStringCreateEx(Keys, Count, 0);
+    return PhStringCreateEx(Keys, Count, nullptr);
 }
 
 _Must_inspect_result_
@@ -1016,7 +1022,7 @@ PPH_STRING_TABLE
 PhStringCreateEx(
     _In_reads_opt_(Count) PCPH_STRING_VIEW Keys,
     _In_ size_t Count,
-    _In_ uint32_t Flags
+    _In_opt_ PCPH_STRING_CREATE_FLAGS Flags
     )
 {
     if ((!Keys && Count) || Count > INT32_MAX) {

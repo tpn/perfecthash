@@ -45,6 +45,7 @@ Return Value:
     PH_STRING_VIEW Input = { "abcdefghijklmnopq", 17 };
     PH_STRING_VIEW LongKeys[] = { Prefix, Input };
     PH_STRING_VIEW Batch[10];
+    PH_STRING_CREATE_FLAGS Flags = {0};
     uint32_t Slots[10];
     uint32_t Exact[5];
     uint32_t Longest[5];
@@ -97,11 +98,24 @@ Return Value:
     if (PhStringCreate(Keys, 3) || PhStringCreate(&Bad, 1)) {
         return 1;
     }
-    if (PhStringCreateEx(Keys, 3, PH_STRING_CREATE_FLAG_AES) ||
-        PhStringCreateEx(LongKeys, 2, UINT32_MAX)) {
+    Table = PhStringCreateEx(LongKeys, 2, NULL);
+    if (!Table || PhStringFind(Table, Input) != 1) {
+        Result = 1;
+    }
+    PhStringDestroy(Table);
+
+    Flags.Unused = 1;
+    if (IsValidPhStringCreateFlags(&Flags) ||
+        PhStringCreateEx(LongKeys, 2, &Flags)) {
         return 1;
     }
-    Table = PhStringCreateEx(LongKeys, 2, PH_STRING_CREATE_FLAG_AES);
+    Flags.Unused = 0;
+    Flags.Aes = 1;
+    if (Flags.AsULong != 1 || !IsValidPhStringCreateFlags(&Flags) ||
+        PhStringCreateEx(Keys, 3, &Flags)) {
+        return 1;
+    }
+    Table = PhStringCreateEx(LongKeys, 2, &Flags);
     if (!Table) {
         return 1;
     }

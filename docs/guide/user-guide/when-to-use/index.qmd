@@ -180,7 +180,7 @@ keys and payloads too.
 |---|---|
 | 128-bit CompactPilot | [D32 probes](../key-widths/index.qmd) improved in 47 of 48 cases across 100,000 to 50 million keys on Broadwell Xeon, Cortex-X925 and Zen 4. On Cortex-X925, slot calculation improved by 2.80× and checked hits by 1.55×. |
 | 64-bit CompactPilot | On Cortex-X925, AES improved a compiled dependent chain by 1.83× and D32 slots by 1.05×. On Zen 4 with AVX-512, the default mapping was 1.05–1.17× faster on D32 and chain probes. |
-| Long shared-prefix strings | In the [LLVM symbol study](../strings-and-prefixes/index.qmd#sec-phstring-aes), `PH_STRING_CREATE_FLAG_AES` sped up 95%-miss `PhStringFindBatch` queries by 2.02–3.06×. Hit-heavy scans of long strings could slow down on Broadwell. |
+| Long shared-prefix strings | In the [LLVM symbol study](../strings-and-prefixes/index.qmd#sec-phstring-aes), setting `Aes` in `PH_STRING_CREATE_FLAGS` sped up 95%-miss `PhStringFindBatch` queries by 2.02–3.06×. Hit-heavy scans of long strings could slow down on Broadwell. |
 
 : CPU-specific comparisons with each mode's default mapping. {#tbl-when-to-use-cpu-aes}
 

@@ -205,18 +205,18 @@ The rules in this section hold for every interface built on the native online li
 | Call | Constant | Value | Covers |
 |---|---|---|---|
 | `PhOnlineJitGetHashAbiVersion()` | `PH_ONLINE_JIT_HASH_ABI_VERSION` | 3 | The meaning of `PH_ONLINE_JIT_HASH_FUNCTION` values, and of the seeds, masks and geometry in `PH_ONLINE_JIT_TABLE_INFO` and `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`. |
-| `PhOnlineRawdogGetHashAbiVersion()` | `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` | 2 | The meaning of `PH_ONLINE_RAWDOG_HASH_FUNCTION` values. |
+| `PhOnlineRawdogGetHashAbiVersion()` | `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` | 3 | `PH_ONLINE_RAWDOG_HASH_FUNCTION` values and the flags pointer in `PhOnlineRawdogCreateTable32Ex`. |
 | `PhWasmGetAbiVersion()` | | 1 | The WebAssembly exports, `PH_WASM_TABLE_DESCRIPTOR` and the `.phwasm1` bundle layout. |
 
 : ABI version calls. {#tbl-api-abi}
 
-Compare the call's result with the header constant once, at load time, whenever the library and the caller can come from different builds: a dynamically loaded library, a prebuilt SDK, a foreign-language binding. A mismatch means a hash ID or a descriptor field can mean something different on the two sides. A table would still build and then return wrong slots.
+Compare the call's result with the header constant once, at load time, whenever the library and the caller can come from different builds: a dynamically loaded library, a prebuilt SDK, a foreign-language binding. Reject a mismatch before creating a table. A different ABI can change hash IDs, descriptor fields or the calling convention.
 
 Several layers already perform this check:
 
 | Layer | Check |
 |---|-----|
-| Python package | Calls `PhOnlineJitGetHashAbiVersion` when it loads the library and refuses a library that lacks the call. |
+| Python package | Checks `PhOnlineJitGetHashAbiVersion` or `PhOnlineRawdogGetHashAbiVersion` for the selected interface and rejects a missing or mismatched version. |
 | Rust crate | Checks in `Context::new` and returns `Error::IncompatibleAbi`. |
 | `static_mphf_ref::make` | Rejects a descriptor whose `HashAbiVersion` differs from the header's. |
 | PhDict image | Records the hash ABI in its header. `PhDictOpenBuffer` and `PhDictOpenFile` return `PH_DICT_INVALID_IMAGE` for a different value. |
