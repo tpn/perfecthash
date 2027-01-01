@@ -519,13 +519,27 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
   const PH_ONLINE_JIT_VERIFY invalid[] = {
       {size - 1, 0, count, ordered, nullptr, nullptr, nullptr},
       {size, 1, count, ordered, nullptr, nullptr, nullptr},
-      {size, 0, 0, ordered, nullptr, nullptr, cold},
       {size, 0, count - 1, ordered, nullptr, nullptr, nullptr},
       {size, 0, count, nullptr, rows, nullptr, nullptr},
       {size, 0, count, ordered, nullptr, entries, nullptr},
       {size, 0, count, nullptr, rows, entries, nullptr}};
   for (const auto &bad : invalid) {
     EXPECT_EQ(lookup(raw, input, 1, &bad, &output), E_INVALIDARG);
+  }
+
+  //
+  // Valid tables are nonempty. Give a private copy and its verifier the
+  // same zero count so the size mismatch check cannot mask a tag read.
+  //
+
+  if (pilot) {
+    auto EmptyTable = *raw;
+    auto EmptyPilot = *raw->PilotTable;
+    PH_ONLINE_JIT_VERIFY Empty{size, 0, 0, ordered, nullptr, nullptr, cold};
+
+    EmptyPilot.NumberOfKeys = 0;
+    EmptyTable.PilotTable = &EmptyPilot;
+    EXPECT_EQ(lookup(&EmptyTable, input, 1, &Empty, &output), E_INVALIDARG);
   }
 
   struct ExtendedVerifier {

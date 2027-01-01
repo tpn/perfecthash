@@ -6003,6 +6003,7 @@ typedef struct _PH_LOOKUP_BLOCK {
     } Pending;
     uint32_t Slots[PH_LOOKUP_BLOCK_SIZE];
     uint32_t Selection;
+    uint32_t Reserved;
 } PH_LOOKUP_BLOCK, *PPH_LOOKUP_BLOCK;
 
 static
