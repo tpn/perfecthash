@@ -299,7 +299,7 @@ VerifyExactHitRates(
     constexpr uint32_t Canary = 0xBEEFCAFEu;
     constexpr size_t Capacity = 1025;
     const bool ReturnRows = Layout.Rows || Layout.Entries;
-    std::array<Key, Capacity> Probes;
+    std::vector<Key> Probes(Capacity);
     std::array<uint32_t, Capacity> Expected;
     std::array<uint32_t, Capacity + 2> Output;
     size_t Index;
