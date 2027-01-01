@@ -17,6 +17,7 @@ Abstract:
 #pragma once
 
 #include "stdafx.h"
+#include <stdint.h>
 
 //
 // The input belongs to the caller. Reverse assignment writes labels
