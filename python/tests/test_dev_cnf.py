@@ -134,6 +134,11 @@ def test_flag_bitfield_union() -> None:
     ]
     assert cnf.check_source(source) == expected
     assert cnf.check_source("\ufeff" + source.replace("\n", "\r\n")) == expected
+    mixed = cnf.check_source("int Value;\n#define PH_FLAG_TEST 1u")
+    assert [(v.line, v.rule) for v in mixed] == [
+        (1, "file-banner"),
+        (2, "flag-bitfield-union"),
+    ]
 
 
 def test_flag_macro_tokens() -> None:
@@ -242,6 +247,9 @@ def test_flag_policy_in_all_lint_modes(tmp_path: Path) -> None:
         "src/PerfectHash/ExtractArg.c",
         "tests/Other/Test.c",
         "include/Other/PerfectHashCompat.h",
+        "sdk/Client.c",
+        "install/Tool.c",
+        "src/build-tools/Options.h",
     ]
     ignored = [
         "include/PerfectHash/PerfectHashCompat.h",
@@ -440,7 +448,16 @@ def test_target_source_directory_without_git(
         "build/_deps/googletest-src/include/gtest/internal/gtest-port.h",
         '#define GTEST_FLAG_PREFIX_ "gtest_"\n',
     )
-    for prefix in ("install", ".perfecthash-prefix"):
+    for prefix in (
+        "install",
+        ".perfecthash-prefix",
+        "sdk",
+        "build/install",
+        "build/prefix",
+        "build/python-prefix",
+        "build-cpu/python-prefix",
+        "out/release/example/full/linux/install",
+    ):
         _write(
             tmp_path,
             f"{prefix}/include/PerfectHash/PerfectHashCompat.h",

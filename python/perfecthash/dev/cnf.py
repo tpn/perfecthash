@@ -494,13 +494,25 @@ _LEGACY = frozenset(
 _VENDOR_DIRS = frozenset(
     {"_deps", "vendor", "vendored", "third_party", "thirdparty", "third-party"}
 )
+_INSTALL_ROOTS = (
+    "build/",
+    "build-",
+    "install/",
+    ".perfecthash-prefix/",
+    "out/",
+    "sdk/",
+)
 
 
 def is_source(path: str) -> bool:
     """Accept C files and headers except generated or third-party sources."""
+    # Source archives can contain local SDK installs. Skip the copied
+    # header tree under the documented prefixes, keeping client code in scope.
+    if path.startswith(_INSTALL_ROOTS) and "/include/PerfectHash/" in path:
+        return False
     return (
         path.endswith((".c", ".h"))
-        and not path.startswith(("examples/", "install/", ".perfecthash-prefix/"))
+        and not path.startswith("examples/")
         and not path.endswith("RawCString.h")
         and path
         not in {
