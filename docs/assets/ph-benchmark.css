@@ -259,6 +259,10 @@ html[data-bs-theme="dark"] .ph-bench-suite-tab[aria-pressed="true"] {
   margin-top: 0;
 }
 
+.ph-bench-run-output > * + * {
+  margin-top: 0.9rem;
+}
+
 @media (max-width: 1259px) {
   .ph-bench-config-split {
     grid-template-columns: minmax(0, 1fr);
@@ -920,14 +924,14 @@ html[data-bs-theme="dark"] .ph-bench-code-chip-fixed {
   color: var(--phb-accent);
 }
 
-/* Hero KPI Cards & Results Provenance Strip */
+/* Hero KPI Cards, Results Provenance Strip & Official Fleet Dot-Strip */
 .ph-bench-results-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.45rem 0.75rem;
-  margin-bottom: 0.7rem;
+  margin-bottom: 0.65rem;
   padding: 0.48rem 0.75rem;
   border-radius: 9px;
   background: var(--phb-panel);
@@ -939,11 +943,20 @@ html[data-bs-theme="dark"] .ph-bench-code-chip-fixed {
 .ph-bench-results-meta-title {
   color: var(--phb-muted);
   min-width: 0;
+  flex: 1 1 220px;
   overflow-wrap: anywhere;
 }
 
 .ph-bench-results-meta-title strong {
   color: var(--phb-text);
+}
+
+.ph-bench-results-meta-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-left: auto;
 }
 
 .ph-bench-results-stale {
@@ -962,6 +975,219 @@ html[data-bs-theme="dark"] .ph-bench-code-chip-fixed {
   display: none;
 }
 
+.ph-bench-meta-submit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0.26rem 0.72rem;
+  border: none;
+  border-radius: 7px;
+  background: var(--phb-accent);
+  color: #ffffff;
+  font-family: var(--phb-heading-font);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 5px rgba(11, 114, 133, 0.22);
+  transition: opacity 0.14s ease, transform 0.08s ease;
+}
+
+body.quarto-dark .ph-bench-meta-submit-btn,
+html[data-bs-theme="dark"] .ph-bench-meta-submit-btn {
+  color: #0b1220;
+}
+
+.ph-bench-meta-submit-btn:hover {
+  opacity: 0.92;
+}
+
+.ph-bench-meta-submit-btn:active {
+  transform: scale(0.99);
+}
+
+.ph-bench-fleet-slot {
+  margin-bottom: 0.7rem;
+}
+
+.ph-bench-fleet-slot:empty {
+  display: none;
+}
+
+.ph-bench-fleet-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+  padding: 0.56rem 0.78rem;
+  border-radius: 10px;
+  background: var(--phb-panel);
+  border: 1px solid var(--phb-border);
+}
+
+.ph-bench-fleet-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.38rem 0.65rem;
+  font-size: 0.79rem;
+  line-height: 1.35;
+}
+
+.ph-bench-fleet-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  min-width: 0;
+}
+
+.ph-bench-fleet-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.14rem 0.54rem;
+  border-radius: 999px;
+  border: 1px solid var(--phb-accent);
+  background: var(--phb-accent-soft);
+  color: var(--phb-accent-strong);
+  font-family: var(--phb-heading-font);
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+body.quarto-dark .ph-bench-fleet-badge,
+html[data-bs-theme="dark"] .ph-bench-fleet-badge {
+  color: var(--phb-accent);
+}
+
+.ph-bench-fleet-badge-podium {
+  border-color: var(--phb-highlight);
+  background: var(--phb-highlight-soft);
+  color: var(--phb-highlight);
+}
+
+body.quarto-dark .ph-bench-fleet-badge-podium,
+html[data-bs-theme="dark"] .ph-bench-fleet-badge-podium {
+  color: var(--phb-highlight);
+}
+
+.ph-bench-fleet-badge-tie {
+  border-color: var(--phb-warn);
+  background: var(--phb-warn-bg);
+  color: var(--phb-warn);
+}
+
+body.quarto-dark .ph-bench-fleet-badge-tie,
+html[data-bs-theme="dark"] .ph-bench-fleet-badge-tie {
+  color: var(--phb-warn);
+}
+
+.ph-bench-fleet-context {
+  color: var(--phb-muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ph-bench-fleet-context strong {
+  color: var(--phb-text);
+  font-weight: 600;
+}
+
+.ph-bench-fleet-link {
+  font-family: var(--phb-mono-font);
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--phb-accent-strong);
+  text-decoration: none;
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+body.quarto-dark .ph-bench-fleet-link,
+html[data-bs-theme="dark"] .ph-bench-fleet-link {
+  color: var(--phb-accent);
+}
+
+.ph-bench-fleet-link:hover,
+.ph-bench-fleet-link:focus-visible {
+  text-decoration: underline;
+}
+
+.ph-bench-fleet-track-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ph-bench-fleet-bound {
+  flex: 0 0 auto;
+  font-family: var(--phb-mono-font);
+  font-size: 0.71rem;
+  color: var(--phb-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ph-bench-fleet-track {
+  position: relative;
+  flex: 1 1 auto;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--phb-bg);
+  border: 1px solid var(--phb-border);
+  min-width: 96px;
+}
+
+.ph-bench-fleet-dot {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--phb-muted);
+  opacity: 0.52;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+}
+
+.ph-bench-fleet-dot-tie {
+  width: 13px;
+  height: 13px;
+  background: transparent;
+  border: 2px solid var(--phb-warn);
+  opacity: 0.95;
+  box-sizing: border-box;
+}
+
+.ph-bench-fleet-pin {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--phb-accent);
+  box-shadow: 0 0 0 3px var(--phb-accent-soft);
+  transform: translate(-50%, -50%);
+  z-index: 2;
+}
+
+.ph-bench-fleet-pin-podium {
+  background: var(--phb-highlight);
+  box-shadow: 0 0 0 3px var(--phb-highlight-soft);
+}
+
+.ph-bench-fleet-pin-tie {
+  width: 7px;
+  height: 7px;
+  background: var(--phb-warn);
+  box-shadow: none;
+}
+
 .ph-bench-kpis {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -969,7 +1195,7 @@ html[data-bs-theme="dark"] .ph-bench-code-chip-fixed {
   margin-top: 1.2rem;
 }
 
-.ph-bench-results-meta + .ph-bench-kpis {
+.ph-bench-results-meta ~ .ph-bench-kpis {
   margin-top: 0;
 }
 
@@ -1918,5 +2144,15 @@ html[data-bs-theme="dark"] .ph-bench-code-subpill[aria-pressed="true"] {
     padding: 0.36rem 0.42rem;
     font-size: 0.77rem;
     text-align: center;
+  }
+
+  .ph-bench-meta-submit-btn {
+    min-height: 38px;
+    padding: 0.34rem 0.78rem;
+    font-size: 0.8rem;
+  }
+
+  .ph-bench-fleet-strip {
+    padding: 0.52rem 0.68rem;
   }
 }
