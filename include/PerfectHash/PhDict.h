@@ -9,8 +9,9 @@ Module Name:
 
 Abstract:
 
-    Immutable, relocatable CompactPilot dictionaries. Open reads only the
-    header. Keep borrowed bytes and file contents stable until close.
+    Immutable, relocatable CompactPilot dictionaries. Open checks the
+    header and any version 3 exception index. Keep borrowed bytes and
+    file contents stable until close.
     The header checksum does not authenticate or validate the payload.
 
 --*/
@@ -44,6 +45,20 @@ typedef const PH_DICT *PCPH_DICT;
 #define PH_DICT_LAYOUT_PACKED         2u
 #define PH_DICT_LAYOUT_COMPACT12      3u
 #define PH_DICT_LAYOUT_QUOTIENT_TAG8  4u
+
+//
+// Version 3. One byte of each reversible key delta doubles as a tag.
+// The remaining bytes share a record with the narrow unsigned row.
+// A sparse set of large deltas may use a separate full-key table.
+// Split views require PH_DICT_LAYOUT_SPLIT.
+//
+// Inspired by Ashton Six, "A Hash Table for Data-Intensive Work"
+// (IkeaHT, Consurgent, December 2026), drawing on Cleary (1984),
+// Ross (2004, selection vectors) and Zukowski et al. (2006, PFOR).
+// https://consurgent.net/blog/2026-12-31-a-hash-table-for-data-intensive-work/
+//
+
+#define PH_DICT_LAYOUT_BYTEPACKED     5u
 
 //
 // Build copies nonempty distinct keys and optional rows. NULL Rows

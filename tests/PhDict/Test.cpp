@@ -84,6 +84,7 @@ extern "C" int32_t __wrap_PhOnlineJitOpen(PH_ONLINE_JIT_CONTEXT **Context)
 // Inject a partial failure in the second block during build or lookup.
 // Use the real batch routine for other blocks.
 static bool TestRetry;
+static bool CorruptSlots;
 static unsigned BatchCalls;
 extern "C" int32_t __real_PhOnlineJitIndex64Batch(
     PH_ONLINE_JIT_TABLE *, const uint64_t *, size_t, uint32_t *);
@@ -92,11 +93,17 @@ extern "C" int32_t __wrap_PhOnlineJitIndex64Batch(
     PH_ONLINE_JIT_TABLE *Table, const uint64_t *Keys, size_t Count,
     uint32_t *Slots)
 {
+    int32_t Status;
+
     if (TestRetry && ++BatchCalls == 2 && Count) {
         Slots[0] = UINT32_MAX;
         return -1;
     }
-    return __real_PhOnlineJitIndex64Batch(Table, Keys, Count, Slots);
+    Status = __real_PhOnlineJitIndex64Batch(Table, Keys, Count, Slots);
+    if (CorruptSlots && !Status && Count > 1) {
+        Slots[0] = Slots[1];
+    }
+    return Status;
 }
 #endif
 
@@ -207,7 +214,7 @@ void CheckHeader(Image Data, size_t Header)
         Reject(Copy.data(), Copy.size());
     };
     RejectField(0, 0);            // Magic
-    RejectField(8, 3);            // Version
+    RejectField(8, 4);            // Version
     RejectField(12, 0x04030201);  // Endian
     RejectField(16, 1);           // Hash ABI
     for (size_t Offset : {20, 24, 28, 32, 36, 48}) {
@@ -216,7 +223,32 @@ void CheckHeader(Image Data, size_t Header)
     }
     if (Header == 128) {
         RejectField(56, UINT32_MAX);  // Unknown layout
-        RejectField(60, 1);           // Reserved
+        if (Read<uint32_t>(Data.data() + 8) == 3) {
+            const auto Width = Data[6] == '3' ? 4u : 8u;
+            RejectField(8, 2);
+            RejectField(56, PH_DICT_LAYOUT_QUOTIENT_TAG8);
+            RejectField(60, Width);
+            RejectField(60, UINT32_MAX);
+            RejectField(64, 0);
+            RejectField(64, 5);
+            if (Width == 4) {
+                RejectField(72, 1);
+            }
+            {
+                Image Copy = Data;
+                Put(Copy, 68, Width == 4 ? uint64_t(UINT32_MAX) : UINT64_MAX);
+                Sign(Copy, Header);
+                Reject(Copy.data(), Copy.size());
+            }
+            RejectField(76, UINT32_MAX);
+            for (size_t Offset = 80; Offset < 120; Offset += 4) {
+                RejectField(Offset, 1);
+            }
+        } else {
+            RejectField(8, 3);
+            RejectField(56, PH_DICT_LAYOUT_BYTEPACKED);
+            RejectField(60, 1);           // Reserved
+        }
     } else {
         RejectField(4, 0x32335443);   // No PHDICT32 v1
         // The two-part fixture would have identical array lengths if
@@ -412,22 +444,43 @@ bool CheckImportAndD32(const std::vector<Key> &Keys)
     return Available;
 }
 
+//
+// Reconstruct the on-disk permutation independently of the reader.
+//
+uint64_t
+MixedDelta(
+    _In_ uint64_t Delta,
+    _In_ uint64_t Seed,
+    _In_ size_t Bytes
+    )
+{
+    const auto Mask = UINT64_MAX >> (64 - 8 * Bytes);
+    const auto Shift = 4 * Bytes;
+    const auto X = (Delta ^ Seed) & Mask;
+    const auto Y = ((X ^ (X >> Shift)) * 0xbf58476d1ce4e5b9ull) & Mask;
+    return Y ^ (Y >> Shift);
+}
+
 template<class Key>
 void CheckWire(PhDict::Span Bytes, uint32_t Layout,
                const std::vector<Key> &Keys)
 {
     const auto *Base = Bytes.Data;
+    const bool Narrow = Layout == PH_DICT_LAYOUT_BYTEPACKED;
     CHECK(Bytes.Size >= 128);
     CHECK(reinterpret_cast<uintptr_t>(Base) % 64 == 0);
     CHECK(!std::memcmp(Base, sizeof(Key) == 4 ? "PHDICT32" : "PHDICT64", 8));
-    CHECK(Read<uint32_t>(Base + 8) == 2);
+    CHECK(Read<uint32_t>(Base + 8) == (Narrow ? 3u : 2u));
     CHECK(Read<uint32_t>(Base + 20) == Keys.size());
     CHECK(Read<uint64_t>(Base + 48) == Bytes.Size);
     CHECK(Read<uint32_t>(Base + 56) == Layout);
-    const bool Tagged = Layout == PH_DICT_LAYOUT_QUOTIENT_TAG8;
-    const bool Split = Tagged || Layout == PH_DICT_LAYOUT_SPLIT;
-    const size_t Stride = Split ? sizeof(Key) :
-        (Layout == PH_DICT_LAYOUT_PACKED ? 2 * sizeof(Key) : sizeof(Key) + 4);
+    const bool Split = Layout == PH_DICT_LAYOUT_QUOTIENT_TAG8 ||
+                       Layout == PH_DICT_LAYOUT_SPLIT;
+    const bool Tagged = Narrow || Layout == PH_DICT_LAYOUT_QUOTIENT_TAG8;
+    const size_t Width = Narrow ? (Keys.size() == 1 ? 0 : sizeof(Key) - 1) :
+                                  sizeof(Key);
+    const size_t Stride = Split ? Width :
+        (Layout == PH_DICT_LAYOUT_PACKED ? 2 * Width : Width + 4);
     const size_t Parts = Read<uint32_t>(Base + 24);
     const size_t Buckets = Read<uint32_t>(Base + 28);
     const size_t Remaps = Read<uint32_t>(Base + 36);
@@ -435,17 +488,27 @@ void CheckWire(PhDict::Span Bytes, uint32_t Layout,
     const size_t Tags = Align(128 + 4 * Remaps + Parts * Buckets);
     const size_t Start = Tagged ? Align(Tags + Keys.size()) : Tags;
     const size_t End = Start + Stride * Keys.size();
-    const size_t Rows = Split ? Align(End) : Start + sizeof(Key);
+    const size_t Rows = Split ? Align(End) : Start + Width;
     const size_t Length = Split ? Rows + 4 * Keys.size() : End;
     CHECK(Bytes.Size == ((Length + 4095) & ~size_t(4095)));
     for (size_t Index = 0; Index < Keys.size(); ++Index) {
-        const auto Value = Read<Key>(Base + Start + Stride * Index);
+        const auto *Record = Base + Start + Stride * Index;
         const size_t RowOffset = Rows + (Split ? 4 : Stride) * Index;
         const auto Row = Read<uint32_t>(Base + RowOffset);
         const auto Id = UINT32_MAX - 1 - Row;
-        CHECK(Id < Keys.size() && Keys[Id] == Value);
-        if (Tagged) {
-            CHECK(Base[Tags + Index] == PH_ONLINE_JIT_TAG8(Value));
+        CHECK(Id < Keys.size());
+        if (Narrow) {
+            const auto Seed = Read<uint64_t>(Base + 40);
+            const auto Mixed = MixedDelta(Keys[Id], Seed, Width + 1);
+            uint64_t Stored = 0;
+            std::memcpy(&Stored, Record, Width);
+            CHECK(Base[Tags + Index] == uint8_t(Mixed));
+            CHECK(Stored == (Mixed >> 8));
+        } else {
+            CHECK(Read<Key>(Record) == Keys[Id]);
+            if (Tagged) {
+                CHECK(Base[Tags + Index] == PH_ONLINE_JIT_TAG8(Keys[Id]));
+            }
         }
     }
     // Fuzz the remaps and pilots without touching the verification
@@ -466,10 +529,10 @@ void CheckWire(PhDict::Span Bytes, uint32_t Layout,
                   Result[Index] == UINT32_MAX - 1 - Index);
         }
     }
-    if (Tagged) {
+    if (Tagged && Width) {
         // Even a matching tag cannot substitute for full verification.
+        const Key First = Keys[UINT32_MAX - 1 - Read<uint32_t>(Base + Rows)];
         std::memcpy(Copy.data(), Base, Tags);
-        const Key First = Read<Key>(Base + Start);
         Copy[Start] ^= 1;
         CHECK(PhDict::OpenBuffer(Copy.data(), Copy.size()).Find(First) ==
               PhDict::Miss);
@@ -481,9 +544,324 @@ void CheckWire(PhDict::Span Bytes, uint32_t Layout,
 }
 
 template<class Key>
+void
+CheckByteWidths(
+    void
+    )
+{
+    const Key Base = Key(0x100000017ull);
+
+    for (uint32_t Count : {1u, 2u, 31u, 32u, 33u, 255u, 256u, 257u,
+                           4096u, 100000u}) {
+        for (unsigned Bytes = 1; Bytes <= sizeof(Key); ++Bytes) {
+            const auto Mask = UINT64_MAX >> (64 - Bytes * 8);
+            std::vector<Key> Keys(Count);
+            std::vector<uint32_t> Output(Count);
+            const Key Misses[] = {
+                Key(Base - 1),
+                Bytes < sizeof(Key) ? Key(Base + Mask + 1) : Key(-1)
+            };
+            uint32_t MissRows[2];
+
+            if (Count - 1 > Mask || (Count == 1 && Bytes > 1)) {
+                continue;
+            }
+            //
+            // Populate the upper half of each span after the minimum.
+            // With 256 one-byte keys every possible tag must be usable.
+            //
+            for (uint32_t Index = 0; Index < Count; ++Index) {
+                const auto Bias = Index && Bytes > 1 ? Mask / 2 : 0;
+                Keys[Index] = Key(Base + Bias + Index);
+            }
+            for (uint32_t Limit : {0u, 255u, 65535u, 16777215u,
+                                   UINT32_MAX - 1}) {
+                const auto Max = Limit ? Limit : Count - 1;
+                const auto RowBytes = Max <= 255 ? 1u : Max <= 65535 ? 2u :
+                                      Max <= 16777215 ? 3u : 4u;
+
+                const auto Expected = [=] {
+                    std::vector<uint32_t> Rows(Count);
+
+                    for (uint32_t Index = 0; Index < Count; ++Index) {
+                        Rows[Index] = Limit ? Limit - Index % (Limit + 1) :
+                                              Index;
+                    }
+                    return Rows;
+                }();
+                auto Dict = PhDict::Build(Keys.data(), Count,
+                                          PH_DICT_LAYOUT_BYTEPACKED,
+                                          Limit ? Expected.data() : nullptr);
+                const auto *Data = Dict.Bytes().Data;
+                CHECK(Read<uint32_t>(Data + 8) == 3);
+                CHECK(Read<uint32_t>(Data + 56) == PH_DICT_LAYOUT_BYTEPACKED);
+                CHECK(Read<uint32_t>(Data + 60) == Bytes - 1);
+                CHECK(Read<uint32_t>(Data + 64) == RowBytes);
+                CHECK(Read<uint64_t>(Data + 68) == Base);
+                CHECK(Read<uint32_t>(Data + 76) == 0);
+                Dict.FindBatch(Keys.data(), Count, Output.data());
+                CHECK(Output == Expected);
+                for (uint32_t Index = 0; Index < Count; ++Index) {
+                    CHECK(Dict.Find(Keys[Index]) == Expected[Index]);
+                }
+                Dict.FindBatch(Misses, 2, MissRows);
+                CHECK(MissRows[0] == PhDict::Miss);
+                CHECK(MissRows[1] == PhDict::Miss);
+                CHECK(Dict.Find(Misses[0]) == PhDict::Miss);
+                CHECK(Dict.Find(Misses[1]) == PhDict::Miss);
+            }
+        }
+    }
+}
+
+//
+// Import only the index to prove that each absent query really does hit
+// a slot of the requested kind with an identical tag.
+//
+template<class Key>
+void
+CheckCollisions(
+    _In_ const PhDict &Dict,
+    _In_ const uint8_t *Tags,
+    _In_ const uint8_t *Bitmap
+    )
+{
+    const auto *Data = Dict.Bytes().Data;
+    const auto Base = Read<uint64_t>(Data + 68);
+    const auto Seed = Read<uint64_t>(Data + 40);
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
+    PH_ONLINE_JIT_TABLE *Table = nullptr;
+    Key Misses[4]{};
+    uint32_t Output[4];
+
+    D.SizeOfStruct = sizeof(D);
+    D.Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    D.HashAbiVersion = PH_ONLINE_JIT_HASH_ABI_VERSION;
+    D.Info.KeySizeInBytes = D.Info.OriginalKeySizeInBytes = sizeof(Key);
+    D.Info.AssignedElementSizeInBytes = 1;
+    D.Info.NumberOfKeys = Read<uint32_t>(Data + 20);
+    D.NumParts = Read<uint32_t>(Data + 24);
+    D.Info.HashMask = Read<uint32_t>(Data + 28);
+    D.SlotsPerPart = Read<uint32_t>(Data + 32);
+    D.RemapCount = Read<uint32_t>(Data + 36);
+    D.Info.Seed1 = uint32_t(Seed);
+    D.Info.Seed2 = uint32_t(Seed >> 32);
+    D.TableDataSizeInBytes = 4 * D.RemapCount + D.NumParts * D.Info.HashMask;
+    D.Info.NumberOfTableElements = D.TableDataSizeInBytes;
+    CHECK(PhOnlineJitImportCompactPilot(&D, Data + 128,
+                                       D.TableDataSizeInBytes, &Table) == 0);
+    //
+    // Search both sides of the frame for each slot kind. All the
+    // in-band probes use odd deltas, while all stored deltas are even.
+    //
+    for (unsigned Kind = 0; Kind < 4; ++Kind) {
+        const bool Outside = Kind >= 2;
+
+        for (unsigned Index = 0; Index < 1000000; ++Index) {
+            const auto Query = Outside ? Key(Key(-1) - 100000 - Index) :
+                                         Key(Base + 2 * Index + 1);
+            const auto Tag = Outside ? PH_ONLINE_JIT_TAG8(Query) :
+                                uint8_t(MixedDelta(Query - Base, Seed, 3));
+            uint32_t Slot;
+
+            if constexpr (sizeof(Key) == 4) {
+                CHECK(PhOnlineJitIndex32(Table, Query, &Slot) == 0);
+            } else {
+                CHECK(PhOnlineJitIndex64(Table, Query, &Slot) == 0);
+            }
+            CHECK(Slot < D.Info.NumberOfKeys);
+            if (((Bitmap[Slot / 8] >> (Slot % 8)) & 1u) == (Kind & 1u) &&
+                Tags[Slot] == Tag) {
+                Misses[Kind] = Query;
+                break;
+            }
+        }
+    }
+    PhOnlineJitReleaseTable(Table);
+    Dict.FindBatch(Misses, 4, Output);
+    for (unsigned Index = 0; Index < 4; ++Index) {
+        CHECK(Misses[Index] && Dict.Find(Misses[Index]) == PhDict::Miss);
+        CHECK(Output[Index] == PhDict::Miss);
+    }
+}
+
+template<class Key>
+void
+CheckExceptions(
+    _In_ uint32_t Outliers
+    )
+{
+    constexpr uint32_t Count = 100000;
+    constexpr Key Base = Key(0x1234000000000017ull);
+    const auto Keys = [=] {
+        std::vector<Key> Input(Count);
+
+        for (uint32_t Index = 0; Index < Count; ++Index) {
+            Input[Index] = Index < Outliers ? Key(-1) - Index :
+                                              Base + 2 * (Index - Outliers);
+        }
+        return Input;
+    }();
+    std::vector<uint32_t> Output(Count);
+    auto Dict = PhDict::Build(Keys.data(), Count, PH_DICT_LAYOUT_BYTEPACKED);
+    const auto ImageBytes = Dict.Bytes();
+    const auto *Data = ImageBytes.Data;
+    const auto Seed = Read<uint64_t>(Data + 40);
+    const auto Align = [](size_t N) { return (N + 63) & ~size_t(63); };
+    const size_t Tags = Align(128 + 4 * Read<uint32_t>(Data + 36) +
+                              Read<uint32_t>(Data + 24) *
+                              Read<uint32_t>(Data + 28));
+    const size_t Payload = Align(Tags + Count);
+    const size_t Bitmap = Align(Payload + 5 * Count);
+    const size_t Table = Bitmap + 8 * ((Count + 63) / 64);
+    const size_t End = Table + Outliers * (4 + sizeof(Key));
+    size_t Patch = Table;
+    Image Copy(ImageBytes.Size + 1);
+
+    CHECK(Read<uint32_t>(Data + 60) == 2);
+    CHECK(Read<uint32_t>(Data + 64) == 3);
+    CHECK(Read<uint64_t>(Data + 68) == Base);
+    CHECK(Read<uint32_t>(Data + 76) == Outliers);
+    CHECK(ImageBytes.Size == ((End + 4095) & ~size_t(4095)));
+    for (uint32_t Slot = 0; Slot < Count; ++Slot) {
+        const auto *Record = Data + Payload + Slot * 5;
+        const auto Flag = (Data[Bitmap + Slot / 8] >> (Slot % 8)) & 1u;
+        uint32_t Row = 0;
+        std::memcpy(&Row, Record + 2, 3);
+        CHECK(Row < Count && Flag == (Row < Outliers));
+        if (Flag) {
+            CHECK(Patch < End && Read<uint32_t>(Data + Patch) == Slot);
+            CHECK(Read<Key>(Data + Patch + 4) == Keys[Row]);
+            CHECK(Data[Tags + Slot] == PH_ONLINE_JIT_TAG8(Keys[Row]));
+            Patch += 4 + sizeof(Key);
+        } else {
+            const auto Mixed = MixedDelta(Keys[Row] - Base, Seed, 3);
+            CHECK(Data[Tags + Slot] == uint8_t(Mixed));
+            CHECK(Read<uint16_t>(Record) == (Mixed >> 8));
+        }
+    }
+    CHECK(Patch == End);
+
+    std::memcpy(Copy.data() + 1, Data, ImageBytes.Size);
+    {
+        auto Borrowed = PhDict::OpenBuffer(Copy.data() + 1, ImageBytes.Size);
+        for (bool Compile : {false, true}) {
+            if (Compile) {
+                CHECK(Borrowed.Compile() == CheckImportAndD32(Keys));
+            }
+            Borrowed.FindBatch(Keys.data(), Count, Output.data());
+            for (uint32_t Index = 0; Index < Count; ++Index) {
+                CHECK(Output[Index] == Index);
+                CHECK(Borrowed.Find(Keys[Index]) == Index);
+            }
+            if (Outliers == 2000) {
+                CheckCollisions<Key>(Borrowed, Data + Tags, Data + Bitmap);
+            }
+        }
+    }
+
+    Copy.assign(Data, Data + ImageBytes.Size);
+    Put(Copy, 76, Outliers - 1);
+    Sign(Copy, 128);
+    Reject(Copy.data(), Copy.size());
+    Copy.assign(Data, Data + ImageBytes.Size);
+    Copy[Bitmap] ^= 1;
+    Reject(Copy.data(), Copy.size());
+    Copy[Bitmap] ^= 1;
+    // Padding after the last bitmap bit must be clear.
+    Copy[Table - 1] ^= 0x80;
+    Reject(Copy.data(), Copy.size());
+    Copy[Table - 1] ^= 0x80;
+    Copy[Tags + Read<uint32_t>(Data + Table)] ^= 1;
+    Reject(Copy.data(), Copy.size());
+    Copy.assign(Data, Data + ImageBytes.Size);
+    Put(Copy, Table + 4, Base);
+    Reject(Copy.data(), Copy.size());
+    Copy.assign(Data, Data + ImageBytes.Size);
+    Put(Copy, Table, Count);
+    Reject(Copy.data(), Copy.size());
+    Put(Copy, Table, Read<uint32_t>(Data + Table + 4 + sizeof(Key)));
+    Reject(Copy.data(), Copy.size());
+    Copy.assign(Data, Data + ImageBytes.Size);
+    {
+        const auto First = Copy.begin() + Table;
+        const auto Second = First + 4 + sizeof(Key);
+        std::swap_ranges(First, Second, Second);
+        Reject(Copy.data(), Copy.size());
+    }
+    {
+        Image Short(Data, Data + End - 1);
+        Put(Short, 48, uint64_t(Short.size()));
+        Sign(Short, 128);
+        Reject(Short.data(), Short.size());
+    }
+}
+
+//
+// A smaller unrounded length does not justify an exception section
+// that saves no pages. Also check both sides of the outlier limit.
+//
+
+void
+CheckFrameChoice(
+    void
+    )
+{
+    for (unsigned Count : {100u, 4096u}) {
+        std::vector<uint64_t> Keys(Count);
+
+        for (unsigned Tail : {Count / 20, Count / 20 + 1}) {
+            for (unsigned Index = 0; Index < Count; Index++) {
+                Keys[Index] = Index < Tail ? UINT64_MAX - Index : Index;
+            }
+            auto Dict = PhDict::Build(Keys.data(), Count,
+                                      PH_DICT_LAYOUT_BYTEPACKED);
+            const auto *Data = Dict.Bytes().Data;
+            const bool Patched = Count == 4096 && Tail <= Count / 20;
+            CHECK(Read<uint32_t>(Data + 76) == (Patched ? Tail : 0));
+            CHECK(Read<uint32_t>(Data + 60) == (Patched ? 1u : 7u));
+        }
+    }
+}
+
+//
+// Exercise the large-image scatter, including a partial final group.
+// Even a successful index batch can return the next key's valid slot.
+//
+
+void
+CheckScatter(
+    void
+    )
+{
+    constexpr size_t Count = 400003;
+    std::vector<uint64_t> Keys(Count);
+    std::vector<uint32_t> Output(Count);
+
+    for (size_t Index = 0; Index < Count; Index++) {
+        Keys[Index] = Index * UINT64_C(0x9e3779b97f4a7c15);
+    }
+    auto Dict = PhDict::Build(Keys.data(), Count, PH_DICT_LAYOUT_BYTEPACKED);
+    CHECK(Dict.Bytes().Size > 4u * 1024u * 1024u);
+    Dict.FindBatch(Keys.data(), Count, Output.data());
+    for (size_t Index = 0; Index < Count; Index++) {
+        CHECK(Output[Index] == Index);
+    }
+#ifdef PH_DICT_TEST_RETRY
+    PH_DICT *Bad = nullptr;
+    CorruptSlots = true;
+    CHECK(PhDictBuild64(Keys.data(), nullptr, Count,
+                        PH_DICT_LAYOUT_BYTEPACKED, &Bad) ==
+          PH_DICT_BUILD_FAILED && !Bad);
+    CorruptSlots = false;
+#endif
+}
+
+template<class Key>
 void RoundTrip(const char *Path)
 {
-    constexpr size_t Count = 523;
+    // Cross the small-image boundary for every layout and leave a tail.
+    constexpr size_t Count = 4099;
     std::vector<Key> Keys;
     std::vector<uint32_t> Rows;
     std::vector<Key> Queries;
@@ -523,7 +901,8 @@ void RoundTrip(const char *Path)
     const bool D32 = CheckImportAndD32(Keys);
     for (uint32_t Layout : {PH_DICT_LAYOUT_SPLIT, PH_DICT_LAYOUT_PACKED,
                             PH_DICT_LAYOUT_COMPACT12,
-                            PH_DICT_LAYOUT_QUOTIENT_TAG8}) {
+                            PH_DICT_LAYOUT_QUOTIENT_TAG8,
+                            PH_DICT_LAYOUT_BYTEPACKED}) {
         auto Built = PhDict::Build(Keys.data(), Count, Layout, Rows.data());
         Verify(Built);
         const auto Bytes = Built.Bytes();
@@ -622,7 +1001,7 @@ void RoundTrip(const char *Path)
         CHECK(std::filesystem::remove(Name));
         CHECK(PhDictOpenFile(Path, &Bad) != 0 && !Bad);
 
-        // Build the smallest v2 image with a non-ordinal payload.
+        // Build the smallest image with a non-ordinal payload.
         auto Single = PhDict::Build(Keys.data(), 1, Layout, Rows.data());
         CheckWire<Key>(Single.Bytes(), Layout, {Keys.front()});
         Single.WriteFile(Path);
@@ -643,6 +1022,14 @@ void RoundTrip(const char *Path)
 int main() try
 {
     CHECK(TestPhDictC() == 0);
+    CheckByteWidths<uint32_t>();
+    CheckByteWidths<uint64_t>();
+    CheckFrameChoice();
+    CheckScatter();
+    for (uint32_t Count : {100u, 2000u}) {
+        CheckExceptions<uint32_t>(Count);
+        CheckExceptions<uint64_t>(Count);
+    }
 #ifdef PH_DICT_TEST_RETRY
     {
         const uint32_t Keys[] = {7, 23, 42};
