@@ -52,9 +52,10 @@ Standalone headers put the unsigned word first. Check pointer direction
 and nullability, e.g. `_In_opt_ PCPH_*_FLAGS` or `_Out_ PPH_*_FLAGS`.
 Structs embed `PH_*_FLAGS Flags;`. When converting `PerfectHashWasm.h`,
 allow `PH_WASM_FLAGS` by value only for `PhWasmSolveChm01`,
-`PhWasmBuildChm01FromSeeds` and `PhWasmBuildChm01FromSeedsEx`. Check that
-a nonzero JS flag arrives as bits in a scalar `i32`. An indirect argument
-has the same WebAssembly signature.
+`PhWasmBuildChm01FromSeeds` and `PhWasmBuildChm01FromSeedsEx`. Check for
+Clang's `transparent_union` on the wasm32 C union with `AsULong` first.
+Require a JS test that checks the effect of a nonzero flag. An `i32`
+parameter can also carry an address.
 
 Review the following areas when the diff touches them.
 

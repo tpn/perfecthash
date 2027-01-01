@@ -44,8 +44,9 @@ Check touched .c and .h files, generated C templates and C-style CUDA kernels.
   Pass pointers, e.g. _In_opt_ PCPH_*_FLAGS or _Out_ PPH_*_FLAGS. Embed
   PH_*_FLAGS Flags; in structs. When converting PerfectHashWasm.h, allow
   PH_WASM_FLAGS by value only for PhWasmSolveChm01, PhWasmBuildChm01FromSeeds
-  and PhWasmBuildChm01FromSeedsEx. Verify a nonzero JS flag arrives as a
-  scalar word. An i32 parameter can also carry an address.
+  and PhWasmBuildChm01FromSeedsEx. Check for Clang's transparent_union with
+  AsULong first in the wasm32 C build and a JS test that checks the effect
+  of a nonzero flag. An i32 parameter can also carry an address.
 - Declare locals and loop counters at block start (-Wdeclaration-after-statement).
 - Put qualifiers, return type and function name on separate lines at column 0.
   Indent SAL parameters and the closing ) four spaces. Start the function body

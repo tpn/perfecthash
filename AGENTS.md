@@ -20,9 +20,10 @@ Apply these rules to C, headers, generated C templates and C-style CUDA kernels.
 - Pass flags by pointer, e.g. `_In_opt_ PCPH_*_FLAGS` for optional input or
   `_Out_ PPH_*_FLAGS` for required output. Embed `PH_*_FLAGS Flags;` in structs.
 - Only three freestanding WebAssembly JS exports may take `PH_WASM_FLAGS`
-  by value when converted. Preserve the scalar `i32` flag word for
-  `PhWasmSolveChm01`, `PhWasmBuildChm01FromSeeds` and
-  `PhWasmBuildChm01FromSeedsEx`. See [Flag bitfield unions][flags].
+  by value when converted. For `PhWasmSolveChm01`, `PhWasmBuildChm01FromSeeds`
+  and `PhWasmBuildChm01FromSeedsEx`, use Clang's `transparent_union` in the
+  wasm32 C build so the `i32` carries the bits. An ordinary union can pass
+  an address. See [Flag bitfield unions][flags].
 - Declare locals and loop counters at the top of the block. Keep C clean
   under `-Wdeclaration-after-statement`.
 - Put qualifiers and return type on separate lines above the column-0 function

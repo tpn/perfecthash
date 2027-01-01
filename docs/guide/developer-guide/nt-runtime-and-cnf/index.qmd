@@ -45,7 +45,7 @@ Use a union for new flag sets and when converting an existing integer parameter 
 
 Name the remaining bits `Unused` or `Reserved` so the widths add up to the full word. Reject `Unused != 0` in the inline validator so an older library catches a request for a flag it cannot honor.
 
-**Inside the library.** With `PerfectHash.h`, use NT types and check the size against the whole word. This template uses a pointer to const and a `BOOLEAN` validator. Test the result directly. The older `VALIDATE_FLAGS` macro applies `FAILED` to an `HRESULT`, as returned by `IsValidFileLoadFlags`.
+**Inside the library.** With `PerfectHash.h`, use NT types and check the size against the whole word. This template uses a pointer to const and a `BOOLEAN` validator. Test the result directly. The older `VALIDATE_FLAGS` macro expects an `HRESULT`, as returned by `IsValidFileLoadFlags`. It would accept `FALSE` because `FAILED(0)` is false.
 
 ```c
 typedef union _PH_LOAD_FLAGS {
@@ -154,7 +154,9 @@ Use `_Out_ PPH_LOAD_FLAGS Flags` for output or `_Out_opt_` if the caller can omi
 
 **WebAssembly.** When converting integer flags in `PerfectHashWasm.h`, only three freestanding `PH_WASM_EXPORT` entry points may take `_In_ PH_WASM_FLAGS Flags` by value in C. They are `PhWasmSolveChm01`, `PhWasmBuildChm01FromSeeds` and `PhWasmBuildChm01FromSeedsEx`.
 
-The JavaScript ABI must carry the bits in one scalar `i32`. Clang can pass a by-value union indirectly on wasm32. The address also has type `i32`. If that happens, use an export adapter to copy the incoming word into `Flags.AsULong` and validate `&Flags`. Test the effect of a nonzero flag from JavaScript, such as `Bipartite` (bit 0). Embed `PH_WASM_FLAGS Flags;` in `PH_WASM_BUNDLE_HEADER` and `PH_WASM_TABLE_DESCRIPTOR`.
+JavaScript passes the flag word in one `i32`. On wasm32, Clang can pass an ordinary union by address even when C takes it by value. That address also has type `i32`. For the freestanding Clang C build, put `__attribute__((transparent_union))` between `union` and `_PH_WASM_FLAGS`. Clang then uses the calling convention of the first member, `uint32_t AsULong;`. Keep the plain union declaration for native builds.
+
+Validate `&Flags` and test the effect of a nonzero flag from JavaScript, such as `Bipartite` (bit 0). Embed `PH_WASM_FLAGS Flags;` in `PH_WASM_BUNDLE_HEADER` and `PH_WASM_TABLE_DESCRIPTOR`. The by-value parameter exception ends at the JS boundary.
 
 ### A routine in full {#sec-cnf-routine}
 
