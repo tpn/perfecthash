@@ -183,7 +183,7 @@ PhWasmByteOffsetFromPointer(
 
 const void *
 PhWasmPointerFromByteOffset(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_ uint32_t ByteOffset
     )
 {
@@ -315,7 +315,7 @@ PhWasmByteOffsetFromPointer(
 static
 const void *
 PhWasmPointerFromByteOffset(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_ uint32_t ByteOffset
     )
 {
@@ -1079,7 +1079,7 @@ PH_WASM_INLINE
 void
 PhWasmChm01VerticesForHash(
     _In_ uint32_t HashFunctionId,
-    _In_ uint32_t Flags,
+    _In_ PCPH_WASM_FLAGS Flags,
     _In_ uint32_t Key,
     _In_ uint32_t Seed1,
     _In_ uint32_t Seed2,
@@ -1108,7 +1108,7 @@ PhWasmChm01VerticesForHash(
     Seed3Byte2 = (Seed3 >> 8u) & 0x1Fu;
     Seed3Byte3 = (Seed3 >> 16u) & 0x1Fu;
 
-    if ((Flags & PH_WASM_FLAG_FASTRANGE) != 0u) {
+    if (Flags->FastRange) {
         switch (HashFunctionId) {
             case PhWasmHashMultiplyShiftR:
                 U1 = PhWasmRotr32(Key * Seed1, Seed3Byte1);
@@ -1146,7 +1146,7 @@ PhWasmChm01VerticesForHash(
         return;
     }
 
-    Bank2Base = ((Flags & PH_WASM_FLAG_BIPARTITE) != 0u) ? (HashMask + 1u) : 0u;
+    Bank2Base = Flags->Bipartite ? (HashMask + 1u) : 0u;
     switch (HashFunctionId) {
         case PhWasmHashMultiplyShiftR:
             V1 = ((Key * Seed1) >> Seed3Byte1) & HashMask;
@@ -1185,7 +1185,7 @@ void
 PhWasmDrawChm01Seeds(
     _Inout_ uint64_t *Rng,
     _In_ uint32_t HashFunctionId,
-    _In_ uint32_t Flags,
+    _In_ PCPH_WASM_FLAGS Flags,
     _In_ uint32_t HashShift,
     _In_ uint32_t Attempt,
     _Out_ uint32_t *OutSeed1,
@@ -1216,7 +1216,7 @@ PhWasmDrawChm01Seeds(
     Seed4 = (uint32_t)DrawB;
     Seed5 = (uint32_t)(DrawB >> 32u);
 
-    RawFallback = ((Flags & PH_WASM_FLAG_DISABLE_ODD) != 0u) ||
+    RawFallback = Flags->DisableOdd ||
                   (Attempt >= 64u && ((Attempt & 3u) == 3u));
 
     if (!RawFallback) {
@@ -1230,14 +1230,14 @@ PhWasmDrawChm01Seeds(
         // singly-even on even attempts so 0x80000000 cannot form a guaranteed
         // self-loop across two odd multipliers sharing the same right shift.
         //
-        if ((Flags & (PH_WASM_FLAG_BIPARTITE | PH_WASM_FLAG_FASTRANGE)) == 0u &&
+        if (!Flags->Bipartite && !Flags->FastRange &&
             HashFunctionId == PhWasmHashMultiplyShiftRX &&
             ((Attempt & 1u) == 0u)) {
             Seed2 = (Seed2 & ~3u) | 2u;
         }
     }
 
-    if ((Flags & PH_WASM_FLAG_FASTRANGE) != 0u) {
+    if (Flags->FastRange) {
         Byte1 = 1u + ((uint32_t)(DrawC & 0xFFu) % 31u);
         Byte2 = 1u + ((uint32_t)((DrawC >> 8u) & 0xFFu) % 31u);
         Byte3 = 1u + ((uint32_t)((DrawC >> 16u) & 0xFFu) % 31u);
@@ -1251,7 +1251,7 @@ PhWasmDrawChm01Seeds(
         Byte1 = (uint32_t)(DrawC & 0xFFu) % (HashShift + 1u);
         Byte2 = (uint32_t)((DrawC >> 8u) & 0xFFu) % (HashShift + 1u);
         if (!RawFallback &&
-            (Flags & PH_WASM_FLAG_BIPARTITE) == 0u &&
+            !Flags->Bipartite &&
             Byte1 == Byte2) {
             Byte2 = (Byte2 + 1u) % (HashShift + 1u);
         }
@@ -1267,7 +1267,7 @@ PhWasmDrawChm01Seeds(
         } else {
             Byte2 = 1u + ((uint32_t)((DrawC >> 8u) & 0xFFu) % 31u);
             Byte3 = 1u + ((uint32_t)((DrawC >> 16u) & 0xFFu) % 31u);
-            if ((Flags & PH_WASM_FLAG_BIPARTITE) == 0u && Byte3 == Byte2) {
+            if (!Flags->Bipartite && Byte3 == Byte2) {
                 Byte3 = (Byte3 % 31u) + 1u;
             }
         }
@@ -1293,7 +1293,7 @@ PhWasmSolveChm01Internal(
     _In_ uint32_t NumberOfKeys,
     _In_ uint32_t KeySizeInBytes,
     _In_ uint32_t HashFunctionId,
-    _In_ uint32_t Flags,
+    _In_ PCPH_WASM_FLAGS InputFlags,
     _In_ uint32_t MaxSolveAttempts,
     _In_ uint64_t RngSeed,
     _In_ uint32_t OverrideBank1Elements,
@@ -1304,11 +1304,7 @@ PhWasmSolveChm01Internal(
 {
     uint32_t BaseHeapMark;
     uint32_t ScratchHeapMark;
-    uint32_t EffectiveFlags;
-    uint32_t UsingFastRange;
-    uint32_t UsingBipartite;
-    uint32_t UsingCacheSkew;
-    uint32_t UsingAssigned16;
+    PH_WASM_FLAGS Flags;
     uint32_t NumberOfEdges;
     uint32_t NumberOfVertices;
     uint32_t Bank1Elements;
@@ -1363,7 +1359,8 @@ PhWasmSolveChm01Internal(
     }
     *OutTable = NULL;
 
-    if (Keys == NULL || NumberOfKeys == 0u ||
+    if (!IsValidPhWasmFlags(InputFlags) ||
+        Keys == NULL || NumberOfKeys == 0u ||
         NumberOfKeys > PH_WASM_MAX_KEYS ||
         (KeySizeInBytes != 4u && KeySizeInBytes != 8u)) {
         return PhWasmStatusInvalidArg;
@@ -1373,19 +1370,17 @@ PhWasmSolveChm01Internal(
         return PhWasmStatusUnsupportedHash;
     }
 
-    EffectiveFlags = Flags;
-    UsingCacheSkew = ((EffectiveFlags & PH_WASM_FLAG_CACHE_SKEW) != 0u);
-    if (UsingCacheSkew) {
-        EffectiveFlags |= PH_WASM_FLAG_FASTRANGE;
+    Flags = *InputFlags;
+    Flags.EmbeddedKeys = 0u;
+    Flags.Keys64Bit = (KeySizeInBytes == 8u);
+    Flags.KeysDownsized = Flags.Keys64Bit;
+    if (Flags.CacheSkew) {
+        Flags.FastRange = 1u;
     }
-    UsingFastRange = ((EffectiveFlags & PH_WASM_FLAG_FASTRANGE) != 0u);
-    if (UsingFastRange) {
-        EffectiveFlags |= PH_WASM_FLAG_BIPARTITE;
-    }
-    UsingBipartite = ((EffectiveFlags & PH_WASM_FLAG_BIPARTITE) != 0u);
 
-    if (UsingFastRange) {
-        UsingAssigned16 = (NumberOfKeys <= 65536u) ? 1u : 0u;
+    if (Flags.FastRange) {
+        Flags.Bipartite = 1u;
+        Flags.Assigned16 = (NumberOfKeys <= 65536u);
         if (OverrideBank1Elements != 0u || OverrideBank2Elements != 0u) {
             if (OverrideBank1Elements == 0u ||
                 OverrideBank2Elements == 0u ||
@@ -1402,22 +1397,22 @@ PhWasmSolveChm01Internal(
             Bank2Elements = OverrideBank2Elements;
         } else {
             Bank1Elements = PhWasmComputeInitialFastRangeHalf(NumberOfKeys);
-            if (UsingAssigned16) {
+            if (Flags.Assigned16) {
                 Bank1Elements = PhWasmAlignUp32(Bank1Elements, 32u);
             }
             Bank2Elements = Bank1Elements;
-            if (UsingCacheSkew) {
-                Bank1Elements = PhWasmSkewBank(Bank1Elements, UsingAssigned16);
+            if (Flags.CacheSkew) {
+                Bank1Elements = PhWasmSkewBank(Bank1Elements, Flags.Assigned16);
             }
         }
         NumberOfEdges = NumberOfKeys;
         NumberOfVertices = Bank1Elements + Bank2Elements;
         HashShift = 0u;
         HashMask = 0u;
-        IndexMask = UsingAssigned16 ? 0x0000FFFFu : 0xFFFFFFFFu;
+        IndexMask = Flags.Assigned16 ? 0x0000FFFFu : 0xFFFFFFFFu;
     } else {
         if (OverrideBank1Elements != 0u || OverrideBank2Elements != 0u) {
-            if (UsingBipartite) {
+            if (Flags.Bipartite) {
                 if (OverrideBank1Elements < 8u ||
                     OverrideBank1Elements != OverrideBank2Elements ||
                     OverrideBank1Elements < NumberOfKeys ||
@@ -1445,10 +1440,10 @@ PhWasmSolveChm01Internal(
             return PhWasmStatusInvalidArg;
         }
         NumberOfVertices = NumberOfEdges << 1u;
-        UsingAssigned16 = ((NumberOfVertices - 1u) <= 0xFFFFu &&
-                           NumberOfEdges <= 0x8000u &&
-                           NumberOfKeys <= 0x7FFFu) ? 1u : 0u;
-        if (UsingBipartite) {
+        Flags.Assigned16 = ((NumberOfVertices - 1u) <= 0xFFFFu &&
+                            NumberOfEdges <= 0x8000u &&
+                            NumberOfKeys <= 0x7FFFu);
+        if (Flags.Bipartite) {
             Bank1Elements = NumberOfVertices >> 1u;
             Bank2Elements = Bank1Elements;
             HashShift = 32u - PhWasmCtz32(Bank1Elements);
@@ -1471,14 +1466,7 @@ PhWasmSolveChm01Internal(
         }
     }
 
-    if (UsingAssigned16) {
-        EffectiveFlags |= PH_WASM_FLAG_ASSIGNED16;
-        AssignedBytes = 2u;
-    } else {
-        EffectiveFlags &= ~PH_WASM_FLAG_ASSIGNED16;
-        AssignedBytes = 4u;
-    }
-
+    AssignedBytes = Flags.Assigned16 ? 2u : 4u;
     TableBytes64 = (uint64_t)NumberOfVertices * (uint64_t)AssignedBytes;
     if (TableBytes64 > (uint64_t)UINT32_MAX) {
         return PhWasmStatusInvalidArg;
@@ -1509,11 +1497,10 @@ PhWasmSolveChm01Internal(
 
     DownsizeBitmap = 0ULL;
     if (KeySizeInBytes == 8u) {
-        EffectiveFlags |= PH_WASM_FLAG_KEYS_64BIT | PH_WASM_FLAG_KEYS_DOWNSIZED;
         Status = PhWasmFindDownsizeBitmap64(
             (const uint64_t *)Keys,
             NumberOfKeys,
-            UsingBipartite ? 0u : 1u,
+            Flags.Bipartite ? 0u : 1u,
             RngSeed,
             WorkKeys32,
             &DownsizeBitmap
@@ -1523,7 +1510,6 @@ PhWasmSolveChm01Internal(
             return Status;
         }
     } else {
-        EffectiveFlags &= ~(PH_WASM_FLAG_KEYS_64BIT | PH_WASM_FLAG_KEYS_DOWNSIZED);
         PhWasmCopyMemory(WorkKeys32, Keys, (size_t)NumberOfKeys * sizeof(uint32_t));
         SortBuf = (uint32_t *)PhWasmAlloc(NumberOfKeys * sizeof(uint32_t), 8u);
         SortScratch = (uint32_t *)PhWasmAlloc(NumberOfKeys * sizeof(uint32_t), 8u);
@@ -1532,7 +1518,7 @@ PhWasmSolveChm01Internal(
             return PhWasmStatusOutOfMemory;
         }
         for (Index = 0u; Index < NumberOfKeys; Index++) {
-            if (!UsingBipartite && WorkKeys32[Index] == 0u) {
+            if (!Flags.Bipartite && WorkKeys32[Index] == 0u) {
                 PhWasmRewindHeap(BaseHeapMark);
                 return PhWasmStatusZeroKeyUnsupported;
             }
@@ -1578,7 +1564,7 @@ PhWasmSolveChm01Internal(
             PhWasmDrawChm01Seeds(
                 &Rng,
                 HashFunctionId,
-                EffectiveFlags,
+                &Flags,
                 HashShift,
                 Attempt,
                 &Seed1,
@@ -1596,7 +1582,7 @@ PhWasmSolveChm01Internal(
         for (Index = 0u; Index < NumberOfKeys; Index++) {
             PhWasmChm01VerticesForHash(
                 HashFunctionId,
-                EffectiveFlags,
+                &Flags,
                 WorkKeys32[Index],
                 Seed1,
                 Seed2,
@@ -1679,7 +1665,7 @@ PhWasmSolveChm01Internal(
             Visited[CurrentV] = 1u;
         }
 
-        if (UsingAssigned16) {
+        if (Flags.Assigned16) {
             Out16 = (uint16_t *)TableData;
             for (Index = 0u; Index < NumberOfVertices; Index++) {
                 Out16[Index] = (uint16_t)AssignedTemp[Index];
@@ -1695,7 +1681,7 @@ PhWasmSolveChm01Internal(
         PhWasmZeroMemory(Table, sizeof(*Table));
         Table->AlgorithmId = PhWasmAlgorithmChm01;
         Table->HashFunctionId = HashFunctionId;
-        Table->Flags = EffectiveFlags & ~0x80000000u;
+        Table->Flags = Flags;
         Table->KeySizeInBytes = 4u;
         Table->OriginalKeySizeInBytes = KeySizeInBytes;
         Table->AssignedElementSizeInBytes = AssignedBytes;
@@ -1734,7 +1720,7 @@ PhWasmSolveChm01(
     _In_ uint32_t NumberOfKeys,
     _In_ uint32_t KeySizeInBytes,
     _In_ uint32_t HashFunctionId,
-    _In_ uint32_t Flags,
+    _In_ PH_WASM_FLAGS Flags,
     _In_ uint32_t MaxSolveAttempts,
     _In_ uint64_t RngSeed,
     _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
@@ -1745,7 +1731,7 @@ PhWasmSolveChm01(
         NumberOfKeys,
         KeySizeInBytes,
         HashFunctionId,
-        Flags,
+        &Flags,
         MaxSolveAttempts,
         RngSeed,
         0u,
@@ -1761,7 +1747,7 @@ PhWasmBuildChm01FromSeeds(
     _In_ uint32_t NumberOfKeys,
     _In_ uint32_t KeySizeInBytes,
     _In_ uint32_t HashFunctionId,
-    _In_ uint32_t Flags,
+    _In_ PH_WASM_FLAGS Flags,
     _In_ uint32_t Seed1,
     _In_ uint32_t Seed2,
     _In_ uint32_t Seed3,
@@ -1783,7 +1769,7 @@ PhWasmBuildChm01FromSeeds(
         NumberOfKeys,
         KeySizeInBytes,
         HashFunctionId,
-        Flags,
+        &Flags,
         1u,
         0ULL,
         0u,
@@ -1799,7 +1785,7 @@ PhWasmBuildChm01FromSeedsEx(
     _In_ uint32_t NumberOfKeys,
     _In_ uint32_t KeySizeInBytes,
     _In_ uint32_t HashFunctionId,
-    _In_ uint32_t Flags,
+    _In_ PH_WASM_FLAGS Flags,
     _In_ uint32_t Bank1Elements,
     _In_ uint32_t Bank2Elements,
     _In_ uint32_t Seed1,
@@ -1823,7 +1809,7 @@ PhWasmBuildChm01FromSeedsEx(
         NumberOfKeys,
         KeySizeInBytes,
         HashFunctionId,
-        Flags,
+        &Flags,
         1u,
         0ULL,
         Bank1Elements,
@@ -2555,7 +2541,7 @@ PhWasmSolveCompactPilot(
         PhWasmZeroMemory(Table, sizeof(*Table));
         Table->AlgorithmId = PhWasmAlgorithmCompactPilot;
         Table->HashFunctionId = PhWasmHashNull;
-        Table->Flags = (KeySizeInBytes == 8u) ? PH_WASM_FLAG_KEYS_64BIT : 0u;
+        Table->Flags.Keys64Bit = (KeySizeInBytes == 8u);
         Table->KeySizeInBytes = KeySizeInBytes;
         Table->OriginalKeySizeInBytes = KeySizeInBytes;
         Table->AssignedElementSizeInBytes = 1u;
@@ -2586,17 +2572,41 @@ PhWasmSolveCompactPilot(
 //
 // .phwasm1 binary bundle serialization and deserialization.
 //
+// Solvers fill in implied layout bits.  A stored table must already have
+// them so loading and exporting agree on the bank geometry.
+//
+
+static
+int
+IsValidPhWasmTableFlags(
+    _In_ uint32_t AlgorithmId,
+    _In_ PCPH_WASM_FLAGS Flags
+    )
+{
+    if (!IsValidPhWasmFlags(Flags)) {
+        return 0;
+    }
+
+    if (AlgorithmId == PhWasmAlgorithmChm01 &&
+        ((Flags->CacheSkew && !Flags->FastRange) ||
+         (Flags->FastRange && !Flags->Bipartite))) {
+        return 0;
+    }
+
+    return 1;
+}
 
 uint32_t
 PhWasmExportBundleSize(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_ uint32_t IncludeKeys
     )
 {
     uint32_t TablePayloadBytes;
     uint32_t KeysPayloadBytes;
 
-    if (Table == NULL) {
+    if (Table == NULL ||
+        !IsValidPhWasmTableFlags(Table->AlgorithmId, &Table->Flags)) {
         return 0u;
     }
 
@@ -2626,7 +2636,7 @@ PhWasmExportBundleSize(
 
 uint32_t
 PhWasmExportBundle(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_opt_ const void *Keys,
     _In_ uint32_t IncludeKeys,
     _Out_writes_bytes_(BufferSizeInBytes) uint8_t *OutBuffer,
@@ -2672,8 +2682,8 @@ PhWasmExportBundle(
     Header.Version = PH_WASM_BUNDLE_VERSION;
     Header.AlgorithmId = Table->AlgorithmId;
     Header.HashFunctionId = Table->HashFunctionId;
-    Header.Flags = (Table->Flags & ~PH_WASM_FLAG_EMBEDDED_KEYS) |
-                   (IncludeKeys ? PH_WASM_FLAG_EMBEDDED_KEYS : 0u);
+    Header.Flags = Table->Flags;
+    Header.Flags.EmbeddedKeys = (IncludeKeys != 0u);
     Header.KeySizeInBytes = Table->KeySizeInBytes;
     Header.OriginalKeySizeInBytes = Table->OriginalKeySizeInBytes;
     Header.AssignedElementSizeInBytes = Table->AssignedElementSizeInBytes;
@@ -2781,6 +2791,7 @@ PhWasmLoadBundle(
     PhWasmCopyMemory(&Header, BundleBytes, sizeof(Header));
     if (Header.Magic != PH_WASM_BUNDLE_MAGIC ||
         Header.Version != PH_WASM_BUNDLE_VERSION ||
+        !IsValidPhWasmTableFlags(Header.AlgorithmId, &Header.Flags) ||
         Header.NumberOfKeys == 0u ||
         (Header.OriginalKeySizeInBytes != 4u && Header.OriginalKeySizeInBytes != 8u)) {
         return PhWasmStatusCorruptBundle;
@@ -2797,11 +2808,11 @@ PhWasmLoadBundle(
         return PhWasmStatusCorruptBundle;
     }
     if (Header.KeysPayloadBytes > 0u) {
-        if ((Header.Flags & PH_WASM_FLAG_EMBEDDED_KEYS) == 0u ||
+        if (!Header.Flags.EmbeddedKeys ||
             (uint64_t)Header.KeysPayloadBytes != ExpectedKeysBytes64) {
             return PhWasmStatusCorruptBundle;
         }
-    } else if ((Header.Flags & PH_WASM_FLAG_EMBEDDED_KEYS) != 0u) {
+    } else if (Header.Flags.EmbeddedKeys) {
         return PhWasmStatusCorruptBundle;
     }
     ExpectedTotal = (uint32_t)sizeof(Header) +
@@ -2861,8 +2872,8 @@ PhWasmLoadBundle(
             Header.NumberOfKeys >= Header.NumberOfTableElements ||
             (Header.AssignedElementSizeInBytes != 2u &&
              Header.AssignedElementSizeInBytes != 4u) ||
-            (((Header.Flags & PH_WASM_FLAG_ASSIGNED16) != 0u) !=
-             (Header.AssignedElementSizeInBytes == 2u)) ||
+            Header.Flags.Assigned16 !=
+                (Header.AssignedElementSizeInBytes == 2u) ||
             (Header.AssignedElementSizeInBytes == 2u &&
              Header.NumberOfKeys > 65536u)) {
             PhWasmRewindHeap(BaseHeapMark);
@@ -2886,9 +2897,8 @@ PhWasmLoadBundle(
             return PhWasmStatusCorruptBundle;
         }
 
-        if ((Header.Flags & PH_WASM_FLAG_FASTRANGE) != 0u) {
-            if ((Header.Flags & PH_WASM_FLAG_BIPARTITE) == 0u ||
-                Header.Bank1Elements == 0u ||
+        if (Header.Flags.FastRange) {
+            if (Header.Bank1Elements == 0u ||
                 Header.Bank2Elements == 0u ||
                 (uint64_t)Header.Bank1Elements + Header.Bank2Elements !=
                     (uint64_t)Header.NumberOfTableElements ||
@@ -2913,7 +2923,7 @@ PhWasmLoadBundle(
                 PhWasmRewindHeap(BaseHeapMark);
                 return PhWasmStatusCorruptBundle;
             }
-            if ((Header.Flags & PH_WASM_FLAG_BIPARTITE) != 0u) {
+            if (Header.Flags.Bipartite) {
                 if ((uint64_t)Header.Bank1Elements != BankCapacity64 ||
                     (uint64_t)Header.Bank2Elements != BankCapacity64 ||
                     BankCapacity64 * 2ULL !=
@@ -3010,7 +3020,7 @@ PhWasmLoadBundle(
 PH_WASM_INLINE
 uint32_t
 PhWasmCompactPilotLookupInline(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_ const uint8_t *Pilots,
     _In_ const uint32_t *Remap,
     _In_ uint64_t RawKey
@@ -3048,7 +3058,7 @@ PhWasmCompactPilotLookupInline(
 PH_WASM_INLINE
 uint32_t
 PhWasmChm01LookupDownsizedInline(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_ const void *TableData,
     _In_ uint32_t DownsizedKey
     )
@@ -3062,7 +3072,7 @@ PhWasmChm01LookupDownsizedInline(
 
     PhWasmChm01VerticesForHash(
         Table->HashFunctionId,
-        Table->Flags,
+        &Table->Flags,
         DownsizedKey,
         Table->Seed1,
         Table->Seed2,
@@ -3076,7 +3086,7 @@ PhWasmChm01LookupDownsizedInline(
         &V2
     );
 
-    if ((Table->Flags & PH_WASM_FLAG_ASSIGNED16) != 0u) {
+    if (Table->Flags.Assigned16) {
         Data16 = (const uint16_t *)TableData;
         Low = Data16[V1];
         High = Data16[V2];
@@ -3090,7 +3100,7 @@ PhWasmChm01LookupDownsizedInline(
 
 uint32_t
 PhWasmLookup32(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_ uint32_t Key
     )
 {
@@ -3115,7 +3125,7 @@ PhWasmLookup32(
 
 uint32_t
 PhWasmLookup64(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_ uint64_t Key
     )
 {
@@ -3144,7 +3154,7 @@ PhWasmLookup64(
 
 uint32_t
 PhWasmVerifyTable(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_ const void *Keys,
     _In_ uint32_t NumberOfKeys
     )
@@ -3166,7 +3176,7 @@ PhWasmVerifyTable(
 
     if (Table->AlgorithmId == PhWasmAlgorithmCompactPilot) {
         MaxIndexBound64 = (uint64_t)NumberOfKeys;
-    } else if ((Table->Flags & PH_WASM_FLAG_FASTRANGE) != 0u) {
+    } else if (Table->Flags.FastRange) {
         MaxIndexBound64 = (uint64_t)NumberOfKeys;
     } else {
         MaxIndexBound64 = (uint64_t)Table->IndexMask + 1ULL;
@@ -3210,7 +3220,7 @@ PhWasmVerifyTable(
 PH_WASM_NOINLINE
 uint32_t
 PhWasmBenchThroughput32(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_reads_(QueryCount) const uint32_t *Queries,
     _In_ uint32_t QueryCount,
     _In_ uint32_t Rounds
@@ -3262,7 +3272,7 @@ PhWasmBenchThroughput32(
 PH_WASM_NOINLINE
 uint32_t
 PhWasmBenchThroughput64(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_reads_(QueryCount) const uint64_t *Queries,
     _In_ uint32_t QueryCount,
     _In_ uint32_t Rounds
@@ -3320,7 +3330,7 @@ PhWasmBenchThroughput64(
 PH_WASM_NOINLINE
 uint32_t
 PhWasmBenchLatency32(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_reads_(QueryMask + 1u) const uint32_t *Queries,
     _In_ uint32_t QueryMask,
     _In_ uint32_t Steps
@@ -3365,7 +3375,7 @@ PhWasmBenchLatency32(
 PH_WASM_NOINLINE
 uint32_t
 PhWasmBenchLatency64(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_reads_(QueryMask + 1u) const uint64_t *Queries,
     _In_ uint32_t QueryMask,
     _In_ uint32_t Steps

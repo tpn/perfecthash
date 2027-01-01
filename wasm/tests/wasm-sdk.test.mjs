@@ -6,7 +6,9 @@
 // key/bundle parsers, and leaderboard exporters.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -17,6 +19,7 @@ import {
   EMPIRICAL_SOLVE_OBSERVATIONS,
   HASH_CATALOG,
   LAYOUT_CATALOG,
+  PH_WASM_FLAGS,
   PerfectHashWasmEngine,
   attemptsForTargetConfidence,
   compileRawDogWasmJit,
@@ -113,6 +116,174 @@ test("RawDog-WASM Scalar & SIMD128 parity across all 6 hashes and 4 layouts", as
   }
 });
 
+test("C and C++ callers agree with the WASM core on flag bits and calls", () => {
+  // Reuse the build tool's compiler and linker discovery, including overrides.
+  const python = process.platform === "win32" ? "python" : "python3";
+  const tools = JSON.parse(execFileSync(python, ["-c", [
+    "import json, sys",
+    "sys.path.insert(0, sys.argv[1])",
+    "from perfecthash.dev.wasm_build import discover_toolchain",
+    "print(json.dumps(discover_toolchain()))",
+  ].join("\n"), path.join(REPO_ROOT, "python")]));
+  const [ld, ...ldArgs] = tools.wasm_ld_cmd;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ph-wasm-flags-"));
+  const common = [
+    "--target=wasm32-unknown-unknown", "-O2", "-mbulk-memory", "-nostdlib",
+    "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-I", path.join(REPO_ROOT, "include"),
+  ];
+  const source = `
+#include <PerfectHash/PerfectHashWasm.h>
+
+#ifdef __cplusplus
+extern "C"
+#endif
+PH_WASM_EXPORT(CheckFlags)
+uint32_t
+CheckFlags(
+    _In_ uint32_t Word
+    )
+{
+    PH_WASM_FLAGS Flags = {0};
+    uint32_t Actual;
+    int Valid;
+
+    Valid = (Word < 256u);
+    Flags.AsULong = Word;
+    if (IsValidPhWasmFlags(&Flags) != Valid) {
+        return 0;
+    }
+    Flags.AsLong = (int32_t)Word;
+    if (IsValidPhWasmFlags(&Flags) != Valid) {
+        return 0;
+    }
+
+    Flags.AsULong = 0u;
+    Flags.Bipartite = (Word >> 0) & 1u;
+    Flags.FastRange = (Word >> 1) & 1u;
+    Flags.Assigned16 = (Word >> 2) & 1u;
+    Flags.CacheSkew = (Word >> 3) & 1u;
+    Flags.EmbeddedKeys = (Word >> 4) & 1u;
+    Flags.Keys64Bit = (Word >> 5) & 1u;
+    Flags.KeysDownsized = (Word >> 6) & 1u;
+    Flags.DisableOdd = (Word >> 7) & 1u;
+    Flags.Unused = Word >> 8;
+    __builtin_memcpy(&Actual, &Flags, sizeof(Actual));
+    return Actual == Word && IsValidPhWasmFlags(&Flags) == Valid;
+}
+
+#ifdef __cplusplus
+extern "C"
+#endif
+PH_WASM_EXPORT(CheckCalls)
+uint32_t
+CheckCalls(
+    _Out_writes_(3) PH_WASM_TABLE_DESCRIPTOR **Out
+    )
+{
+    const uint32_t Keys[] = {0, 11, 22, 33, 44, 55, 66, 77};
+    PH_WASM_FLAGS Flags = {0};
+    PCPH_WASM_TABLE_DESCRIPTOR Table;
+
+    //
+    // Exercise the C exports and C++ adapters through typed pointers.
+    //
+
+    __typeof__(&PhWasmSolveChm01) volatile Solve = &PhWasmSolveChm01;
+    __typeof__(&PhWasmBuildChm01FromSeeds) volatile Build =
+        &PhWasmBuildChm01FromSeeds;
+    __typeof__(&PhWasmBuildChm01FromSeedsEx) volatile BuildEx =
+        &PhWasmBuildChm01FromSeedsEx;
+
+    Flags.CacheSkew = 1;
+    Flags.DisableOdd = 1;
+    if (Solve(Keys, 8, 4, 2, Flags, 128, 9, Out)) {
+        return 1;
+    }
+    Table = *Out;
+    if (Build(
+            Keys, 8, 4, 2, Flags, Table->Seed1, Table->Seed2,
+            Table->Seed3, Table->Seed4, Table->Seed5, Out + 1)) {
+        return 2;
+    }
+    return BuildEx(
+        Keys, 8, 4, 2, Flags, Table->Bank1Elements, Table->Bank2Elements,
+        Table->Seed1, Table->Seed2, Table->Seed3, Table->Seed4, Table->Seed5,
+        Out + 2
+    );
+}
+`;
+  try {
+    const core = path.join(REPO_ROOT, "src", "PerfectHashWasm", "PerfectHashWasmCore.c");
+    const coreObj = path.join(dir, "core.o");
+    const callerObj = path.join(dir, "caller.o");
+    const module = path.join(dir, "check.wasm");
+    execFileSync(tools.clang, [...common, "-std=c11", "-c", core, "-o", coreObj]);
+    for (const std of ["c99", "c11", "c++17"]) {
+      const language = std === "c++17" ? "c++" : "c";
+      const strict = language === "c++" ? "-pedantic-errors" : "-Werror=declaration-after-statement";
+      execFileSync(tools.clang, [
+        ...common, "-x", language, `-std=${std}`, strict, "-c", "-", "-o", callerObj,
+      ], { input: source });
+      execFileSync(ld, [...ldArgs, "--no-entry", coreObj, callerObj, "-o", module]);
+      const bytes = fs.readFileSync(module);
+      const E = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+      for (let word = 0; word < 256; word++) assert.equal(E.CheckFlags(word), 1);
+      for (let bit = 8; bit < 32; bit++) assert.equal(E.CheckFlags(1 << bit), 1);
+      const out = E.PhWasmAlloc(12, 4);
+      assert.equal(E.CheckCalls(out), 0, std);
+      for (const table of new Uint32Array(E.memory.buffer, out, 3)) {
+        assert.equal(readTableDescriptor(E.memory.buffer, table).flags, 0x8f, std);
+      }
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("All three Chm01 exports take the flag word directly as an i32", async () => {
+  const { coreBytes } = loadEngineSyncParts();
+  const { E, memory } = await PerfectHashWasmEngine.create({ coreWasmSource: coreBytes });
+  const keys = new Uint32Array([0, 11, 22, 33, 44, 55, 66, 77]);
+  const ptr = E.PhWasmAlloc(keys.byteLength, 16);
+  new Uint32Array(memory.buffer, ptr, keys.length).set(keys);
+  const out = E.PhWasmAlloc(4, 4);
+  const args = [ptr, keys.length, 4, 2];
+  const flags = PH_WASM_FLAGS.CacheSkew | PH_WASM_FLAGS.DisableOdd;
+
+  // CacheSkew implies FastRange and Bipartite. The core also sets Assigned16.
+  function checkTable(status) {
+    assert.equal(status, 0);
+    const table = new DataView(memory.buffer).getUint32(out, true);
+    assert.equal(E.PhWasmVerifyTable(table, ptr, keys.length), 0);
+    const desc = readTableDescriptor(memory.buffer, table);
+    assert.equal(desc.flags, 0x8f);
+    return desc;
+  }
+
+  // Derive metadata from the keys and table even if the caller supplies it.
+  const metadata = PH_WASM_FLAGS.Assigned16 | PH_WASM_FLAGS.EmbeddedKeys |
+    PH_WASM_FLAGS.Keys64Bit | PH_WASM_FLAGS.KeysDownsized;
+  const d = checkTable(E.PhWasmSolveChm01(...args, flags | metadata, 128, 9n, out));
+  const seeds = [d.seed1, d.seed2, d.seed3, d.seed4, d.seed5];
+  const banks = [d.bank1Elements, d.bank2Elements];
+  checkTable(E.PhWasmBuildChm01FromSeeds(...args, flags, ...seeds, out));
+  checkTable(E.PhWasmBuildChm01FromSeedsEx(...args, flags, ...banks, ...seeds, out));
+
+  for (const invalid of [flags | 0x100, flags | 0x80000000]) {
+    for (const call of [
+      () => E.PhWasmSolveChm01(...args, invalid, 128, 9n, out),
+      () => E.PhWasmBuildChm01FromSeeds(...args, invalid, ...seeds, out),
+      () => E.PhWasmBuildChm01FromSeedsEx(...args, invalid, ...banks, ...seeds, out),
+    ]) {
+      const mark = E.PhWasmGetHeapMark();
+      new DataView(memory.buffer).setUint32(out, 0xffffffff, true);
+      assert.equal(call(), 1);
+      assert.equal(new DataView(memory.buffer).getUint32(out, true), 0);
+      assert.equal(E.PhWasmGetHeapMark(), mark);
+    }
+  }
+});
+
 test("64-bit DownsizeBitmap Chm01 and full-entropy 64-bit CompactPilot", async () => {
   const { coreBytes } = loadEngineSyncParts();
   const engine = await PerfectHashWasmEngine.create({ coreWasmSource: coreBytes });
@@ -132,6 +303,7 @@ test("64-bit DownsizeBitmap Chm01 and full-entropy 64-bit CompactPilot", async (
   assert.equal(E.PhWasmVerifyTable(chmPtr, k64Ptr, n64), 0);
   const chmDesc = readTableDescriptor(mem.buffer, chmPtr);
   assert.notEqual(chmDesc.downsizeBitmap, 0n);
+  assert.equal(chmDesc.flags, 0x67);
 
   const jit64 = compileRawDogWasmJit(chmDesc, mem);
   assert.equal(
@@ -147,6 +319,7 @@ test("64-bit DownsizeBitmap Chm01 and full-entropy 64-bit CompactPilot", async (
   const pilotPtr = new DataView(mem.buffer).getUint32(outPtr, true);
   assert.equal(E.PhWasmVerifyTable(pilotPtr, kFullPtr, nFull), 0);
   const pilotDesc = readTableDescriptor(mem.buffer, pilotPtr);
+  assert.equal(pilotDesc.flags, PH_WASM_FLAGS.Keys64Bit);
   assert.ok(
     pilotDesc.bitsPerKey > 2.3 && pilotDesc.bitsPerKey < 3.0,
     `Unexpected CompactPilot bits/key: ${pilotDesc.bitsPerKey}`
@@ -430,12 +603,35 @@ test("Hardened PhWasmLoadBundle rejects forged headers & keyless re-export clear
     return E.PhWasmLoadBundle(ptr, copy.byteLength, outPtr, outKeysPtr);
   }
 
+  // Stored Chm01 layouts need the implied bank bits. Exercise both
+  // dependencies and both ends of the unused field on load and export.
+  const flags = new DataView(validWithKeys.buffer).getUint32(16, true);
+  assert.equal(flags, 0x15);
+  const original = new DataView(mem.buffer).getUint32(descPtr + 8, true);
+  for (const invalid of [
+    flags | PH_WASM_FLAGS.CacheSkew,
+    (flags | PH_WASM_FLAGS.FastRange) & ~PH_WASM_FLAGS.Bipartite,
+    flags | 0x100,
+    flags | 0x80000000,
+  ]) {
+    assert.equal(tryLoadForged((dv) => dv.setUint32(16, invalid, true)), 7);
+    const view = new DataView(mem.buffer);
+    view.setUint32(descPtr + 8, invalid & ~PH_WASM_FLAGS.EmbeddedKeys, true);
+    assert.equal(E.PhWasmExportBundleSize(descPtr, 1), 0);
+    view.setUint32(wPtr, 0xffffffff, true);
+    assert.equal(E.PhWasmExportBundle(descPtr, kPtr, 1, bPtr, bSize, wPtr), 1);
+    assert.equal(view.getUint32(wPtr, true), 0);
+  }
+
+  new DataView(mem.buffer).setUint32(descPtr + 8, original, true);
+  assert.equal(E.PhWasmExportBundleSize(descPtr, 1), bSize);
+
   // 1. IndexMask overflow (0xfffffffd) -> status 7
   assert.equal(
     tryLoadForged((dv) => dv.setUint32(52, 0xfffffffd, true)),
     7
   );
-  // 2. Clear PH_WASM_FLAG_ASSIGNED16 (bit 0x4) while AssignedElementSizeInBytes == 2 -> status 7
+  // 2. Clear Assigned16 (bit 0x4) while AssignedElementSizeInBytes == 2 -> status 7
   assert.equal(
     tryLoadForged((dv) => dv.setUint32(16, dv.getUint32(16, true) & ~4, true)),
     7
@@ -461,7 +657,7 @@ test("Hardened PhWasmLoadBundle rejects forged headers & keyless re-export clear
     7
   );
 
-  // 6. Re-exporting a loaded bundle with IncludeKeys=0 must clear PH_WASM_FLAG_EMBEDDED_KEYS
+  // 6. Re-exporting a loaded bundle with IncludeKeys=0 must clear EmbeddedKeys
   const validPtr = E.PhWasmAlloc(validWithKeys.byteLength, 16);
   new Uint8Array(mem.buffer, validPtr, validWithKeys.byteLength).set(validWithKeys);
   assert.equal(

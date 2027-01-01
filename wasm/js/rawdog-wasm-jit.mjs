@@ -25,7 +25,7 @@ export const PH_HASH_IDS = Object.freeze({
 });
 
 /**
- * Table flag names mapped to `PH_WASM_FLAG_*` bits.
+ * Numeric masks for the named bits in the C `PH_WASM_FLAGS` union.
  * @type {Readonly<Record<string, number>>}
  */
 export const PH_WASM_FLAGS = Object.freeze({

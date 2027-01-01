@@ -652,7 +652,7 @@ Evaluates whether a `(datasetId, layoutId, hashFunctionId, maxSolveAttempts)` co
 | `PH_HASH_IDS`, `HASH_ID_BY_NAME` | Hash names mapped to IDs |
 | `HASH_NAME_BY_ID` | Hash IDs mapped to names |
 | `HASH_CATALOG` | One entry per hash with `id`, `name`, `shortName`, `seeds`, `defaultSolveAttempts` and `summary` |
-| `PH_WASM_FLAGS` | Flag names mapped to [`PH_WASM_FLAG_*`](#sec-wasm-flags) bits |
+| `PH_WASM_FLAGS` | Numeric masks for the named bits in the C [`PH_WASM_FLAGS`](#sec-wasm-flags) union |
 | `LAYOUT_CATALOG` | `fastrange`, `fastrange_skew`, `classic` and `bipartite`, each with `id`, `label`, `graphName` and `flags` |
 | `STATUS_MESSAGES` | Status values mapped to messages |
 | `BENCHMARK_PRESETS` | `quick`, `standard` and `thorough` timing settings |
@@ -676,6 +676,7 @@ Evaluates whether a `(datasetId, layoutId, hashFunctionId, maxSolveAttempts)` co
 | C type | WASM type | Host value |
 |:---|:---|:---|
 | `uint32_t` | `i32` | Unsigned 32-bit integer, reinterpreted as signed by some hosts |
+| `PH_WASM_FLAGS` | `i32` | One [flag word](#sec-wasm-flags) passed by value |
 | `uint64_t` | `i64` | 64-bit integer, BigInt in JavaScript |
 | Any pointer | `i32` | Byte offset in the exported `memory`. `0` is null. |
 
@@ -710,28 +711,63 @@ uint32_t PhWasmGetHeapUsedBytes(void);
 ### Solvers {#sec-wasm-abi-solve}
 
 ```c
-uint32_t PhWasmSolveChm01(
-    const void *Keys, uint32_t NumberOfKeys, uint32_t KeySizeInBytes,
-    uint32_t HashFunctionId, uint32_t Flags, uint32_t MaxSolveAttempts,
-    uint64_t RngSeed, PH_WASM_TABLE_DESCRIPTOR **OutTable);
+PH_WASM_EXPORT(PhWasmSolveChm01)
+uint32_t
+PhWasmSolveChm01(
+    _In_ const void *Keys,
+    _In_ uint32_t NumberOfKeys,
+    _In_ uint32_t KeySizeInBytes,
+    _In_ uint32_t HashFunctionId,
+    _In_ PH_WASM_FLAGS Flags,
+    _In_ uint32_t MaxSolveAttempts,
+    _In_ uint64_t RngSeed,
+    _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
+    );
 
-uint32_t PhWasmBuildChm01FromSeeds(
-    const void *Keys, uint32_t NumberOfKeys, uint32_t KeySizeInBytes,
-    uint32_t HashFunctionId, uint32_t Flags,
-    uint32_t Seed1, uint32_t Seed2, uint32_t Seed3, uint32_t Seed4,
-    uint32_t Seed5, PH_WASM_TABLE_DESCRIPTOR **OutTable);
+PH_WASM_EXPORT(PhWasmBuildChm01FromSeeds)
+uint32_t
+PhWasmBuildChm01FromSeeds(
+    _In_ const void *Keys,
+    _In_ uint32_t NumberOfKeys,
+    _In_ uint32_t KeySizeInBytes,
+    _In_ uint32_t HashFunctionId,
+    _In_ PH_WASM_FLAGS Flags,
+    _In_ uint32_t Seed1,
+    _In_ uint32_t Seed2,
+    _In_ uint32_t Seed3,
+    _In_ uint32_t Seed4,
+    _In_ uint32_t Seed5,
+    _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
+    );
 
-uint32_t PhWasmBuildChm01FromSeedsEx(
-    const void *Keys, uint32_t NumberOfKeys, uint32_t KeySizeInBytes,
-    uint32_t HashFunctionId, uint32_t Flags,
-    uint32_t Bank1Elements, uint32_t Bank2Elements,
-    uint32_t Seed1, uint32_t Seed2, uint32_t Seed3, uint32_t Seed4,
-    uint32_t Seed5, PH_WASM_TABLE_DESCRIPTOR **OutTable);
+PH_WASM_EXPORT(PhWasmBuildChm01FromSeedsEx)
+uint32_t
+PhWasmBuildChm01FromSeedsEx(
+    _In_ const void *Keys,
+    _In_ uint32_t NumberOfKeys,
+    _In_ uint32_t KeySizeInBytes,
+    _In_ uint32_t HashFunctionId,
+    _In_ PH_WASM_FLAGS Flags,
+    _In_ uint32_t Bank1Elements,
+    _In_ uint32_t Bank2Elements,
+    _In_ uint32_t Seed1,
+    _In_ uint32_t Seed2,
+    _In_ uint32_t Seed3,
+    _In_ uint32_t Seed4,
+    _In_ uint32_t Seed5,
+    _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
+    );
 
-uint32_t PhWasmSolveCompactPilot(
-    const void *Keys, uint32_t NumberOfKeys, uint32_t KeySizeInBytes,
-    uint32_t MaxSolveAttempts, uint64_t BaseSeed,
-    PH_WASM_TABLE_DESCRIPTOR **OutTable);
+PH_WASM_EXPORT(PhWasmSolveCompactPilot)
+uint32_t
+PhWasmSolveCompactPilot(
+    _In_ const void *Keys,
+    _In_ uint32_t NumberOfKeys,
+    _In_ uint32_t KeySizeInBytes,
+    _In_ uint32_t MaxSolveAttempts,
+    _In_ uint64_t BaseSeed,
+    _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
+    );
 ```
 
 | Property | `PhWasmSolveChm01` | `PhWasmBuildChm01FromSeeds`, `PhWasmBuildChm01FromSeedsEx` | `PhWasmSolveCompactPilot` |
@@ -751,36 +787,69 @@ Solving is deterministic for the same keys, options and seed. The key array is n
 ### Lookup and verification {#sec-wasm-abi-lookup}
 
 ```c
-uint32_t PhWasmLookup32(const PH_WASM_TABLE_DESCRIPTOR *Table, uint32_t Key);
-uint32_t PhWasmLookup64(const PH_WASM_TABLE_DESCRIPTOR *Table, uint64_t Key);
-uint32_t PhWasmVerifyTable(
-    const PH_WASM_TABLE_DESCRIPTOR *Table, const void *Keys,
-    uint32_t NumberOfKeys);
+PH_WASM_EXPORT(PhWasmLookup32)
+uint32_t
+PhWasmLookup32(
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
+    _In_ uint32_t Key
+    );
+
+PH_WASM_EXPORT(PhWasmLookup64)
+uint32_t
+PhWasmLookup64(
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
+    _In_ uint64_t Key
+    );
+
+PH_WASM_EXPORT(PhWasmVerifyTable)
+uint32_t
+PhWasmVerifyTable(
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
+    _In_ const void *Keys,
+    _In_ uint32_t NumberOfKeys
+    );
 ```
 
-Choose the lookup that matches `OriginalKeySizeInBytes`. Both return an unchecked slot. For an absent key, `Chm01` can return a value of `NumberOfKeys` or more, so check the range before indexing an array.
+`PCPH_WASM_TABLE_DESCRIPTOR` points to a const [table descriptor](#sec-wasm-descriptor). Choose the lookup that matches `OriginalKeySizeInBytes`. Both return an unchecked slot. For an absent key, `Chm01` can return a value of `NumberOfKeys` or more, so check the range before indexing an array.
 
 `PhWasmVerifyTable` looks up every key and requires distinct, in-range slots. It accepts slots below `NumberOfKeys` for FastRange and CompactPilot, and below `IndexMask + 1` for power-of-two layouts. It returns `PhWasmStatusVerifyFailed` otherwise. `NumberOfKeys` must equal the table's count.
 
 ### Bundles {#sec-wasm-abi-bundle}
 
 ```c
-uint32_t PhWasmLoadBundle(
-    const uint8_t *BundleBytes, uint32_t BundleSizeInBytes,
-    PH_WASM_TABLE_DESCRIPTOR **OutTable, uint32_t *OutEmbeddedKeysOffset);
-uint32_t PhWasmExportBundleSize(
-    const PH_WASM_TABLE_DESCRIPTOR *Table, uint32_t IncludeKeys);
-uint32_t PhWasmExportBundle(
-    const PH_WASM_TABLE_DESCRIPTOR *Table, const void *Keys,
-    uint32_t IncludeKeys, uint8_t *OutBuffer, uint32_t BufferSizeInBytes,
-    uint32_t *OutBytesWritten);
+PH_WASM_EXPORT(PhWasmLoadBundle)
+uint32_t
+PhWasmLoadBundle(
+    _In_reads_bytes_(BundleSizeInBytes) const uint8_t *BundleBytes,
+    _In_ uint32_t BundleSizeInBytes,
+    _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable,
+    _Out_opt_ uint32_t *OutEmbeddedKeysOffset
+    );
+
+PH_WASM_EXPORT(PhWasmExportBundleSize)
+uint32_t
+PhWasmExportBundleSize(
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
+    _In_ uint32_t IncludeKeys
+    );
+
+PH_WASM_EXPORT(PhWasmExportBundle)
+uint32_t
+PhWasmExportBundle(
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
+    _In_opt_ const void *Keys,
+    _In_ uint32_t IncludeKeys,
+    _Out_writes_bytes_(BufferSizeInBytes) uint8_t *OutBuffer,
+    _In_ uint32_t BufferSizeInBytes,
+    _Out_ uint32_t *OutBytesWritten
+    );
 ```
 
 | Function | Contract |
 |:---|:---|
 | `PhWasmLoadBundle` | Validates the bundle and copies its table. Pass a nonnull `OutEmbeddedKeysOffset` to copy the keys too. It receives `0` if the bundle has none. The input buffer is not needed afterward. |
-| `PhWasmExportBundleSize` | Returns the required buffer size, or `0` for an invalid table |
-| `PhWasmExportBundle` | Writes a complete bundle. `Keys` must be the original build keys when `IncludeKeys` is nonzero. |
+| `PhWasmExportBundleSize` | Returns the required buffer size, or `0` for a null table, an unknown algorithm or invalid [stored flags](#sec-wasm-flags). |
+| `PhWasmExportBundle` | Writes a complete bundle. `Keys` must be the original build keys when `IncludeKeys` is nonzero. Invalid stored flags return `PhWasmStatusInvalidArg` with zero bytes written. |
 
 : Bundle functions. {#tbl-wasm-abi-bundles}
 
@@ -800,12 +869,41 @@ uint32_t PhWasmPrepareQueries32(
     const uint32_t *Keys, uint32_t NumberOfKeys, uint32_t QueryCount,
     uint64_t ShuffleSeed, uint32_t *OutQueries);
 
-uint32_t PhWasmBenchThroughput32(
-    const PH_WASM_TABLE_DESCRIPTOR *Table, const uint32_t *Queries,
-    uint32_t QueryCount, uint32_t Rounds);
-uint32_t PhWasmBenchLatency32(
-    const PH_WASM_TABLE_DESCRIPTOR *Table, const uint32_t *Queries,
-    uint32_t QueryMask, uint32_t Steps);
+PH_WASM_EXPORT(PhWasmBenchThroughput32)
+uint32_t
+PhWasmBenchThroughput32(
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
+    _In_reads_(QueryCount) const uint32_t *Queries,
+    _In_ uint32_t QueryCount,
+    _In_ uint32_t Rounds
+    );
+
+PH_WASM_EXPORT(PhWasmBenchThroughput64)
+uint32_t
+PhWasmBenchThroughput64(
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
+    _In_reads_(QueryCount) const uint64_t *Queries,
+    _In_ uint32_t QueryCount,
+    _In_ uint32_t Rounds
+    );
+
+PH_WASM_EXPORT(PhWasmBenchLatency32)
+uint32_t
+PhWasmBenchLatency32(
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
+    _In_reads_(QueryMask + 1u) const uint32_t *Queries,
+    _In_ uint32_t QueryMask,
+    _In_ uint32_t Steps
+    );
+
+PH_WASM_EXPORT(PhWasmBenchLatency64)
+uint32_t
+PhWasmBenchLatency64(
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
+    _In_reads_(QueryMask + 1u) const uint64_t *Queries,
+    _In_ uint32_t QueryMask,
+    _In_ uint32_t Steps
+    );
 
 uint32_t PhWasmBuildSortedBaseline32(
     const uint32_t *Keys, uint32_t NumberOfKeys, uint32_t *OutSortedKeys);
@@ -889,20 +987,58 @@ Checksums from `Chm01` and the baselines differ because their slots differ. Comp
 
 : `PH_WASM_HASH_FUNCTION_ID` values. {#tbl-wasm-hash-ids}
 
-### `PH_WASM_FLAG_*` {#sec-wasm-flags}
+### `PH_WASM_FLAGS` {#sec-wasm-flags}
 
-| Bit | Name | Set by | Meaning |
+The three `Chm01` entry points take `PH_WASM_FLAGS Flags` by value as their fifth argument. In C and C++, start with `PH_WASM_FLAGS Flags = {0};` for the classic layout and set the caller fields you need. For example, `Flags.CacheSkew = 1;` also enables `FastRange` and `Bipartite` in the resulting table.
+
+The union occupies four bytes. Its first two members, `uint32_t AsULong` and `int32_t AsLong`, expose the entire word. The anonymous struct names the individual bits. JavaScript's frozen `PH_WASM_FLAGS` object maps the same field names to numeric masks. Combine them with `|` and pass the result directly. JavaScript and Python pass one `i32` without allocating space for flags in linear memory.
+
+The WASM C build uses Clang's `transparent_union` attribute to pass the union like its first member. When compiling C++ for wasm32, the header provides inline functions with the same typed signatures. Each function passes the four bytes of `Flags` as a single integer to the C export.
+
+On wasm32, take function pointers in the language that calls them. A C++ pointer refers to the inline adapter, which receives the union differently from the C export. For callbacks shared by C and C++, pass a `uint32_t` word or a `PCPH_WASM_FLAGS` pointer. The bit layout below assumes little-endian storage with bit fields allocated from the low bit, as in Clang's wasm32 target.
+
+| Mask | C field | Set by | Meaning |
 |---:|:---|:---|:---|
-| `0x01` | `PH_WASM_FLAG_BIPARTITE` | Caller | Separate vertex banks for the two hashes |
-| `0x02` | `PH_WASM_FLAG_FASTRANGE` | Caller | [FastRange]{.ph-term-tip data-ph-tip="fastrange"} bank sizes. Implies bipartite. |
-| `0x04` | `PH_WASM_FLAG_ASSIGNED16` | Core | Table elements are `uint16_t` |
-| `0x08` | `PH_WASM_FLAG_CACHE_SKEW` | Caller | [Skewed]{.ph-term-tip data-ph-tip="cache-skew"} bank boundary. Implies FastRange. |
-| `0x10` | `PH_WASM_FLAG_EMBEDDED_KEYS` | Core | The bundle contains original keys |
-| `0x20` | `PH_WASM_FLAG_KEYS_64BIT` | Core | The original keys are 64-bit |
-| `0x40` | `PH_WASM_FLAG_KEYS_DOWNSIZED` | Core | The table hashes 32-bit values extracted from 64-bit keys |
-| `0x80` | `PH_WASM_FLAG_DISABLE_ODD` | Caller | Draw raw multipliers, without forcing them odd |
+| `0x01` | `Bipartite` | Caller | Partition the vertex space into two disjoint banks. |
+| `0x02` | `FastRange` | Caller | Use Lemire [FastRange32]{.ph-term-tip data-ph-tip="fastrange"} to reduce each hash to its bank. Implies `Bipartite`. |
+| `0x04` | `Assigned16` | Core | Store `Chm01` assignments as `uint16_t` instead of `uint32_t`. |
+| `0x08` | `CacheSkew` | Caller | [Skew]{.ph-term-tip data-ph-tip="cache-skew"} the FastRange bank boundary for asymmetric cache placement. Implies `FastRange`. |
+| `0x10` | `EmbeddedKeys` | Core | The `.phwasm1` bundle includes the original keys payload. |
+| `0x20` | `Keys64Bit` | Core | The original keys are 64-bit `uint64_t` values. |
+| `0x40` | `KeysDownsized` | Core | `DownsizeBitmap` selects the bits used to downsize 64-bit keys to 32-bit values for hashing. |
+| `0x80` | `DisableOdd` | Caller | Draw raw random multipliers without forcing odd seeds. |
+| `0xffffff00` | `Unused` | Neither | Bits 8 through 31 are unused and must be zero. |
 
-: Table flags. Pass only the caller flags to a solver. Zero selects the classic layout. {#tbl-wasm-flags}
+: The eight flags occupy bits 0 through 7. Pass only the caller flags to a solver. {#tbl-wasm-flags}
+
+`PPH_WASM_FLAGS` points to a writable union. `PCPH_WASM_FLAGS` points to a const union. The inline C helper checks only the pointer and unused bits.
+
+```c
+static inline
+int
+IsValidPhWasmFlags(
+    _In_ PCPH_WASM_FLAGS Flags
+    )
+{
+#ifdef __cplusplus
+    //
+    // The low byte comes first in the WASM ABI.  Inspect the bytes so
+    // callers can initialize either integer member or the bit fields.
+    //
+
+    const unsigned char *Bytes;
+
+    Bytes = reinterpret_cast<const unsigned char *>(Flags);
+    return Flags != NULL && (Bytes[1] | Bytes[2] | Bytes[3]) == 0;
+#else
+    return Flags != NULL && Flags->Unused == 0u;
+#endif
+}
+```
+
+If any unused bit is set, the three `Chm01` entry points return `PhWasmStatusInvalidArg`. In a stored `Chm01` table, `CacheSkew` requires `FastRange` and `FastRange` requires `Bipartite`. `PhWasmLoadBundle` returns `PhWasmStatusCorruptBundle` for missing layout bits or nonzero unused bits.
+
+These checks apply to the core built by [`ph dev build-wasm`](#sec-wasm-architecture). Older prebuilt cores in `npm/prebuilt` and `python/perfecthash/_wasm` can accept unused input bits and write bits 8 through 30 into a bundle. The rebuilt core rejects such bundles even though the bundle version stays at 1. The older cores and standalone JavaScript and Python inspectors can also accept `CacheSkew` without `FastRange`. To check a bundle against the runtime you deploy, call that runtime's `PhWasmLoadBundle`.
 
 ### Call the core from another host {#sec-wasm-hosts}
 
@@ -998,7 +1134,7 @@ All integers are little-endian and naturally aligned within the file. The format
 | 4 | `uint32_t` | `Version` | `PH_WASM_BUNDLE_VERSION`, `1` |
 | 8 | `uint32_t` | `AlgorithmId` | [Algorithm](#sec-wasm-algorithm-id) |
 | 12 | `uint32_t` | `HashFunctionId` | [Hash](#sec-wasm-hash-id), `0` for CompactPilot |
-| 16 | `uint32_t` | `Flags` | [Flag bits](#sec-wasm-flags) |
+| 16 | `PH_WASM_FLAGS` | `Flags` | [Flag bits](#sec-wasm-flags) |
 | 20 | `uint32_t` | `KeySizeInBytes` | Width hashed by the table. Always 4 for `Chm01`. |
 | 24 | `uint32_t` | `OriginalKeySizeInBytes` | Width of the caller's keys, 4 or 8 |
 | 28 | `uint32_t` | `AssignedElementSizeInBytes` | Bytes per table element: 2 or 4 for `Chm01`, 1 for CompactPilot |
@@ -1046,7 +1182,7 @@ Solvers and `PhWasmLoadBundle` return the byte offset of this structure. It exis
 |---:|:---|:---|:---|
 | 0 | `uint32_t` | `AlgorithmId` | As in the header |
 | 4 | `uint32_t` | `HashFunctionId` | As in the header |
-| 8 | `uint32_t` | `Flags` | As in the header |
+| 8 | `PH_WASM_FLAGS` | `Flags` | [Flag bits](#sec-wasm-flags) for the solved or loaded table |
 | 12 | `uint32_t` | `KeySizeInBytes` | As in the header |
 | 16 | `uint32_t` | `OriginalKeySizeInBytes` | As in the header |
 | 20 | `uint32_t` | `AssignedElementSizeInBytes` | As in the header |
