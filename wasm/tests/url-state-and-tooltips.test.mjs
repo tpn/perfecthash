@@ -620,12 +620,22 @@ test("live demo places progress and results ahead of the spec matrix on phones a
     assert.ok(baseIdx > 0 && narrowMediaIdx > baseIdx, `${baseSelector.trim()} must precede final 560px media overrides`);
   }
 
-  async function mountDemo({ compact = true, reducedMotion = false, calm = false, rects = {} } = {}) {
+  async function mountDemo({
+    compact = true,
+    reducedMotion = false,
+    calm = false,
+    query = "",
+    visualViewport = null,
+    rects = {},
+  } = {}) {
     const { document, window, ids, url, context, load, ready } = page();
-    url.href = "https://example.org/demo/";
+    url.href = "https://example.org/demo/" + query;
     let isCompact = compact;
     window.innerWidth = isCompact ? 390 : 1440;
     window.innerHeight = isCompact ? 660 : 900;
+    if (visualViewport) {
+      window.visualViewport = visualViewport;
+    }
     window.PERFECTHASH_WASM_SDK = {
       ...wasmSdk,
       supportsWasmSimd128: () => true,
@@ -664,8 +674,17 @@ test("live demo places progress and results ahead of the spec matrix on phones a
     const host = element();
     const liveNodes = {};
     const splitChildren = [];
+    function syncSiblings() {
+      for (let i = 0; i < splitChildren.length; i++) {
+        splitChildren[i].parentNode = splitNode;
+        splitChildren[i].nextElementSibling = splitChildren[i + 1] || null;
+      }
+    }
     const splitNode = {
       insertBefore(node, ref) {
+        if (document.activeElement === node) {
+          document.activeElement = null;
+        }
         const curIdx = splitChildren.indexOf(node);
         if (curIdx >= 0) splitChildren.splice(curIdx, 1);
         if (!ref) {
@@ -674,24 +693,24 @@ test("live demo places progress and results ahead of the spec matrix on phones a
           const refIdx = splitChildren.indexOf(ref);
           splitChildren.splice(refIdx >= 0 ? refIdx : splitChildren.length, 0, node);
         }
+        syncSiblings();
       },
     };
-    function syncSiblings() {
-      for (let i = 0; i < splitChildren.length; i++) {
-        splitChildren[i].parentNode = splitNode;
-        splitChildren[i].nextElementSibling = splitChildren[i + 1] || null;
-      }
-    }
-    let progRectState = rects.progress || { top: 625, bottom: 705 };
+    let progRectState = rects.progress || { top: 625, bottom: 705, height: 80 };
+    let specRectState = rects.spec || { top: 820, bottom: 1620, height: 800 };
     let html = "";
     Object.defineProperty(host, "innerHTML", {
       get: () => html,
       set(value) {
         html = value;
-        progRectState = rects.progress || { top: 625, bottom: 705 };
+        progRectState = rects.progress || { top: 625, bottom: 705, height: 80 };
+        if (value.includes('id="phb-results"') && rects.specAfterResults) {
+          specRectState = rects.specAfterResults;
+        }
         host.include("dialog.ph-bench-submit");
         const outNode = element({ id: "phb-run-output" });
         const specNode = element({ id: "phb-spec-pane" });
+        specNode.getBoundingClientRect = () => specRectState;
         splitChildren.length = 0;
         if (value.indexOf('id="phb-run-output"') < value.indexOf('id="phb-spec-pane"')) {
           splitChildren.push(outNode, specNode);
@@ -699,14 +718,6 @@ test("live demo places progress and results ahead of the spec matrix on phones a
           splitChildren.push(specNode, outNode);
         }
         syncSiblings();
-        const origInsertBefore = splitNode.insertBefore.bind(splitNode);
-        splitNode.insertBefore = (n, r) => {
-          if (document.activeElement === n) {
-            document.activeElement = null;
-          }
-          origInsertBefore(n, r);
-          syncSiblings();
-        };
         host.include("#phb-run-output", outNode);
         host.include("#phb-spec-pane", specNode);
         host.include("#phb-code-explorer", element());
@@ -763,7 +774,7 @@ test("live demo places progress and results ahead of the spec matrix on phones a
         if (value.includes('id="phb-error"')) {
           const err = element({ id: "phb-error" });
           err.getBoundingClientRect = () =>
-            rects.error || { top: 530, bottom: 600 };
+            rects.error || { top: 530, bottom: 600, height: 70 };
           host.include("#phb-error", err);
         } else {
           host.include("#phb-error");
@@ -830,6 +841,9 @@ test("live demo places progress and results ahead of the spec matrix on phones a
       splitChildren,
       setProgRect(next) {
         progRectState = next;
+      },
+      setSpecRect(next) {
+        specRectState = next;
       },
       setCompact(next) {
         isCompact = next;
@@ -998,9 +1012,9 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   assert.equal(phone.suiteQueue.length, 1);
 
   // Live worker progress updates mutate the active progress bar in place and
-  // re-reveal it if a multi-line status message grows past the bottom fold.
+  // re-reveal it only when a multi-line status message grows its height past the bottom fold.
   const activeRun = phone.suiteQueue[0];
-  phone.setProgRect({ top: 560, bottom: 675 });
+  phone.setProgRect({ top: 560, bottom: 680, height: 120 });
   activeRun.worker.emitMessage({
     id: activeRun.id,
     type: "progress",
@@ -1013,6 +1027,13 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   assert.equal(phone.liveNodes.fill.style.width, "46%");
   assert.equal(phone.liveNodes.pct.textContent, "46%");
   assert.match(phone.liveNodes.text.textContent, /Mulshrolate2RX/);
+  assert.equal(phone.scrollCalls.length, 2);
+  // Same-height subsequent progress ticks do not re-scroll.
+  activeRun.worker.emitMessage({
+    id: activeRun.id,
+    type: "progress",
+    payload: { phase: "measure", percent: 70, detail: "Measuring pass 2/7..." },
+  });
   assert.equal(phone.scrollCalls.length, 2);
 
   // 3. Completing the run renders #phb-results ahead of #phb-spec-pane, leads with
@@ -1092,32 +1113,106 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(phone.liveNodes.stale.hidden, true);
 
-  // 4. Deliberate user scrolling during a run suppresses mid-run nudges and completion auto-scroll.
-  const navigated = await mountDemo({ compact: true, calm: true });
+  // 4. Deliberate user scrolling down to #phb-spec-pane during a run suppresses
+  //    mid-run nudges and preserves the visible #phb-spec-pane reading offset when
+  //    #phb-results inserts above it on completion.
+  const navigated = await mountDemo({
+    compact: true,
+    calm: true,
+    rects: {
+      spec: { top: 220, bottom: 1020, height: 800 },
+      specAfterResults: { top: 1420, bottom: 2220, height: 800 },
+    },
+  });
   navigated.host.querySelector('[data-phb-action="run"]').emit("click");
   assert.equal(navigated.scrollCalls.length, 1);
-  assert.equal(navigated.scrollCalls[0].behavior, "auto");
+  assert.equal(navigated.scrollCalls[0].behavior, "instant");
   navigated.window.emit("touchmove");
-  navigated.setProgRect({ top: 560, bottom: 700 });
+  navigated.setProgRect({ top: -180, bottom: -60, height: 120 });
   navigated.suiteQueue[0].worker.emitMessage({
     id: navigated.suiteQueue[0].id,
     type: "progress",
     payload: { phase: "measure", percent: 70, detail: "Measuring pass..." },
   });
+  assert.equal(navigated.scrollCalls.length, 1);
   navigated.suiteQueue[0].worker.emitMessage({
     id: navigated.suiteQueue[0].id,
     type: "result",
     payload: sampleReport,
   });
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(navigated.scrollCalls.length, 1);
+  assert.equal(navigated.scrollCalls.length, 2);
+  assert.equal(navigated.scrollCalls[1].top, 1420 - 220);
+  assert.equal(navigated.scrollCalls[1].behavior, "instant");
 
-  // 5. Cancelling an in-flight run does not scroll away from the controls, and
-  //    prefers-reduced-motion switches reveal scrolling to "auto".
+  // 5. Pinch-zoomed visualViewport bounds trigger progress reveal even when inside layout innerHeight,
+  //    and non-cancel worker errors keep the controls visible instead of top-aligning #phb-error.
+  const zoomed = await mountDemo({
+    compact: true,
+    visualViewport: { offsetTop: 0, height: 330 },
+    rects: {
+      actions: { top: 140, bottom: 184 },
+      progress: { top: 210, bottom: 320, height: 110 },
+      error: { top: 210, bottom: 280, height: 70 },
+    },
+  });
+  zoomed.host.querySelector('[data-phb-action="run"]').emit("click");
+  assert.equal(zoomed.scrollCalls.length, 1);
+  assert.ok(zoomed.scrollCalls[0].top > 0);
+  zoomed.suiteQueue[0].worker.emitMessage({
+    id: zoomed.suiteQueue[0].id,
+    type: "error",
+    payload: { message: "Out of WebAssembly memory" },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.match(zoomed.host.innerHTML, /Out of WebAssembly memory/);
+  assert.equal(zoomed.scrollCalls.length, 1);
+
+  // 6. Full 6-hash sweep (?suite=hash_sweep) runs all 6 worker requests, advances cumulative
+  //    progress, and places combined sweep results ahead of #phb-spec-pane without stale misfires.
+  const sweep = await mountDemo({ compact: true, query: "?suite=hash_sweep" });
+  sweep.host.querySelector('[data-phb-action="run"]').emit("click");
+  for (let i = 0; i < wasmSdk.HASH_CATALOG.length; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(sweep.suiteQueue.length, i + 1);
+    const req = sweep.suiteQueue[i];
+    const h = wasmSdk.HASH_CATALOG[i];
+    req.worker.emitMessage({
+      id: req.id,
+      type: "progress",
+      payload: { phase: "measure", percent: 50, detail: "Measuring..." },
+    });
+    req.worker.emitMessage({
+      id: req.id,
+      type: "result",
+      payload: {
+        ...sampleReport,
+        configuration: {
+          ...sampleReport.configuration,
+          hashFunctionId: h.id,
+          hashFunctionName: h.name,
+        },
+        chmTable: {
+          ...sampleReport.chmTable,
+          hashName: h.name,
+        },
+      },
+    });
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.ok(
+    sweep.host.innerHTML.indexOf('id="phb-results"') <
+      sweep.host.innerHTML.indexOf('id="phb-spec-pane"')
+  );
+  assert.match(sweep.host.innerHTML, /6-Hash Sweep/);
+  assert.equal(sweep.liveNodes.stale.hidden, true);
+
+  // 7. Cancelling an in-flight run does not scroll away from the controls, and
+  //    prefers-reduced-motion switches reveal scrolling to "instant".
   const reduced = await mountDemo({ compact: true, reducedMotion: true });
   reduced.host.querySelector('[data-phb-action="run"]').emit("click");
   assert.equal(reduced.scrollCalls.length, 1);
-  assert.equal(reduced.scrollCalls[0].behavior, "auto");
+  assert.equal(reduced.scrollCalls[0].behavior, "instant");
   reduced.host.querySelector('[data-phb-action="cancel"]').emit("click");
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(reduced.scrollCalls.length, 1);

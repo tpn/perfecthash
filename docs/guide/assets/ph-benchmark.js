@@ -927,7 +927,9 @@
         ? window.matchMedia(`(max-width: ${COMPACT_LAYOUT_MAX_WIDTH}px)`)
         : null;
     let userScrolledDuringRun = false;
+    let cancelRequested = false;
     let lastAutoScrollAt = 0;
+    let lastProgressHeight = 0;
 
     function isCompactLayout() {
       if (compactMql) {
@@ -937,25 +939,35 @@
       return vw > 0 && vw <= COMPACT_LAYOUT_MAX_WIDTH;
     }
 
+    function viewportBounds() {
+      const vv = window.visualViewport;
+      if (vv && Number.isFinite(vv.height) && vv.height > 0) {
+        const top = Number.isFinite(vv.offsetTop) ? vv.offsetTop : 0;
+        return { top, bottom: top + vv.height, height: vv.height };
+      }
+      const h = window.innerHeight || document.documentElement?.clientHeight || 0;
+      return { top: 0, bottom: h, height: h };
+    }
+
     function preferredScrollBehavior() {
       if (document.documentElement?.classList?.contains("ph-calm")) {
-        return "auto";
+        return "instant";
       }
       if (
         typeof window.matchMedia === "function" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches
       ) {
-        return "auto";
+        return "instant";
       }
       return "smooth";
     }
 
-    function performAutoScroll(topDelta) {
+    function performAutoScroll(topDelta, forceBehavior = null) {
       if (typeof window.scrollBy !== "function" || !topDelta) return;
       lastAutoScrollAt = Date.now();
       window.scrollBy({
         top: Math.round(topDelta),
-        behavior: preferredScrollBehavior(),
+        behavior: forceBehavior || preferredScrollBehavior(),
       });
     }
 
@@ -988,9 +1000,9 @@
           if (Date.now() - lastAutoScrollAt < 900) return;
           const progEl = host.querySelector("#phb-progress");
           if (!progEl || typeof progEl.getBoundingClientRect !== "function") return;
-          const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
+          const vp = viewportBounds();
           const rect = progEl.getBoundingClientRect();
-          if (rect.bottom < 0 || (vh > 0 && rect.top > vh)) {
+          if (rect.bottom < vp.top || (vp.height > 0 && rect.top > vp.bottom)) {
             userScrolledDuringRun = true;
           }
         },
@@ -1028,11 +1040,14 @@
     }
 
     function stickyViewportTopOffset() {
+      const vp = viewportBounds();
       const hdr =
         typeof document.getElementById === "function"
           ? document.getElementById("quarto-header")
           : null;
-      if (!hdr || typeof hdr.getBoundingClientRect !== "function") return 16;
+      if (!hdr || typeof hdr.getBoundingClientRect !== "function") {
+        return Math.ceil(vp.top + 16);
+      }
       const nav =
         typeof hdr.querySelector === "function"
           ? hdr.querySelector(".navbar")
@@ -1043,28 +1058,28 @@
           ? nav.getBoundingClientRect().bottom
           : 0
       );
-      const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
-      if (bottom > 0 && (!vh || bottom < vh * 0.35)) {
+      if (bottom > vp.top && (!vp.height || bottom - vp.top < vp.height * 0.35)) {
         return Math.ceil(bottom + 16);
       }
-      return 16;
+      return Math.ceil(vp.top + 16);
     }
 
     function revealProgressIfClipped({ checkAboveTop = false } = {}) {
       const progEl = host.querySelector("#phb-progress");
       if (!progEl || typeof progEl.getBoundingClientRect !== "function") return;
       if (typeof window.scrollBy !== "function") return;
-      const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
-      if (!vh) return;
+      const vp = viewportBounds();
+      if (!vp.height) return;
       const topSafe = stickyViewportTopOffset();
       const progRect = progEl.getBoundingClientRect();
+      lastProgressHeight = Math.max(lastProgressHeight, progRect.height || 0);
       const bottomMargin = isCompactLayout() ? 48 : 24;
-      if (progRect.bottom > vh - 16) {
-        let delta = progRect.bottom - (vh - bottomMargin);
+      if (progRect.bottom > vp.bottom - 16) {
+        let delta = progRect.bottom - (vp.bottom - bottomMargin);
         const actionsEl = host.querySelector(".ph-bench-left-actions");
         if (actionsEl && typeof actionsEl.getBoundingClientRect === "function") {
           const maxKeepActions = actionsEl.getBoundingClientRect().top - topSafe;
-          if (maxKeepActions > 0 && progRect.bottom - maxKeepActions <= vh - 16) {
+          if (maxKeepActions > 0 && progRect.bottom - maxKeepActions <= vp.bottom - 16) {
             delta = Math.min(delta, maxKeepActions);
           }
         }
@@ -1077,30 +1092,58 @@
     }
 
     function revealProgressOnStart() {
+      lastProgressHeight = 0;
       revealProgressIfClipped({ checkAboveTop: true });
     }
 
+    function captureBelowOutputAnchor() {
+      if (!isCompactLayout()) return null;
+      const vp = viewportBounds();
+      if (!vp.height) return null;
+      for (const sel of ["#phb-spec-pane", "#phb-code-explorer"]) {
+        const el = host.querySelector(sel);
+        if (!el || typeof el.getBoundingClientRect !== "function") continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.bottom > vp.top && rect.top < vp.bottom) {
+          return { selector: sel, top: rect.top };
+        }
+      }
+      return null;
+    }
+
+    function restoreBelowOutputAnchor(anchor) {
+      if (!anchor || typeof window.scrollBy !== "function") return;
+      const el = host.querySelector(anchor.selector);
+      if (!el || typeof el.getBoundingClientRect !== "function") return;
+      const shift = el.getBoundingClientRect().top - anchor.top;
+      if (Math.abs(shift) > 1) {
+        performAutoScroll(shift, "instant");
+      }
+    }
+
     function revealRunOutcome() {
-      const target =
-        host.querySelector("#phb-results") || host.querySelector("#phb-error");
+      const resultsEl = host.querySelector("#phb-results");
+      const errorEl = host.querySelector("#phb-error");
+      const target = resultsEl || errorEl;
       if (!target || typeof target.getBoundingClientRect !== "function") return;
       if (typeof window.scrollBy !== "function") return;
-      const vh = window.innerHeight || document.documentElement?.clientHeight || 0;
-      if (!vh) return;
+      const vp = viewportBounds();
+      if (!vp.height) return;
       const topSafe = stickyViewportTopOffset();
       const rect = target.getBoundingClientRect();
-      if (isCompactLayout()) {
+      if (isCompactLayout() && resultsEl) {
         const delta = rect.top - topSafe;
         if (Math.abs(delta) > 16) {
           performAutoScroll(delta);
         }
         return;
       }
-      const previewBottom = Math.min(rect.bottom, rect.top + 340);
+      const previewHeight = resultsEl ? 340 : rect.height || 120;
+      const previewBottom = Math.min(rect.bottom, rect.top + previewHeight);
       if (rect.top < topSafe) {
         performAutoScroll(rect.top - topSafe);
-      } else if (previewBottom > vh - 20) {
-        const delta = Math.min(rect.top - topSafe, previewBottom - (vh - 24));
+      } else if (previewBottom > vp.bottom - 20) {
+        const delta = Math.min(rect.top - topSafe, previewBottom - (vp.bottom - 24));
         if (delta > 8) {
           performAutoScroll(delta);
         }
@@ -1153,6 +1196,7 @@
       }
       state.running = true;
       userScrolledDuringRun = false;
+      cancelRequested = false;
       state.progress = {
         phase: "start",
         percent: 2,
@@ -1348,7 +1392,10 @@
       } catch (err) {
         state.error = err && err.message ? err.message : String(err);
       } finally {
-        const wasCancelled = Boolean(state.error && /cancelled/i.test(state.error));
+        const wasCancelled =
+          cancelRequested || Boolean(state.error && /cancelled/i.test(state.error));
+        const belowAnchor =
+          !wasCancelled && userScrolledDuringRun ? captureBelowOutputAnchor() : null;
         state.running = false;
         state.progress = null;
         if (state.report) {
@@ -1356,13 +1403,16 @@
         }
         syncUrlQuery();
         render();
-        if (!wasCancelled && !userScrolledDuringRun) {
+        if (belowAnchor) {
+          restoreBelowOutputAnchor(belowAnchor);
+        } else if (!wasCancelled && !userScrolledDuringRun) {
           revealRunOutcome();
         }
       }
     }
 
     function handleCancel() {
+      cancelRequested = true;
       if (worker) {
         const activeWorker = worker;
         worker = null;
@@ -1981,7 +2031,14 @@
         if (text) text.textContent = state.progress.detail || "Running...";
         if (pctEl) pctEl.textContent = `${pct}%`;
         if (!userScrolledDuringRun) {
-          revealProgressIfClipped();
+          const progEl = host.querySelector("#phb-progress");
+          const curHeight =
+            progEl && typeof progEl.getBoundingClientRect === "function"
+              ? progEl.getBoundingClientRect().height || 0
+              : 0;
+          if (curHeight > lastProgressHeight + 1) {
+            revealProgressIfClipped();
+          }
         }
       }
     }
@@ -2224,7 +2281,11 @@
           ? `6-Hash Sweep (${rep.configuration.layoutName || rep.configuration.layoutId})`
           : rep.chmTable
             ? `${rep.configuration.layoutName || rep.configuration.layoutId} · ${rep.chmTable.hashName}`
-            : "CompactPilot MPHF";
+            : rep.compactPilotTable && !rep.configuration?.chmSkippedReason
+              ? "CompactPilot MPHF"
+              : rep.configuration?.layoutName ||
+                rep.configuration?.layoutId ||
+                "CompactPilot MPHF";
       const provenancePreset =
         BENCHMARK_PRESETS[rep.configuration.presetId]?.label ||
         rep.configuration.presetId ||
