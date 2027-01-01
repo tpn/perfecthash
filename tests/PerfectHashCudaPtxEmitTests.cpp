@@ -874,6 +874,7 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu, ReuseCache *Cache,
     }
 
     PH_ONLINE_JIT_CREATE_FLAGS Plain{};
+    Plain.SortKeys = 0;
     PH_ONLINE_JIT_CREATE_FLAGS Fast{};
     Fast.FastRange = 1;
     PH_ONLINE_JIT_CREATE_FLAGS Bipartite{};

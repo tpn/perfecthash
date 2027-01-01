@@ -67,6 +67,9 @@ struct OnlineJitCases {
   PH_ONLINE_JIT_CUDA_SOURCE_FLAGS External{}, Fragment{};
 
   OnlineJitCases() {
+    // Activate the bitfields even when all options are off.
+    Plain.SortKeys = 0;
+    Default.StrictVectorWidth = 0;
     Sort.SortKeys = 1;
     Sorted.KeysAreSorted = 1;
     Preserve.PreserveKeyOrder = 1;
@@ -2782,7 +2785,7 @@ TEST(PerfectHashOnlineJitTests,
       {4u, PhOnlineJitMaxIsaAvx, Modes.Strict},
       {4u, PhOnlineJitMaxIsaAvx2, Modes.Strict},
       {8u, PhOnlineJitMaxIsaAvx2, Modes.Strict},
-      {16u, PhOnlineJitMaxIsaAvx2, {}},
+      {16u, PhOnlineJitMaxIsaAvx2, Modes.Default},
       {16u, PhOnlineJitMaxIsaAvx512, Modes.Strict},
 #endif
   };

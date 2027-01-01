@@ -690,6 +690,7 @@ main()
     CHECK_CUDA(cudaStreamCreateWithFlags(&Probe, cudaStreamNonBlocking));
     CHECK_CUDA(cudaHostAlloc(&Control, sizeof(*Control), cudaHostAllocMapped));
 
+    None.OrderedKeys = 0;
     Both.OrderedKeys = 1;
     Both.SlotToRowId = 1;
     CheckOccupancy(Stream);
@@ -703,6 +704,7 @@ main()
         CheckBuild<uint64_t>(Stream, Probe, Control, &Both, &None,
                              FAILURE::None, Boundary);
     }
+    Modes[0] = None;
     Modes[1].OrderedKeys = 1;
     Modes[2].SlotToRowId = 1;
     Modes[3] = Both;

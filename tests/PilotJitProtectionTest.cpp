@@ -497,6 +497,8 @@ CheckSve2PilotRouting(
     )
 {
     SCOPED_TRACE(sizeof(Key));
+    PH_ONLINE_JIT_COMPILE_FLAGS Default{};
+    Default.StrictVectorWidth = 0;
     PH_ONLINE_JIT_COMPILE_FLAGS Deep{};
     Deep.DeepPrefetchBatch = 1;
     PH_ONLINE_JIT_COMPILE_FLAGS Ordinary{};
@@ -535,7 +537,7 @@ CheckSve2PilotRouting(
     //
 
     Probes.fill(Ordered[2]);
-    for (auto Flag : {PH_ONLINE_JIT_COMPILE_FLAGS{}, Ordinary, Deep}) {
+    for (auto Flag : {Default, Ordinary, Deep}) {
         SCOPED_TRACE(FlagWord(Flag));
         ASSERT_EQ(PhOnlineJitCompileTableEx(
             Context, Table, PhOnlineJitBackendRawDogJit, 16,

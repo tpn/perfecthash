@@ -584,8 +584,10 @@ const CompiledTableEntry *GetOrBuildCompiledTable32(
     bool compile_jit,
     uint32_t vector_width,
     PH_ONLINE_JIT_MAX_ISA max_isa) {
+  PH_ONLINE_JIT_CREATE_FLAGS plain{};
+  plain.SortKeys = 0;
   return GetOrBuildCompiledTable32Ex(
-      count, dist, hash_fn, {}, compile_jit, vector_width, max_isa);
+      count, dist, hash_fn, plain, compile_jit, vector_width, max_isa);
 }
 
 // ---------------------------------------------------------------------------
@@ -1255,6 +1257,8 @@ void RegisterAllPerfectHashBenchmarks() {
       ->Arg(100000)
       ->Unit(benchmark::kNanosecond);
 
+  PH_ONLINE_JIT_CREATE_FLAGS plain{};
+  plain.SortKeys = 0;
   PH_ONLINE_JIT_CREATE_FLAGS bipartite{};
   bipartite.Bipartite = 1;
   PH_ONLINE_JIT_CREATE_FLAGS fast{};
@@ -1411,7 +1415,7 @@ void RegisterAllPerfectHashBenchmarks() {
           &BM_Lookup32_Mode_Batch,
           hfn,
           dist,
-          PH_ONLINE_JIT_CREATE_FLAGS{},
+          plain,
           true,
           16u,
           PhOnlineJitMaxIsaAuto)
