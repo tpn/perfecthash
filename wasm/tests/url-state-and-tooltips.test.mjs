@@ -1433,6 +1433,30 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   assert.ok(fleetDemo.host.innerHTML.includes("ph-bench-fleet-dot-tie"));
   assert.ok(fleetDemo.host.innerHTML.includes("ph-bench-fleet-pin-tie"));
 
+  // Single-OS tie for a multi-OS CPU model preserves the OS label (e.g. NVIDIA Grace (Linux) at 0.66 ns).
+  const graceLinux = officialData.leaderboard.find(
+    (r) => /Grace/i.test(r.cpu_model) && r.os === "Linux"
+  );
+  if (graceLinux) {
+    const graceNs = Number(graceLinux.best_ns.toFixed(2));
+    fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
+    const graceTieRun = fleetDemo.suiteQueue[fleetDemo.suiteQueue.length - 1];
+    graceTieRun.worker.emitMessage({
+      id: graceTieRun.id,
+      type: "result",
+      payload: {
+        ...sampleReport,
+        results: sampleReport.results.map((r) =>
+          r.id === "rawdog_wasm_simd128"
+            ? { ...r, throughput: { ...r.throughput, medianNsPerKey: graceNs, minNsPerKey: graceNs } }
+            : r
+        ),
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.match(fleetDemo.host.innerHTML, /\(Linux\)<\/strong>/);
+  }
+
   const has061Official = officialData.leaderboard.some(
     (r) => Number(r.best_ns.toFixed(2)) === 0.61
   );
@@ -1555,6 +1579,45 @@ test("live demo places progress and results ahead of the spec matrix on phones a
     ladder100kPlatforms.size
   );
 
+  // 131K Chm01 run aggregates competing Chm01 AOT Native and Chm01 RawDog JIT rows per platform.
+  const chm100kRows = officialData.scalar_jit.scale_ladder.filter(
+    (r) => r.n_keys === 100000 && r.mode !== "CompactPilot"
+  );
+  const chm100kByPlat = new Map();
+  for (const row of chm100kRows) {
+    const list = chm100kByPlat.get(row.platform_label) || [];
+    list.push(row.ns_per_key);
+    chm100kByPlat.set(row.platform_label, list);
+  }
+  const multiTierPlat = [...chm100kByPlat.entries()].find(
+    ([, list]) => list.length >= 2 && list[0] !== list[1]
+  );
+  assert.ok(multiTierPlat);
+  const expectedMinNs = Math.min(...multiTierPlat[1]).toFixed(3);
+  fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
+  const chm131kRun = fleetDemo.suiteQueue[fleetDemo.suiteQueue.length - 1];
+  chm131kRun.worker.emitMessage({
+    id: chm131kRun.id,
+    type: "result",
+    payload: {
+      ...sampleReport,
+      dataset: {
+        id: "synth-131k-u32",
+        label: "Synthetic 131,072 Keys (u32, Mobile L2 Cache)",
+        numberOfKeys: 131072,
+        keyBits: 32,
+        keysVerified: true,
+      },
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.match(fleetDemo.host.innerHTML, /\/benchmarks\/ 100K set/);
+  assert.equal(
+    (fleetDemo.host.innerHTML.match(/class="ph-bench-fleet-dot(?:\s|")/g) || []).length,
+    chm100kByPlat.size
+  );
+  assert.ok(fleetDemo.host.innerHTML.includes(`(${expectedMinNs} ns)`));
+
   // 8e. Lazy fetch("../benchmarks/data.json") does NOT fire on idle mount or off-size
   //     runs, fires once on the first eligible throughput run, and populates #phb-fleet-slot in place.
   let resolveBenchmarksFetch;
@@ -1595,10 +1658,52 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(fetchCalls, 1);
   assert.equal(lateDemo.liveNodes.fleetSlot.innerHTML, "");
+  // Simulate reader scrolled down past #phb-results into #phb-spec-pane when late fetch arrives;
+  // inserting #phb-fleet-strip (+136px) restores the reader's #phb-spec-pane scroll anchor.
+  lateDemo.host.querySelector("#phb-results").getBoundingClientRect = () => ({
+    top: -1200,
+    bottom: 80,
+  });
+  lateDemo.setSpecRect({ top: 140, bottom: 940, height: 800 });
+  Object.defineProperty(lateDemo.liveNodes.fleetSlot, "innerHTML", {
+    get() {
+      return this._val || "";
+    },
+    set(v) {
+      this._val = v;
+      if (v) {
+        lateDemo.setSpecRect({ top: 276, bottom: 1076, height: 800 });
+      }
+    },
+  });
+  const scrollsBeforeLate = lateDemo.scrollCalls.length;
   resolveBenchmarksFetch({ ok: true, json: async () => officialData });
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.match(lateDemo.liveNodes.fleetSlot.innerHTML, /id="phb-fleet-strip"/);
   assert.match(lateDemo.liveNodes.fleetSlot.innerHTML, /Comes in at #/);
+  assert.equal(lateDemo.scrollCalls.length, scrollsBeforeLate + 1);
+  assert.equal(lateDemo.scrollCalls[lateDemo.scrollCalls.length - 1].top, 136);
+  assert.equal(lateDemo.scrollCalls[lateDemo.scrollCalls.length - 1].behavior, "instant");
+
+  // One-shot failure latch: offline / 404 fetch does not spam repeated requests on subsequent runs.
+  let failFetchCalls = 0;
+  const offlineDemo = await mountDemo({
+    compact: true,
+    fetchImpl: async () => {
+      failFetchCalls += 1;
+      return { ok: false, status: 404 };
+    },
+  });
+  for (let i = 0; i < 2; i++) {
+    offlineDemo.host.querySelector('[data-phb-action="run"]').emit("click");
+    offlineDemo.suiteQueue[i].worker.emitMessage({
+      id: offlineDemo.suiteQueue[i].id,
+      type: "result",
+      payload: sampleReport,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal(failFetchCalls, 1);
 
   // 8f. Off-size runs (e.g. L1-resident 4,096 keys, >2x away from 31K) omit the
   //     fleet ranking bar rather than comparing against a mismatched cache footprint,

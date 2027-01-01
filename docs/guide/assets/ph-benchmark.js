@@ -861,12 +861,10 @@
           if (json && typeof json === "object") {
             officialBenchmarks = json;
             updateFleetStripDom();
-          } else {
-            officialBenchmarksPromise = null;
           }
         })
         .catch(() => {
-          officialBenchmarksPromise = null;
+          // One-shot latch: keep /demo/ quiet when ../benchmarks/data.json is absent.
         });
     }
 
@@ -972,7 +970,6 @@
       const position = faster.length + 1;
       const isTied = tied.length > 0;
       const total = isTied ? entries.length : entries.length + 1;
-      const tiedBaseNames = [...new Set(tied.map((t) => t.baseLabel))];
       const tiedShortNames = [...new Set(tied.map((t) => t.shortLabel))];
       return {
         u2,
@@ -980,8 +977,7 @@
         total,
         isTied,
         isPodium: position <= 3,
-        tiedDisplay:
-          tiedBaseNames.length === 1 ? tiedBaseNames[0] : tiedShortNames.join(" & "),
+        tiedDisplay: tiedShortNames.join(" & "),
         beatenCount: slower.length,
         fleetCount: entries.length,
         aheadPeer: faster.length > 0 ? faster[faster.length - 1] : null,
@@ -1051,10 +1047,13 @@
       };
 
       const dotsHtml = cohort.entries
-        .map((entry, idx) => {
-          const isTiedDot = roundNs2(entry.ns) === st.u2;
+        .map((entry) => {
+          const entryR2 = roundNs2(entry.ns);
+          const isTiedDot = entryR2 === st.u2;
+          const fleetRank =
+            cohort.entries.filter((e) => roundNs2(e.ns) < entryR2).length + 1;
           const pct = pctForNs(entry.ns).toFixed(2);
-          const tip = `#${idx + 1} ${entry.fullLabel}: ${entry.ns.toFixed(3)} ns/key`;
+          const tip = `Official #${fleetRank}/${cohort.entries.length} — ${entry.fullLabel}: ${entry.ns.toFixed(2)} ns/key (${entry.ns.toFixed(3)} ns)`;
           return `<span class="ph-bench-fleet-dot${
             isTiedDot ? " ph-bench-fleet-dot-tie" : ""
           }" style="left:${pct}%" title="${escapeHtml(tip)}"></span>`;
@@ -1107,7 +1106,16 @@
     function updateFleetStripDom() {
       const slot = host.querySelector("#phb-fleet-slot");
       if (slot && state.report) {
+        const resEl = host.querySelector("#phb-results");
+        const scrolledPastResultsTop =
+          resEl &&
+          typeof resEl.getBoundingClientRect === "function" &&
+          resEl.getBoundingClientRect().top < stickyViewportTopOffset() - 8;
+        const anchor = scrolledPastResultsTop ? captureBelowOutputAnchor() : null;
         slot.innerHTML = renderFleetDotStripHtml(state.report);
+        if (anchor) {
+          restoreBelowOutputAnchor(anchor);
+        }
       }
     }
 
