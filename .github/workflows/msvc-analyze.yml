@@ -39,6 +39,10 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,7 +50,7 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
-      - name: Check first-party C and C++ without linking
+      - name: Verify first-party analysis flags and the Ninja build plan
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           ninja --version
@@ -56,7 +60,30 @@ jobs:
             -DPERFECTHASH_ENABLE_MSVC_ANALYZE=ON -DPERFECTHASH_MSVC_ANALYZE_MODE=only `
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           cmake -Dbuild=fast -Dmode=only -Drequired=FunctionHook.dir -P cmake/PerfectHashMsvcAnalyze.cmake
-          cmake --build fast --parallel
+      - name: Analyze this shard without linking
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+          import subprocess
+          import zlib
+
+          # CPU probes can add targets on some runners. Partition by relative
+          # object path so these additions never move other files between jobs.
+          shard = ${{ matrix.shard }}
+          count = ${{ strategy.job-total }}
+          commands = json.loads(Path("fast/compile_commands.json").read_text(encoding="utf-8"))
+          objects = []
+          for entry in commands:
+              if "/analyze:only " in entry["command"]:
+                  base = Path(entry["directory"])
+                  obj = base / entry["output"]
+                  objects.append(obj.relative_to(base).as_posix())
+          targets = [obj for obj in objects if zlib.crc32(obj.encode()) % count == shard]
+          if not targets:
+              raise SystemExit("Empty MSVC analysis shard")
+          print(f"Analyzing {len(targets)} of {len(objects)} objects", flush=True)
+          subprocess.run(["cmake", "--build", "fast", "--parallel", "--target", *targets], check=True)
 
   deep-sal-x64:
     if: &deep >-

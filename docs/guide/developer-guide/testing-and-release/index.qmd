@@ -200,8 +200,10 @@ reports under `sarif/` in the build directory. Analysis is off by default.
 Use separate builds for analysis and profile-guided optimization.
 
 The MSVC analysis workflow runs the x64 fast check in parallel with
-regular CI on native pull requests and pushes. Nightly runs, release branch
-pushes and manual runs with `run_deep` enabled also check native ARM64
+regular CI on native pull requests and pushes. Each `sal-x64` job checks
+a subset of the object files, selected by relative path. The local build
+above checks all subsets together. Nightly runs, release branch pushes
+and manual runs with `run_deep` enabled also check native ARM64
 with LLVM and SVE2. The full x64 job builds CUDA host code, LLVM and
 FunctionHook, checks standalone examples and generated C tables, and
 uploads SARIF reports.
