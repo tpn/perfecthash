@@ -5471,6 +5471,7 @@ PhRunDownsizedBatch(
                              Chunk,
                              Table->DownsizeBitmap,
                              Words);
+        _Analysis_assume_(Offset + Chunk <= Count);
         Batch((const ULONG *)Words, (PULONG)(Results + Offset), Chunk);
     }
 }
@@ -7067,6 +7068,7 @@ PhOnlineJitGetOutput32(
 }
 
 static
+_Success_(return == 0)
 int32_t
 PhGetOutput32Batch(
     _In_ PH_ONLINE_JIT_TABLE *Table,
