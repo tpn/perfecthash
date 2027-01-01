@@ -42,7 +42,7 @@ perfecthash = "perfecthash.cli:main"
 [project.optional-dependencies]
 buffers = [
   "numpy>=2.0",
-  "pyarrow>=19.0",
+  "pyarrow>=26.0.1",
 ]
 dev = [
   "black>=24.10",
