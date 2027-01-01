@@ -101,8 +101,11 @@
     function Assert-OutsideSdk($Path) {
         $dir = [IO.DirectoryInfo]::new($Path)
         while ($null -ne $dir) {
+            if ([IO.File]::Exists($dir.FullName)) {
+                throw "Not a directory: $($dir.FullName)."
+            }
             if ([IO.File]::Exists([IO.Path]::Combine($dir.FullName, '.perfecthash-install'))) {
-                throw "Choose a separate directory outside $($dir.FullName)."
+                throw "Choose a separate directory outside $($dir.FullName). Move personal files out before uninstalling."
             }
             $dir = $dir.Parent
         }
@@ -110,6 +113,10 @@
     Assert-OutsideSdk $bin
 
     if ($Uninstall) {
+        # Older installations may already contain another managed version.
+        $nested = Get-ChildItem -LiteralPath $target -Force -Recurse -Filter '.perfecthash-install' |
+            Where-Object { $_.FullName -ne $marker } | Select-Object -First 1
+        if ($nested) { throw "Remove the nested SDK first: $($nested.FullName)." }
         Write-Host "Uninstall $target and its launchers in $bin"
         if ($DryRun) { return }
         foreach ($tool in $tools) {
@@ -131,7 +138,7 @@
         if ("$Prefix$separator".StartsWith("$file$separator", [StringComparison]::OrdinalIgnoreCase)) {
             throw "Choose a separate directory for the SDK outside $file."
         }
-        if ((Test-Path -LiteralPath $file) -and !(Get-LauncherVersion $tool)) {
+        if (!$DryRun -and (Test-Path -LiteralPath $file) -and !(Get-LauncherVersion $tool)) {
             throw "Refusing to replace $file."
         }
     }
