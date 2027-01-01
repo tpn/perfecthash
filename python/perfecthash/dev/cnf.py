@@ -318,9 +318,9 @@ _LEGACY = frozenset(
     for directory, names in {
         "include/PerfectHash": """
             CompiledPerfectHash.h CompiledPerfectHashMacroGlue.h FunctionHook.h
-            PerfectHash.h PerfectHashAlgebraic.h PerfectHashAlgebraicCuda.h
+            PerfectHash.h PerfectHashAlgebraicCuda.h
             PerfectHashCompat.h PerfectHashCuda.h PerfectHashCudaDecompression.h
-            PerfectHashCudaLink64.h PerfectHashCudaLocality.h PerfectHashErrors.h
+            PerfectHashErrors.h
             PerfectHashOnlineJit.h no_sal2.h
         """,
         "src/CompiledPerfectHashTable": """
