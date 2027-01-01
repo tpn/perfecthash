@@ -22,10 +22,14 @@ class Violation(NamedTuple):
 # Consume literals and comments in one pass so neither can start inside the
 # other. Escaped quotes and backslash-newline continuations stay in the token.
 _COMMENT = r"//(?:[^\n]*\\\n)*[^\n]*"
-_TOKEN = re.compile(
+_NONCODE = re.compile(
     r'"(?:[^"\\\n]++|\\[\s\S])*+"'
     r"|'(?:[^'\\\n]++|\\[\s\S])*+'"
-    rf"|{_COMMENT}(?:\n[ \t]*{_COMMENT})*|/\*.*?(?:\*/|\Z)"
+    rf"|{_COMMENT}(?:\n[ \t]*{_COMMENT})*|/\*.*?(?:\*/|\Z)",
+    re.S,
+)
+_TOKEN = re.compile(
+    rf"{_NONCODE.pattern}"
     r"|#[ \t]*(?:(define[ \t]+\w+(?:\([\w \t,.]*\))?)"
     r"|(if|ifdef|ifndef|elif|else|endif)\b)"
     r"|\{|\}|if\s*\(|for\s*\(|while\s*\(|switch\s*\(|else\b|do\b",
@@ -40,6 +44,10 @@ _DIRECTIVE = re.compile(
 _PAREN = re.compile(r"[()]")
 _BODY = re.compile(r"\S")
 _DEFINE = re.compile(r"^[ \t]*#[ \t]*define\b")
+_FLAG_DEFINE = re.compile(
+    r"^[^\S\n]*(#)[^\S\n]*define[^\S\n]+[A-Z][A-Z0-9_]*_FLAG_[A-Z0-9_]+(?![\w(])",
+    re.M,
+)
 _LINKAGE = re.compile(r"\bextern\s+0$")
 _INITIALIZER = re.compile(r"(?:^|=)\s*\([^()]*\)$")
 _ELSE_IF = re.compile(r"if\b")
@@ -199,15 +207,46 @@ def _check_layout(
         )
 
 
-def check_source(text: str) -> list[Violation]:
+def _check_flag_macros(text: str) -> list[Violation]:
+    # Splice before tokenizing. Only an immediately adjacent '(' makes a
+    # macro function-like, regardless of the contents of the replacement.
+    spliced = text.replace("\\\n", "")
+    if "_FLAG_" not in spliced:
+        return []
+    code = _NONCODE.sub(
+        lambda m: (" " if m[0].startswith("/") else "0") * len(m[0]), spliced
+    )
+    # Keep the physical line of each '#' even after a continued directive
+    # or a multiline block comment.
+    starts = [0]
+    for line in text.split("\n"):
+        width = len(line) + 1
+        if line.endswith("\\"):
+            width -= 2
+        starts.append(starts[-1] + width)
+    return [
+        Violation(
+            bisect_right(starts, match.start(1)),
+            "flag-bitfield-union",
+            "Define flags with a typedef union bitfield instead of #define",
+        )
+        for match in _FLAG_DEFINE.finditer(code)
+    ]
+
+
+def check_source(
+    text: str, *, strict: bool = True, check_flags: bool = True
+) -> list[Violation]:
     """Return diagnostics in source order, using one-based physical lines."""
     text = text.removeprefix("\ufeff")
     if "\r" in text:
         text = text.replace("\r\n", "\n").replace("\r", "\n")
+    issues = _check_flag_macros(text) if check_flags else []
+    if not strict:
+        return issues
     if "\t" in text:
         text = text.expandtabs()
     lines = text.split("\n")
-    issues: list[Violation] = []
     end = text.find("*/")
     banner = text[:end]
     if not (
@@ -310,9 +349,19 @@ def check_source(text: str) -> list[Violation]:
     return issues
 
 
+# OS compatibility constants and error codes use external naming conventions.
+FLAG_EXEMPT = frozenset(
+    {
+        "include/PerfectHash/PerfectHashCompat.h",
+        "src/PerfectHash/PerfectHashCompatPrivate.h",
+        "include/PerfectHash/PerfectHashErrors.h",
+    }
+)
+
 # The preflight workflow uses a shallow checkout. Freeze *only* the files
 # with existing violations so additions and clean files are strict without
-# needing a base ref or network access. Remove names as files are converted.
+# needing a base ref or network access. This never exempts flag macros.
+# Remove names as files are converted.
 _LEGACY = frozenset(
     f"{directory}/{name}"
     for directory, names in {

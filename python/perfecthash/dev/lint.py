@@ -578,21 +578,27 @@ def _check_cnf(
     read_bytes: Callable[[str], bytes | None],
     *,
     added: Set[str] = frozenset(),
-    audit: bool = False,
+    audit_paths: dict[str, str] | None = None,
 ) -> CheckResult:
     details: list[str] = []
     count = 0
-    for rel in rel_paths:
-        if not audit and not (
-            cnf.is_source(rel) and cnf.is_strict(rel, added=rel in added)
-        ):
+    for path in rel_paths:
+        # Explicit audits may name files in another checkout. Apply policy
+        # to that checkout's relative paths while reporting the actual files.
+        rel = audit_paths[path] if audit_paths is not None else path
+        if not cnf.is_source(rel):
             continue
-        raw = read_bytes(rel)
+        strict = audit_paths is not None or cnf.is_strict(rel, added=rel in added)
+        check_flags = rel not in cnf.FLAG_EXEMPT
+        if not strict and not check_flags:
+            continue
+        raw = read_bytes(path)
         if raw is None:
-            raise ValueError(f"Cannot read CNF source: {rel}")
+            raise ValueError(f"Cannot read CNF source: {path}")
         count += 1
-        for issue in cnf.check_source(raw.decode("utf-8", errors="replace")):
-            details.append(f"{rel}:{issue.line}: [{issue.rule}] {issue.message}")
+        text = raw.decode("utf-8", errors="replace")
+        for issue in cnf.check_source(text, strict=strict, check_flags=check_flags):
+            details.append(f"{path}:{issue.line}: [{issue.rule}] {issue.message}")
     return CheckResult(
         name="cnf",
         ok=not details,
@@ -605,7 +611,7 @@ def run_cnf(paths: Sequence[Path] | None = None) -> CheckResult:
     """Audit explicit paths strictly, or check the repository policy."""
     repo = resolve_repo_root()
     if paths:
-        sources = set()
+        sources = {}
         for target in paths:
             root = target.resolve()
             # Match exclusions within the target checkout, never against
@@ -618,10 +624,11 @@ def run_cnf(paths: Sequence[Path] | None = None) -> CheckResult:
                 )
             for source in cnf.sources(root, base):
                 rel = source.relative_to(base).as_posix()
-                if cnf.is_source(rel):
-                    sources.add(rel if base == repo else source.as_posix())
+                sources[rel if base == repo else source.as_posix()] = rel
         return _check_cnf(
-            sorted(sources), lambda rel: (repo / rel).read_bytes(), audit=True
+            sorted(sources),
+            lambda path: (repo / path).read_bytes(),
+            audit_paths=sources,
         )
     if not _is_repo_root(repo):
         raise ValueError("Pass explicit PATHS outside a PerfectHash checkout")
