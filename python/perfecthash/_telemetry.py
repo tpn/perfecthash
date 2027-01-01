@@ -336,7 +336,8 @@ def _load_library() -> ct.CDLL:
     bind("ResolveContainingFunction64", ptr, u64, result=u32)
     if hasattr(library, "PhTelemetryResolveContainingBatch64"):
         bind("ResolveContainingBatch64", ptr, addresses, size, words)
-    bind("SessionCreate", ptr, u32, u64, u32, out)
+    # Both scope flag pointers use the uint32_t view of PH_SCOPE_FLAGS.
+    bind("SessionCreate", ptr, u32, u64, words, out)
     bind("SessionPushVa64", ptr, u64)
     bind("SessionPushBatch64", ptr, addresses, size)
     bind("SessionRotateEpoch", ptr, u64, u64, u32)
@@ -361,7 +362,7 @@ def _load_library() -> ct.CDLL:
             ct.POINTER(_Arm64ProloguePlan),
         )
 
-    # Legacy installations can still use indexing, sessions and perf.
+    # Installations without hooks can still use indexing.
     if not hasattr(library, "PhTelemetryPlanX64PrologueHook"):
         return library
     bind(
@@ -583,7 +584,11 @@ class RetiredEpochView:
 
 
 class TelemetrySession(_Resource):
-    """Thread-safe event collection. Rotate before polling or saving."""
+    """Thread-safe event collection. Rotate before polling or saving.
+
+    Combine integer scope flags with |. Session creation requires a matching
+    PerfectHashTelemetry library with the pointer-based flags API.
+    """
 
     def __init__(
         self,
@@ -595,13 +600,16 @@ class TelemetrySession(_Resource):
     ) -> None:
         owner = index._borrow()
         library = index._lib
+        scope_flags = ct.c_uint32(_uint(flags))
+        if scope_flags.value & ~0x7F:
+            raise ValueError("unknown scope flags")
         session = ct.c_void_p()
         _check(
             library.PhTelemetrySessionCreate(
                 owner,
                 _uint(buffers),
                 _uint(epoch_period_ns, 64),
-                _uint(flags),
+                ct.byref(scope_flags) if scope_flags.value else None,
                 ct.byref(session),
             ),
             "session creation",

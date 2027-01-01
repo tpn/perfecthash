@@ -73,7 +73,7 @@ PhTelemetrySessionPeriod(
 void
 PhTelemetrySessionSetFlags(
     _Inout_ PPH_TELEMETRY_SESSION Session,
-    _In_ uint32_t Flags
+    _In_ PCPH_SCOPE_FLAGS Flags
     );
 
 #ifdef __linux__

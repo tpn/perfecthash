@@ -18,6 +18,7 @@ Abstract:
 #include <string.h>
 
 _Static_assert(sizeof(PH_SCOPE_HEADER) == 128, "Header stride");
+_Static_assert(offsetof(PH_SCOPE_HEADER, Flags) == 12, "Flags offset");
 _Static_assert(sizeof(PH_SCOPE_MODULE_RECORD) == 32, "Module stride");
 _Static_assert(sizeof(PH_SCOPE_FUNCTION_RECORD) == 24, "Function stride");
 _Static_assert(sizeof(PH_SCOPE_EPOCH_META) == 72, "Epoch stride");
@@ -46,7 +47,8 @@ PhCheckRecords(
     uint32_t Size = Header->StringsSize;
     PCPH_SCOPE_MODULE_RECORD Module;
 
-    if (Header->EpochEncoding > 1 || !Size || *Strings || Strings[Size - 1]) {
+    if (!IsValidPhScopeFlags(&Header->Flags) || Header->EpochEncoding > 1 ||
+        !Size || *Strings || Strings[Size - 1]) {
         return 0;
     }
     for (Index = 0; Index < Header->NumberOfModules; Index++) {

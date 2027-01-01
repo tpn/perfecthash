@@ -318,7 +318,7 @@ TestPoll(
     Symbols.NumberOfFunctions = 3;
     Symbols.ByteSizes = Sizes;
     CHECK(!PhTelemetryCreateIndex64(Entries, &Symbols, &Index));
-    CHECK(!PhTelemetrySessionCreate(Index, 2, 100, 0, &Session));
+    CHECK(!PhTelemetrySessionCreate(Index, 2, 100, NULL, &Session));
     Capture = calloc(1, sizeof(*Capture) + sizeof(PH_PERF_RING));
     CHECK(Capture);
     Capture->Session = Session;
@@ -408,15 +408,21 @@ main(
     uint64_t Count;
     uint64_t Vas[] = { 0x1000, 0x1040, 0x1ffc };
     uint32_t Counts[3];
-    uint32_t Flags;
+    PH_SCOPE_FLAGS Flags = { 0 };
+    PH_SCOPE_VIEW View;
 
     Symbols.NumberOfFunctions = 3;
     Symbols.NumberOfModules = 1;
     CHECK(!PhTelemetryCreateIndex64(Vas, &Symbols, &Index));
-    CHECK(!PhTelemetrySessionCreate(Index, 2, 100, 0, &Session));
+    Flags.Synthetic = 1;
+    CHECK(!PhTelemetrySessionCreate(Index, 2, 100, &Flags, &Session));
+    CHECK(PhTelemetryStartLinuxPerfCapture(Session, 0, 1, 0,
+                                           &Capture, NULL) ==
+          PH_TELEMETRY_INVALID_ARGUMENT);
     CHECK(PhTelemetryStartLinuxPerfCapture(Session, -1, 0, 0,
                                            &Capture, &Flags) ==
           PH_TELEMETRY_INVALID_ARGUMENT);
+    CHECK(!Capture && !Flags.AsULong);
     CHECK(!TestRecordTypes(Session));
     CHECK(!WriteCapture(1, 1));
     CHECK(PhTelemetryIngestPerfDataFile(Session, PH_TEST_FILE, "image", 4,
@@ -447,9 +453,13 @@ main(
     CHECK(!PhTelemetrySessionPollEpoch(Session, 1, &Meta, Counts, 3));
     CHECK(Meta.StartNs == 200 && Meta.TotalEvents == 1000);
     CHECK(Counts[0] == 200 && Counts[1] == 600 && Counts[2] == 200);
+    CHECK(!PhTelemetrySessionWriteScopeFile(Session, PH_TEST_FILE, 0));
+    CHECK(!PhTelemetryReadScopeFile(PH_TEST_FILE, &View));
+    CHECK(View.Header->Flags.LbrSampled && View.Header->Flags.Synthetic);
+    PhTelemetryCloseScopeFile(&View);
     PhTelemetrySessionClose(Session);
 
-    CHECK(!PhTelemetrySessionCreate(Index, 2, 100, 0, &Session));
+    CHECK(!PhTelemetrySessionCreate(Index, 2, 100, NULL, &Session));
     CHECK(!WriteCapture(0, 0));
     CHECK(!PhTelemetryIngestPerfDataFile(Session, PH_TEST_FILE, "image", 1,
                                           &Edges, &Count));
@@ -458,6 +468,10 @@ main(
     CHECK(Meta.StartNs == 0 && Meta.TotalEvents == 200 && Counts[0] == 200);
     CHECK(!PhTelemetrySessionPollEpoch(Session, 1, &Meta, Counts, 3));
     CHECK(Meta.StartNs == 200 && Meta.TotalEvents == 100 && Counts[2] == 100);
+    CHECK(!PhTelemetrySessionWriteScopeFile(Session, PH_TEST_FILE, 0));
+    CHECK(!PhTelemetryReadScopeFile(PH_TEST_FILE, &View));
+    CHECK(View.Header->Flags.PmuIpSampled && !View.Header->Flags.LbrSampled);
+    PhTelemetryCloseScopeFile(&View);
     PhTelemetrySessionClose(Session);
     PhTelemetryCloseIndex(Index);
     CHECK(!TestPoll());

@@ -93,11 +93,11 @@ PhTelemetrySessionPeriod(
 void
 PhTelemetrySessionSetFlags(
     _Inout_ PPH_TELEMETRY_SESSION Session,
-    _In_ uint32_t Flags
+    _In_ PCPH_SCOPE_FLAGS Flags
     )
 {
     PH_LOCK(Session);
-    Session->Header.Flags |= Flags;
+    Session->Header.Flags.AsULong |= Flags->AsULong;
     PH_UNLOCK(Session);
 }
 
@@ -145,7 +145,7 @@ PhTelemetrySessionCreate(
     _In_ PPH_TELEMETRY_INDEX Index,
     _In_ uint32_t Buffers,
     _In_ uint64_t EpochPeriodNs,
-    _In_ uint32_t Flags,
+    _In_opt_ PCPH_SCOPE_FLAGS Flags,
     _Out_ PPH_TELEMETRY_SESSION *Session
     )
 {
@@ -157,7 +157,8 @@ PhTelemetrySessionCreate(
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
     *Session = NULL;
-    if (!Index || Buffers < 2 || Buffers > 8) {
+    if (!Index || Buffers < 2 || Buffers > 8 ||
+        (Flags && !IsValidPhScopeFlags(Flags))) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
     NewSession = calloc(1, sizeof(*NewSession));
@@ -189,9 +190,11 @@ PhTelemetrySessionCreate(
     NewSession->Header.NumberOfModules = Index->NumberOfModules;
     NewSession->Header.StringsSize = Index->StringsSize;
     NewSession->Header.EpochPeriodNs = EpochPeriodNs;
-    NewSession->Header.Flags = Flags;
+    if (Flags) {
+        NewSession->Header.Flags = *Flags;
+    }
     if (Index->NumberOfModules > 1) {
-        NewSession->Header.Flags |= PH_SCOPE_FLAG_MULTI_MODULE_64;
+        NewSession->Header.Flags.MultiModule64 = 1;
     }
 #if defined(__x86_64__) || defined(_M_X64)
     NewSession->Header.TargetArch = 1;

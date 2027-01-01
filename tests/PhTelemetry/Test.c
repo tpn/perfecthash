@@ -370,6 +370,71 @@ TestReaders(
 
 static
 int
+TestScopeFlags(
+    _In_ PPH_TELEMETRY_INDEX Index
+    )
+{
+    PH_SCOPE_FLAGS Flags = { 0 };
+    PPH_TELEMETRY_SESSION Session;
+    PH_SCOPE_VIEW View;
+    PH_SCOPE_HEADER Header;
+    FILE *File;
+
+    //
+    // Check the v1 wire values independently of the compiler's bitfield
+    // layout. Each assignment adds one bit to the preceding word.
+    //
+
+    CHECK(!IsValidPhScopeFlags(NULL));
+    CHECK(IsValidPhScopeFlags(&Flags));
+    Flags.LbrSampled = 1;
+    CHECK(Flags.AsULong == 1);
+    Flags.ExactHook = 1;
+    CHECK(Flags.AsULong == 3);
+    Flags.PmuIpSampled = 1;
+    CHECK(Flags.AsULong == 7);
+    Flags.MultiModule64 = 1;
+    CHECK(Flags.AsULong == 15);
+    Flags.Synthetic = 1;
+    CHECK(Flags.AsULong == 31);
+    Flags.PssSampled = 1;
+    CHECK(Flags.AsULong == 63);
+    Flags.DurationRdtsc = 1;
+    CHECK(Flags.AsULong == 127 && IsValidPhScopeFlags(&Flags));
+
+    Flags.Unused = 1;
+    CHECK(!IsValidPhScopeFlags(&Flags));
+    CHECK(PhTelemetrySessionCreate(Index, 2, 10, &Flags, &Session) ==
+          PH_TELEMETRY_INVALID_ARGUMENT);
+    CHECK(!Session);
+
+    Flags.Unused = 0;
+    CHECK(!PhTelemetrySessionCreate(Index, 2, 10, &Flags, &Session));
+    Flags.AsULong = 0;
+    CHECK(!PhTelemetrySessionWriteScopeFile(Session, PH_TEST_PATH, 0));
+    PhTelemetrySessionClose(Session);
+    CHECK(!PhTelemetryReadScopeFile(PH_TEST_PATH, &View));
+    Header = *View.Header;
+    CHECK(Header.Flags.AsULong == 127);
+    Header.Flags.AsULong |= UINT32_C(0x80000000);
+    CHECK(PhTelemetryWriteScopeFile(PH_TEST_PATH, &Header, View.Modules,
+                                    View.Functions, NULL, NULL,
+                                    View.Strings) ==
+          PH_TELEMETRY_INVALID_ARGUMENT);
+    PhTelemetryCloseScopeFile(&View);
+
+    File = fopen(PH_TEST_PATH, "r+b");
+    CHECK(File && fwrite(&Header, sizeof(Header), 1, File) == 1);
+    CHECK(!fclose(File));
+    CHECK(PhTelemetryReadScopeFile(PH_TEST_PATH, &View) ==
+          PH_TELEMETRY_INVALID_IMAGE);
+    CHECK(!View.Header);
+    CHECK(!remove(PH_TEST_PATH));
+    return 0;
+}
+
+static
+int
 TestEpochs(
     _In_ PPH_TELEMETRY_INDEX Index
     )
@@ -385,9 +450,9 @@ TestEpochs(
     PH_SCOPE_HEADER Bad;
     FILE *File;
 
-    CHECK(PhTelemetrySessionCreate(Index, 9, 10, 0, &Session) ==
+    CHECK(PhTelemetrySessionCreate(Index, 9, 10, NULL, &Session) ==
           PH_TELEMETRY_INVALID_ARGUMENT);
-    CHECK(!PhTelemetrySessionCreate(Index, 2, 10, 0, &Session));
+    CHECK(!PhTelemetrySessionCreate(Index, 2, 10, NULL, &Session));
     CHECK(!PhTelemetrySessionPushVa64(Session, 0xfff));
     CHECK(!PhTelemetrySessionPushVa64(Session, 0x1001));
     CHECK(!PhTelemetrySessionPushVa64(Session, 0xdeadbeef));
@@ -410,6 +475,7 @@ TestEpochs(
         CHECK(!PhTelemetrySessionWriteScopeFile(Session, PH_TEST_PATH,
                                                 Encoding));
         CHECK(!PhTelemetryReadScopeFile(PH_TEST_PATH, &View));
+        CHECK(!View.Header->Flags.AsULong);
         CHECK(View.Header->NumberOfEpochs == 3);
         CHECK(View.Header->EpochEncoding == Encoding);
         CHECK(View.Epochs[1].TotalEvents == 0);
@@ -486,7 +552,7 @@ TestProducers(
     uint64_t Total = 0;
     void *Result;
 
-    CHECK(!PhTelemetrySessionCreate(Index, 8, 100, 0, &Session));
+    CHECK(!PhTelemetrySessionCreate(Index, 8, 100, NULL, &Session));
     for (Lane = 0; Lane < 16; Lane++) {
         CHECK(!pthread_create(Threads + Lane, NULL, Producer, Session));
     }
@@ -524,6 +590,7 @@ main(
     Symbols.ByteSizes = Sizes;
     Symbols.Symbols = Names;
     CHECK(!PhTelemetryCreateIndex64(Keys, &Symbols, &Index));
+    CHECK(!TestScopeFlags(Index));
     CHECK(!TestEpochs(Index));
 #ifndef _WIN32
     CHECK(!TestProducers(Index));

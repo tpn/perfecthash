@@ -28,7 +28,7 @@ Like [`PhDict.h`](../c-dict-and-string/index.qmd#sec-phdict-status), `PhTelemetr
 | Constant | Value | Meaning | Python `perfecthash._telemetry` exception |
 |:---|---:|:---|:---|
 | `PH_TELEMETRY_SUCCESS` | `0` | Operation succeeded. | Normal return |
-| `PH_TELEMETRY_INVALID_ARGUMENT` | `-1` | Null required pointer, unsorted or duplicate `EntryVas`, invalid `Buffers` count (`< 2` or `> 8`), `Workers > 64`, or insufficient output capacity. | `ValueError` |
+| `PH_TELEMETRY_INVALID_ARGUMENT` | `-1` | Null required pointer, unsorted or duplicate `EntryVas`, invalid `Buffers` count (`< 2` or `> 8`), nonzero `Unused` bits at session creation or file write, `Workers > 64`, or insufficient output capacity. | `ValueError` |
 | `PH_TELEMETRY_INVALID_IMAGE` | `-2` | Malformed, misaligned, or truncated `.phscope` v1, `PERFILE2` `perf.data`, ELF64, or PE32+ image, or missing `PhWinHookAgentAttach` export. | `ValueError` |
 | `PH_TELEMETRY_NO_MEMORY` | `-3` | Allocation failed or the index string table would exceed `UINT32_MAX` bytes. | `MemoryError` |
 | `PH_TELEMETRY_IO_ERROR` | `-4` | File open, `mmap`, atomic publish, thread spawn, `DbgHelp` symbol load/enumeration, `perf_event_open`, controller target-eligibility check (`PhWinCanAttach`, including missing AVX2 on x64 or insufficient access rights), or remote Windows hook handshake/detach failed (`errno` preserved on Linux perf startup; unavailable `dbghelp.dll` falls back to PE-only resolution instead of failing). | `OSError` |
@@ -42,19 +42,31 @@ Like [`PhDict.h`](../c-dict-and-string/index.qmd#sec-phdict-status), `PhTelemetr
 
 ### Trace flags and payload encodings {#sec-telemetry-flags}
 
+The `PH_SCOPE_FLAGS` union occupies four bytes at offset `12` in `PH_SCOPE_HEADER`. Its `uint32_t AsULong` and `int32_t AsLong` members expose the same word as the named bitfields. Initialize it with `PH_SCOPE_FLAGS Flags = { 0 };` and set the fields that describe the trace.
+
+| Field | Bits | Value in `AsULong` | Meaning |
+|:---|---:|---:|:---|
+| `LbrSampled` | 0 | `1` | Hardware Last Branch Record sampling. |
+| `ExactHook` | 1 | `2` | Exact function-entry hooks from the Linux shim or Windows live detours. |
+| `PmuIpSampled` | 2 | `4` | PMU instruction-pointer sampling without branch stacks. |
+| `MultiModule64` | 3 | `8` | The function table spans multiple modules. |
+| `Synthetic` | 4 | `16` | Synthetic or fixture-generated trace. |
+| `PssSampled` | 5 | `32` | Windows process snapshots of thread contexts. |
+| `DurationRdtsc` | 6 | `64` | Entry/exit timing was enabled during live hook capture. Query durations live with `PhTelemetryReadWinLiveHookDurations`. The v1 file omits the duration tables. |
+| `Unused` | 7–31 | `0` | All 25 unused bits must be zero. |
+
+: `PH_SCOPE_FLAGS` bitfields in `.phscope` v1. {#tbl-telemetry-flags}
+
+The inline helper `IsValidPhScopeFlags` takes `_In_ PCPH_SCOPE_FLAGS Flags` and returns a nonzero `int` only for a non-null pointer with `Flags->Unused == 0`.
+
+[Session creation](#sec-telemetry-session-create) now takes a pointer in place of an integer, which changes the C ABI. [Live Linux capture](#sec-telemetry-perf-live) writes to a `PH_SCOPE_FLAGS` object. Rebuild C and C++ clients against the matching header and library. Install the Python binding and `PerfectHashTelemetry` library from the same version. The `.phscope` v1 layout and Python integer flag values are unchanged.
+
 | Macro | Value | Role |
 |:---|---:|:---|
-| `PH_SCOPE_FLAG_LBR_SAMPLED` | `1u` (`1 << 0`) | `PH_SCOPE_HEADER.Flags`: hardware Last Branch Record sampling. |
-| `PH_SCOPE_FLAG_EXACT_HOOK` | `2u` (`1 << 1`) | `PH_SCOPE_HEADER.Flags`: exact function-entry hooks (Linux `libPerfectHashHookShim.so` or Windows `PerfectHashHookAgent.dll` live detours). |
-| `PH_SCOPE_FLAG_PMU_IP_SAMPLED` | `4u` (`1 << 2`) | `PH_SCOPE_HEADER.Flags`: PMU instruction-pointer sampling without branch stacks. |
-| `PH_SCOPE_FLAG_MULTI_MODULE_64` | `8u` (`1 << 3`) | `PH_SCOPE_HEADER.Flags`: function table spans multiple modules (`NumberOfModules > 1`). |
-| `PH_SCOPE_FLAG_SYNTHETIC` | `16u` (`1 << 4`) | `PH_SCOPE_HEADER.Flags`: synthetic or fixture-generated trace. |
-| `PH_SCOPE_FLAG_PSS_SAMPLED` | `32u` (`1 << 5`) | `PH_SCOPE_HEADER.Flags`: Windows native thread-context snapshot sampling. |
-| `PH_SCOPE_FLAG_DURATION_RDTSC` | `64u` (`1 << 6`) | `PH_SCOPE_HEADER.Flags`: `entry_exit` timing was enabled during a Windows live hook capture (cumulative duration tables are queried live via `PhTelemetryReadWinLiveHookDurations` rather than stored in `.phscope` v1). |
 | `PH_SCOPE_ENCODING_DENSE_U32` | `0u` | `EpochEncoding`: each epoch stores `NumberOfFunctions` contiguous `uint32_t` counts (`RecordCount == N`). |
 | `PH_SCOPE_ENCODING_SPARSE_ORD_COUNT_U32` | `1u` | `EpochEncoding`: each epoch stores `RecordCount` strictly ascending `{uint32_t Ordinal, uint32_t Count}` pairs (`8` bytes/active function). |
 
-: `.phscope` v1 header flags and epoch payload encodings. {#tbl-telemetry-flags}
+: `.phscope` v1 epoch payload encodings. {#tbl-telemetry-encodings}
 
 ### Ownership and mandatory close order {#sec-telemetry-ownership}
 
@@ -113,7 +125,7 @@ A `.phscope` v1 file is a position-independent, little-endian binary image share
 typedef struct _PH_SCOPE_HEADER {
     char Magic[8];
     uint32_t Version;
-    uint32_t Flags;
+    PH_SCOPE_FLAGS Flags;
     uint64_t EpochPeriodNs;
     uint32_t NumberOfFunctions;
     uint32_t NumberOfModules;
@@ -136,7 +148,7 @@ typedef const PH_SCOPE_HEADER *PCPH_SCOPE_HEADER;
 |---:|:---|:---|:---|
 | `0` | `Magic[8]` | `char[8]` | Exact ASCII bytes `"PHSCOPE1"` (no NUL terminator). |
 | `8` | `Version` | `uint32_t` | `1`. |
-| `12` | `Flags` | `uint32_t` | Bitmask of `PH_SCOPE_FLAG_*` (@tbl-telemetry-flags). |
+| `12` | `Flags` | `PH_SCOPE_FLAGS` | Four-byte trace flags (@tbl-telemetry-flags). |
 | `16` | `EpochPeriodNs` | `uint64_t` | Target epoch cadence in nanoseconds (`10000000` for `10 ms`). |
 | `24` | `NumberOfFunctions` | `uint32_t` | Function count `N` (canonical ordinals `0 .. N - 1`). |
 | `28` | `NumberOfModules` | `uint32_t` | Module count `M`. |
@@ -255,6 +267,8 @@ PhTelemetryCloseScopeFile(
 | `View` | Out / Inout | 1 | No | Populated with read-only pointers into the validated file mapping on `PhTelemetryReadScopeFile`, and unmapped + zeroed by `PhTelemetryCloseScopeFile`. |
 
 : Direct `.phscope` file I/O parameters. {#tbl-telemetry-scope-io}
+
+If `Header->Flags.Unused` is nonzero, `PhTelemetryWriteScopeFile` returns `PH_TELEMETRY_INVALID_ARGUMENT`. When those bits are set in a file, `PhTelemetryReadScopeFile` returns `PH_TELEMETRY_INVALID_IMAGE`.
 
 ### Decoding dense vs. sparse epoch payloads from `PH_SCOPE_VIEW` {#sec-phscope-payload-walk}
 
@@ -531,7 +545,7 @@ PhTelemetrySessionCreate(
     _In_ PPH_TELEMETRY_INDEX Index,
     _In_ uint32_t Buffers,
     _In_ uint64_t EpochPeriodNs,
-    _In_ uint32_t Flags,
+    _In_opt_ PCPH_SCOPE_FLAGS Flags,
     _Out_ PPH_TELEMETRY_SESSION *Session
     );
 
@@ -542,7 +556,17 @@ PhTelemetrySessionClose(
     );
 ```
 
-`Buffers` must be in `2 .. 8` (returns `PH_TELEMETRY_INVALID_ARGUMENT` outside that range). When `Index` spans more than one module, `PH_SCOPE_FLAG_MULTI_MODULE_64` is ORed into `Flags` automatically. `EpochPeriodNs` records the target cadence in the `.phscope` header and drives automatic window retirement during timestamped `PhTelemetryIngestPerfDataFile` replay (`0` disables automatic replay windows).
+| Parameter | Type | Dir | Null | Effect |
+|:---|:---|:---|:---|:---|
+| `Index` | `PPH_TELEMETRY_INDEX` | In | No | The session borrows the index until `PhTelemetrySessionClose`. |
+| `Buffers` | `uint32_t` | In | n/a | Number of count buffers, from 2 through 8. |
+| `EpochPeriodNs` | `uint64_t` | In | n/a | Target cadence in the file header. Zero disables automatic window retirement in timestamped `PhTelemetryIngestPerfDataFile` replay. |
+| `Flags` | `PCPH_SCOPE_FLAGS` | In | Yes | Copies the supplied flags or starts with zero for `NULL`. The session sets `MultiModule64` in its own copy if `Index` spans multiple modules. |
+| `Session` | `PPH_TELEMETRY_SESSION *` | Out | No | Receives the session on success or `NULL` on failure. |
+
+: `PhTelemetrySessionCreate` parameters. {#tbl-telemetry-session-create}
+
+`PhTelemetrySessionCreate` returns `PH_TELEMETRY_INVALID_ARGUMENT` for an out-of-range buffer count, a null required pointer or nonzero `Flags->Unused`. In Python, `TelemetrySession(..., flags=0)` accepts the same seven bits as an integer and raises `ValueError` for negative values or unknown bits.
 
 ### Push virtual addresses from producer threads {#sec-telemetry-session-push}
 
@@ -645,6 +669,7 @@ Both tabs index the same four function entry addresses with Build-ID caching, re
 Link `PerfectHash::PhTelemetry`:
 
 ```c
+#include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <PerfectHash/PhTelemetry.h>
@@ -668,6 +693,7 @@ main(
     PH_TELEMETRY_SYMBOLS Symbols = { 0 };
     PPH_TELEMETRY_INDEX Index = NULL;
     PPH_TELEMETRY_SESSION Session = NULL;
+    PH_SCOPE_FLAGS Flags = { 0 };
     PH_SCOPE_EPOCH_META Meta = { 0 };
     PH_TELEMETRY_SPIKE Spikes[2] = { 0 };
     PH_SCOPE_VIEW View = { 0 };
@@ -698,7 +724,8 @@ main(
            Ordinals[0], Ordinals[1], Ordinals[2], Interior);
     // Prints: Ordinals: 0 2 4294967295 (interior=1)
 
-    if (PhTelemetrySessionCreate(Index, 4, 10000000ULL, 0, &Session) !=
+    Flags.Synthetic = 1;
+    if (PhTelemetrySessionCreate(Index, 4, 10000000ULL, &Flags, &Session) !=
         PH_TELEMETRY_SUCCESS) {
         PhTelemetryCloseIndex(Index);
         return 1;
@@ -727,6 +754,7 @@ main(
     );
     if (PhTelemetryReadScopeFile("vm.phscope", &View) ==
         PH_TELEMETRY_SUCCESS) {
+        assert(View.Header->Flags.Synthetic);
         printf("Mapped epochs=%u top=%s\n",
                View.Header->NumberOfEpochs,
                View.Strings +
@@ -748,7 +776,7 @@ main(
 from pathlib import Path
 import tempfile
 
-from perfecthash._telemetry import TelemetryIndex, TelemetrySession
+from perfecthash._telemetry import SYNTHETIC, TelemetryIndex, TelemetrySession
 from perfecthash.ui.phscope_io import ScopeArtifact
 
 vas = [0x401000, 0x401040, 0x404000, 0x408000]
@@ -769,7 +797,9 @@ with tempfile.TemporaryDirectory() as tmp:
         print(index.resolve_containing_function(0x401050))
         # 1
 
-        with TelemetrySession(index, buffers=4, epoch_period_ns=10_000_000) as session:
+        with TelemetrySession(
+            index, buffers=4, epoch_period_ns=10_000_000, flags=SYNTHETIC
+        ) as session:
             session.push_batch([0x401000, 0x401040, 0x401040])
             session.rotate_epoch(start_ns=0, duration_ns=10_000_000, phase_id=0)
             session.push_batch([0x401040, 0x404000, 0x404000, 0x404000, 0x408000])
@@ -785,6 +815,7 @@ with tempfile.TemporaryDirectory() as tmp:
             trace_path = Path(tmp) / "vm.phscope"
             session.write_scope_file(trace_path, sparse=True)
             with ScopeArtifact.open(trace_path) as trace:
+                assert trace.flags == SYNTHETIC
                 print(len(trace), trace.spikes(1, top=1)[0].symbol)
                 # 2 gc_sweep
 ```
@@ -806,7 +837,7 @@ PhTelemetryStartLinuxPerfCapture(
     _In_ uint64_t SamplePeriod,
     _In_ uint32_t Inherit,
     _Out_ PPH_TELEMETRY_CAPTURE *Capture,
-    _Out_ uint32_t *Flags
+    _Out_ PPH_SCOPE_FLAGS Flags
     );
 
 PH_TELEMETRY_API
@@ -823,8 +854,22 @@ PhTelemetryStopLinuxPerfCapture(
     );
 ```
 
-- `PhTelemetryStartLinuxPerfCapture` opens user-space `PERF_COUNT_HW_CPU_CYCLES` rings (`exclude_kernel = 1`, `exclude_hv = 1`), negotiating `PERF_SAMPLE_BRANCH_ANY_CALL`, `PERF_SAMPLE_BRANCH_ANY`, and IP-only sampling in order. `Pid == 0` samples the calling thread; `Inherit == 1` allocates one `64`-page ring per online CPU so inherited child tasks can be `mmap`-polled, whereas `Inherit == 0` opens a single ring for the target thread (`Inherit > 1` returns `PH_TELEMETRY_INVALID_ARGUMENT`). `*Flags` receives `PH_SCOPE_FLAG_LBR_SAMPLED` or `PH_SCOPE_FLAG_PMU_IP_SAMPLED` (also ORed into `Session`).
-- `PhTelemetryPollLinuxPerfCapture` drains available samples, resolves their targets with `PhTelemetryResolveContainingBatch64` and adds the resulting ordinals directly to the active count bank. The session lock keeps each batch together across epoch rotations. `*Events` counts resolved hits and excludes unknown PCs and lost kernel records. Serialize `Poll` and `Stop` on each capture and stop capture before closing the session.
+`PhTelemetryStartLinuxPerfCapture` opens user-space `PERF_COUNT_HW_CPU_CYCLES` rings (`exclude_kernel = 1`, `exclude_hv = 1`). It tries `PERF_SAMPLE_BRANCH_ANY_CALL`, then `PERF_SAMPLE_BRANCH_ANY`, then IP-only sampling.
+
+| Parameter | Type | Dir | Null | Effect |
+|:---|:---|:---|:---|:---|
+| `Session` | `PPH_TELEMETRY_SESSION` | Inout | No | The capture borrows the session and adds the selected sampling bit to its existing flags. |
+| `Pid` | `int32_t` | In | n/a | Target thread ID, or zero for the calling thread. |
+| `SamplePeriod` | `uint64_t` | In | n/a | CPU cycles per sample. Must be nonzero. |
+| `Inherit` | `uint32_t` | In | n/a | Zero opens a single ring. One includes future child tasks and opens one 64-page ring per online CPU for `mmap` polling. |
+| `Capture` | `PPH_TELEMETRY_CAPTURE *` | Out | No | Receives the capture handle on success. |
+| `Flags` | `PPH_SCOPE_FLAGS` | Out | No | On success, exactly one bit is set, either `LbrSampled` or `PmuIpSampled`. |
+
+: `PhTelemetryStartLinuxPerfCapture` parameters. {#tbl-telemetry-perf-live}
+
+On Linux, when both output pointers are present, startup clears `*Capture` and `Flags->AsULong` before validating the inputs. A missing pointer, negative `Pid`, zero `SamplePeriod` or `Inherit > 1` returns `PH_TELEMETRY_INVALID_ARGUMENT`.
+
+`PhTelemetryPollLinuxPerfCapture` drains available samples, resolves their targets with `PhTelemetryResolveContainingBatch64` and adds the resulting ordinals directly to the active count bank. The session lock keeps each batch together across epoch rotations. `*Events` counts resolved hits and excludes unknown PCs and lost kernel records. Serialize `Poll` and `Stop` on each capture and stop capture before closing the session.
 
 ### Parallel `PERFILE2` `perf.data` ingestion {#sec-telemetry-perf-ingest}
 
@@ -882,7 +927,7 @@ uint64_t EdgeCount = 0;
 uint64_t Item;
 int32_t Status;
 
-Status = PhTelemetrySessionCreate(Index, 4, 10000000ULL, 0, &Session);
+Status = PhTelemetrySessionCreate(Index, 4, 10000000ULL, NULL, &Session);
 if (Status == PH_TELEMETRY_SUCCESS) {
     Status = PhTelemetryIngestPerfDataFile(Session,
                                            "perf.data",
@@ -1491,7 +1536,7 @@ PhHookRecordEntry(
 `libPerfectHashHookShim.so` exports `PhHookRecordEntry` plus GCC/Clang's `__cyg_profile_func_enter` and `__cyg_profile_func_exit` callbacks for executables compiled with `-finstrument-functions` (discovered in Python via `find_hook_shim_path()`):
 
 - Setting `PERFECTHASH_SCOPE_OUT=/path/to/out.phscope` in the environment arms a `2,048`-entry thread-local ring per instrumented thread. Full rings drain into a process-wide striped hash table, and thread exit drains remaining entries via a `pthread_key_t` destructor.
-- At normal `atexit` shutdown, the shim resolves loaded ELF relocation biases via `/proc/self/maps` and `dl_iterate_phdr`, maps local `.symtab`/`.dynsym` function names and byte sizes, and writes a single-epoch `PH_SCOPE_FLAG_EXACT_HOOK` `.phscope` v1 file.
+- At normal `atexit` shutdown, the shim resolves loaded ELF relocation biases via `/proc/self/maps` and `dl_iterate_phdr`, maps local `.symtab`/`.dynsym` function names and byte sizes, and writes a single-epoch `.phscope` v1 file with `Header.Flags.ExactHook` set.
 - Join all instrumented threads before `main` returns, exclude signal handlers from `-finstrument-functions` (`__attribute__((no_instrument_function))`), and allow normal process exit. Recursive entries inside the shim are suppressed per thread; counts exceeding `UINT32_MAX` clamp to `UINT32_MAX` with a diagnostic on `stderr`.
 
 ### Multi-threaded Clang indirect-call PGO shim (`libPerfectHashIcallPgo.so` + `IcallPgoAdapter.c`) {#sec-telemetry-icall-shim}
