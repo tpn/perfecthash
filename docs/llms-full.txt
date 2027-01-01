@@ -738,8 +738,9 @@ Ranked searches use `--MaxAttempts=4096` or
 `--max-attempts 4096` so they stop even if the score never improves.
 See [fixed sizing and solve limits](https://perfecthash.trent.me/api/reference/#fixed-sizing-and-solve-limits).
 
-Use a fresh directory for each full-source run. Check `TableCreateResult`
-for `S_OK` before using the output. Check API return values before using a
+Use a fresh directory for each full-source run. To verify each table, pass
+`--JsonOutput=results.jsonl` (`--json-output results.jsonl` with `ph`) and
+check `table_create_result` for `"S_OK"` before using the output. Check API return values before using a
 table or compiling it.
 
 The notes describe options you can measure separately. For [128-bit CompactPilot](https://perfecthash.trent.me/api/python/#sec-python-wide), choose one of AES, low-word projection or folding. For large CPU tables, the [X3D affinity query](https://perfecthash.trent.me/api/python/#sec-python-cpu-affinity) takes bytes. [Stream64](https://perfecthash.trent.me/api/python/#sec-python-stream64) requires unequal FastRange banks. On CUDA, [fixed-Seed1 contraction](https://perfecthash.trent.me/api/python/#sec-python-create-request) needs its own classic first-winner build.
@@ -3502,7 +3503,7 @@ The output directory ends in `_Native64`. Use the [generated C interfaces](https
 
 On a table created in memory from a file, `Index`, `Hash`, `HashEx` and `SeededHash` accept only keys that fit in a `ULONG`. The native hash methods return the two vertex indices, including the second bank’s offset. The standalone `SeededHashEx` and `SeededHash16Ex` functions take no table argument and retain their 32-bit arithmetic.
 
-Post-create verification checks every original key against its expected rank. The runtime benchmark takes 32-bit keys, so native creation skips it. Zero benchmark iterations in the CSV mean that timing is unavailable. Run the generated C benchmark to measure full-width lookups.
+Post-create verification checks every original key against its expected rank. The runtime benchmark takes 32-bit keys, so native creation skips it. Run the generated C benchmark to measure full-width lookups.
 
 ## Full-width 64-bit keys with `CompactPilot`
 
@@ -3741,13 +3742,13 @@ command from the repository root with `PerfectHashCreate` on your path.
 ```bash
 printf '%s\n' '0x98000101, 0x980002b7, 0x980002bb # first three keys' > hot.txt
 PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out-hot" \
-  Chm01 XorShiftMultiplyRX And 1 --GraphImpl=3 --NoFileIo \
+  Chm01 XorShiftMultiplyRX And 1 --GraphImpl=3 --NoFileIo --JsonOutput=- \
   --FastRangeAsymmetryPreset=L1 --FindBestGraph --FixedAttempts=128 \
   --BestCoverageType=LowestNumberOfEndpointUsedCacheLines \
   --KeysSubset=@hot.txt
 ```
 
-The CSV should report `NumberOfKeysInSubset=3` and `NumberOfKeys=31016`.
+In the JSONL record, `number_of_keys_in_subset` should be 3 and `number_of_keys` should be 31,016.
 Replace the last argument with `--KeysSubsetFile=hot.txt` for the same
 search. Omit `--NoFileIo` to generate the table. Use a separate output
 directory for each phase and the same full input file for every run.
@@ -3926,18 +3927,18 @@ For bulk creation across varying table sizes (`PerfectHashBulkCreate`), raw line
 
 Use `--FindBestGraph --BestCoverageType=LowestGpuSectorsThenCacheLines` with `--KeysSubset` to minimize distinct 32-byte sectors across both endpoint reads. Ties favor fewer distinct 64-byte lines. An exact tie keeps the incumbent. The reported predicate value is the sector count. The existing sector-only predicate still ignores the line count.
 
-An ordered single-worker `Chm02` search can rank the entire attempt budget on the subset before 2-core peeling, testing candidate groups in best-score-first order (breaking ties by original attempt ordinal) until the first acyclic graph is verified or the budget is exhausted. On that pre-peel fast path, `Attempts` counts scored draws, only the winning graph runs assignment and registration, and CSV `SolutionsFoundRatio` / `PredictedAttempts` report `0` because unpeeled draws do not measure global acyclicity rate. Configurations outside the pre-peel fast-path guard evaluate solved graphs post-peel under the exact same `(Sectors, CacheLines, Attempt)` comparison rule.
+An ordered single-worker `Chm02` search can rank the entire attempt budget on the subset before 2-core peeling, testing candidate groups in best-score-first order (breaking ties by original attempt ordinal) until the first acyclic graph is verified or the budget is exhausted. On that pre-peel fast path, the JSONL field `attempts` counts scored draws. Only the winning graph runs assignment and registration. Both `solutions_found_ratio` and `predicted_attempts` report `0` because unpeeled draws do not measure global acyclicity rate. Configurations outside the pre-peel fast-path guard evaluate solved graphs post-peel under the exact same `(Sectors, CacheLines, Attempt)` comparison rule.
 
 ## Example commands
 
-These commands write CSV results only (`keys="$PWD/keys/HologramWorld-31016.keys"`). Omit `--NoFileIo` to generate tables and use a fresh output directory for each layout.
+These commands write JSONL results to stdout (`keys="$PWD/keys/HologramWorld-31016.keys"`). Omit `--NoFileIo` to generate tables and use a fresh output directory for each layout.
 
 ## Skewed / General CPU Hot Table
 
 ```bash
 PerfectHashCreate "$keys" "$PWD/out-hw" \
   Chm01 XorShiftMultiplyRX And 1 \
-  --GraphImpl=3 --UseFastRange --NoFileIo \
+  --GraphImpl=3 --UseFastRange --NoFileIo --JsonOutput=- \
   --FindBestGraph \
   --BestCoverageType=HighestHardwareLocalityScore \
   --FixedAttempts=128
@@ -3948,7 +3949,7 @@ PerfectHashCreate "$keys" "$PWD/out-hw" \
 ```bash
 PerfectHashCreate "$keys" "$PWD/out-tune" \
   Chm01 XorShiftMultiplyRX And 4 \
-  --GraphImpl=3 --UseFastRange --NoFileIo \
+  --GraphImpl=3 --UseFastRange --NoFileIo --JsonOutput=- \
   --TuneBestGraph \
   --TuneBestGraphOrder=Auto \
   --MaxAttempts=256
@@ -3959,7 +3960,7 @@ PerfectHashCreate "$keys" "$PWD/out-tune" \
 ```bash
 PerfectHashCreate "$keys" "$PWD/out-sameline" \
   Chm01 MultiplyShiftRX And 1 \
-  --GraphImpl=3 --NoFileIo \
+  --GraphImpl=3 --NoFileIo --JsonOutput=- \
   --FindBestGraph \
   --BestCoverageType=HighestNumberOfKeysWithVerticesMappingToSameCacheLine \
   --FixedAttempts=128
@@ -3970,7 +3971,7 @@ PerfectHashCreate "$keys" "$PWD/out-sameline" \
 ```bash
 PerfectHashCreate "$keys" "$PWD/out-gpu" \
   Chm02 XorShiftMultiplyRX And 1 \
-  --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
+  --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo --JsonOutput=- \
   --Rng=Philox43210 --RngSeed=11 \
   --FindBestGraph \
   --BestCoverageType=HighestGpuSectorScore \
@@ -4086,7 +4087,7 @@ constraints or changing the dimensions before starting a new search.
 
 A full `Chm01` run on the sample writes a C library with tests and benchmarks,
 standalone C, a C++17 header, a Rust crate, a Python module, CUDA source,
-[SystemVerilog](https://perfecthash.trent.me/examples/net-hft/), a `.pht1` table, CSV metrics and
+[SystemVerilog](https://perfecthash.trent.me/examples/net-hft/), a `.pht1` table and
 CMake, Make and Visual Studio projects. Native 64-bit `Chm01` targets compiled
 C and omits the language-specific C++ header, Rust, Python and CUDA outputs.
 That path does not support `--BinaryOnly` or runtime reload.
@@ -4094,8 +4095,9 @@ That path does not support `--BinaryOnly` or runtime reload.
 | Native option | Effect |
 |---|---|
 | `--IndexOnly` (`ph create --index-only`) | Omit the value array and value operations from the multi-file C library. The standalone file retains exact lookup. |
-| `--BinaryOnly` (`ph create --binary-only`) | Write the table, its `:Info` metadata and CSV metrics. Skip the source and project files. |
-| `--NoFileIo` | Solve in memory without writing a table or source. Add `--DisableCsvOutputFile` to suppress CSV output. |
+| `--BinaryOnly` (`ph create --binary-only`) | Write the table and its `:Info` metadata. Skip the source and project files. |
+| `--NoFileIo` | Solve in memory without writing a table or source. |
+| `--JsonOutput=<path>` (`ph create --json-output <path>`) | Write an optional [JSONL solve summary](https://perfecthash.trent.me/api/cli-flags/#sec-flags-json-output), even with `--NoFileIo`. Use `-` as the path for stdout. |
 
 Preserve the `:Info` metadata when copying a binary table. On NTFS it is an
 alternate data stream that an archiver can discard. Rebuild 0.74.0 tables
@@ -4188,14 +4190,16 @@ Use a directory with one `.keys` file per table. This example sets the same
 mkdir -p bulk-out
 ph bulk-create "$PWD/keys" "$PWD/bulk-out" \
   --hash-function XorShiftMultiplyRX --fast-range \
-  --maximum-concurrency 1 --max-solve-attempts 128
+  --maximum-concurrency 1 --max-solve-attempts 128 \
+  --json-output "$PWD/bulk-out/results.jsonl"
 ```
 
 To process `.txt` files instead, add `--text-keys` (`--TextKeys` in
-`PerfectHashBulkCreate`). Check each CSV row for `TableCreateResult` equal to
-`S_OK`, even on a successful bulk exit. The native flags
-`--OmitCsvRowIfTableCreateFailed` and `--OmitCsvRowIfTableCreateSucceeded`
-filter rows for large corpus sweeps.
+`PerfectHashBulkCreate`). Check `table_create_result` for `"S_OK"` on each
+line of `results.jsonl`, even on a successful bulk exit. A table that
+exhausts its attempts has `solution_found` set to `false` and an empty
+`seeds` array. See the [Python CI example](https://perfecthash.trent.me/faqs/#faq-bulk-create-exit-code).
+Omit `--json-output` to run without telemetry.
 
 ---
 
@@ -6188,8 +6192,9 @@ Each row links to the section of the [flags guide](https://perfecthash.trent.me/
 | `--TryInferKeySizeFromKeysFilename` | Keys | For binary files, read a final 8, 16, 32 or 64 in the base name as the bit width. `Ids64.keys` selects 64 bits. Overrides `--KeySizeInBytes`. | [Keys](https://perfecthash.trent.me/api/cli-flags/#sec-flags-keys-when) |
 | `--DisableImplicitKeyDownsizing` | Keys | Keep 8-byte keys at full width. | [Keys](https://perfecthash.trent.me/api/cli-flags/#sec-flags-keys-when) |
 | `--IndexOnly` | Codegen | Emit `CPH_INDEX_ONLY`. Omits the values array and the `Insert`, `Lookup` and `Delete` helpers. | [Output](https://perfecthash.trent.me/api/cli-flags/#sec-flags-output-when) |
-| `--BinaryOnly` | Output | Write only the [`.pht1`]{.ph-term-tip data-ph-tip="pht1"} table, its `:Info` metadata stream and the CSV row. | [Output](https://perfecthash.trent.me/api/cli-flags/#sec-flags-output-when) |
-| `--NoFileIo` | Output | Solve in memory with no table or source files. Add `--DisableCsvOutputFile` for zero writes. | [Output](https://perfecthash.trent.me/api/cli-flags/#sec-flags-output-when) |
+| `--BinaryOnly` | Output | Write only the [`.pht1`]{.ph-term-tip data-ph-tip="pht1"} table and its `:Info` metadata stream. | [Output](https://perfecthash.trent.me/api/cli-flags/#sec-flags-output-when) |
+| `--NoFileIo` | Output | Solve in memory with no table or source files. | [Output](https://perfecthash.trent.me/api/cli-flags/#sec-flags-output-when) |
+| `--JsonOutput=<path>` | Output | Write one JSONL record per completed table. Use `--JsonOutput=-` for stdout. Telemetry is off by default. | [JSON Lines](https://perfecthash.trent.me/api/cli-flags/#sec-flags-json-output) |
 | `--IncludeNumberOfTableElementsInOutputPath` | Output | Include the vertex count in the output directory name. | [Output](https://perfecthash.trent.me/api/cli-flags/#sec-flags-output-when) |
 | `--Compile` | Build | Compile the generated C output after creation, or combine with `--Jit` for an in-memory compile. | [JIT](https://perfecthash.trent.me/api/cli-flags/#sec-flags-jit) |
 | `--SkipTestAfterCreate` | Create | Skip the post-create verification and benchmark pass. | [Output](https://perfecthash.trent.me/api/cli-flags/#sec-flags-output-when) |
@@ -7194,6 +7199,7 @@ The context drives the offline pipeline. The command-line programs are thin shel
 | `Hash`, `MaskHash`, `MaskIndex`, `SeededHash`, `HashEx`, `SeededHashEx`, `SeededHash16Ex` | The stages of `Index`, exposed individually. |
 | `FastIndex`, `SlowIndex` | The specialized and the generic index routine. |
 | `GetFlags(Table, SizeOfFlags, Flags)` | Report `PERFECT_HASH_TABLE_FLAGS`. |
+| `GetCreateResults(Table, SizeOfResults, Results)` | Copy the [solve result](#sec-com-create-results), including an informational outcome. |
 | `GetAlgorithmName`, `GetHashFunctionName`, `GetMaskFunctionName`, `GetFile` | Names and the backing file object. |
 
 : Table methods. {#tbl-com-table}
@@ -7201,6 +7207,63 @@ The context drives the offline pipeline. The command-line programs are thin shel
 `PERFECT_HASH_TABLE_FLAGS` is where page residency and code-path facts are reported: `Created`, `Loaded`, `TableDataUsesLargePages`, `ValuesArrayUsesLargePages`, `VertexPairsArrayUsesLargePages`, `UsedAvx2HashFunction`, `UsedAvx512HashFunction`, `UsedAvx2MemoryCoverageFunction`, `UsedNeonHashFunction`, `UsedJitHashFunction`, `JitEnabled` and the `AssignedElementSizeInBits` field. On Linux, `TableDataUsesLargePages` can report accepted transparent-huge-page advice. Confirm residency in `/proc/self/smaps`.
 
 Algorithm, hash and mask arguments use the `PERFECT_HASH_ALGORITHM_ID`, `PERFECT_HASH_HASH_FUNCTION_ID` and `PERFECT_HASH_MASK_FUNCTION_ID` enums, for example `PerfectHashChm01AlgorithmId`, `PerfectHashHashMultiplyShiftRFunctionId` and `PerfectHashAndMaskFunctionId`. These numberings differ from `PH_ONLINE_JIT_HASH_FUNCTION`.
+
+##### Read a completed solve {#sec-com-create-results}
+
+After `Table->Vtbl->Create` returns `S_OK` or an informational `PH_I_*` status, call `GetCreateResults` on the same table. The final slot in `PERFECT_HASH_TABLE_VTBL` has this function type.
+
+```c
+typedef
+_Must_inspect_result_
+_Success_(return >= 0)
+HRESULT
+(STDAPICALLTYPE PERFECT_HASH_TABLE_GET_CREATE_RESULTS)(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONG SizeOfResults,
+    _Out_writes_bytes_(SizeOfResults)
+        PPERFECT_HASH_TABLE_CREATE_RESULTS Results
+    );
+```
+
+| Parameter | Type | Contract |
+|---|---|---|
+| `Table` | `PPERFECT_HASH_TABLE` | Required input. A table that completed a creation attempt. |
+| `SizeOfResults` | `ULONG` | Required input. Pass exactly `sizeof(PERFECT_HASH_TABLE_CREATE_RESULTS)` bytes. |
+| `Results` | `PPERFECT_HASH_TABLE_CREATE_RESULTS` | Required output. Provide `SizeOfResults` writable bytes. On `S_OK` you own the complete value, including the inline arrays. No release call is needed. |
+
+: Arguments to `GetCreateResults`. {#tbl-com-create-results}
+
+`GetCreateResults` returns `E_POINTER` for a null table or destination, `E_INVALIDARG` for a size mismatch and `PH_E_TABLE_LOCKED` if it cannot acquire the table's shared lock immediately. A table with no creation result, including a table loaded from disk, returns `PH_E_TABLE_NOT_CREATED`.
+
+The getter's `S_OK` means the copy succeeded. Check `Results.TableCreateResult` for the solve status. For example, an exhausted search can report `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED` with valid `Attempts` and `FailedAttempts` counters. The [complete example](#sec-com-example) checks both statuses before querying the table.
+
+The `Flags` member is a `PERFECT_HASH_TABLE_CREATE_RESULTS_FLAGS` union the size of one `ULONG`. Only `S_OK` in `TableCreateResult` sets `SolutionFound`. In that case the first `NumberOfSeeds` elements of `Seeds` hold the winning seeds. For ranked searches, `AttemptThatFoundBestGraph` identifies the winner. Read `BestCoverageValueAsDouble` when `BestCoverageValueIsDouble` is set and `BestCoverageValue` otherwise. The hash implementation flags describe the winning graph and are clear on a miss. Fixed-Seed1 contraction returns the winning seeds but leaves `FirstAttemptSolved`, `AttemptThatFoundBestGraph` and the `RngWinning*` fields at zero because the GPU search supplies no winning ordinal or RNG position. Each solve uses one graph size, so `NumberOfTableResizeEvents` is zero. [ETW](https://perfecthash.trent.me/developer-guide/windows-etw/) records intermediate improvements on Windows.
+
+##### Receive each result in a callback {#sec-com-results-callback}
+
+Use a `PERFECT_HASH_TABLE_CREATE_PARAMETER` with `Id = TableCreateParameterResultsCallbackId`. Its `AsResultsCallback` member is a `PERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK_PARAM` containing your `Callback` function pointer and optional `CallbackContext`. Keep both valid until the create call returns. A null callback or duplicate callback parameter returns `E_INVALIDARG`.
+
+```c
+typedef
+VOID
+(STDAPICALLTYPE PERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK)(
+    _In_opt_ PVOID CallbackContext,
+    _In_opt_ PCUNICODE_STRING KeysPath,
+    _In_ PCPERFECT_HASH_TABLE_CREATE_RESULTS Results
+    );
+```
+
+| Parameter | Type | Contract |
+|---|---|---|
+| `CallbackContext` | `PVOID` | Optional input. The caller's context pointer, or `NULL` when unused. |
+| `KeysPath` | `PCUNICODE_STRING` | Optional input. The borrowed key file path, which can be `NULL` for in-memory keys. |
+| `Results` | `PCPERFECT_HASH_TABLE_CREATE_RESULTS` | Required input. One read-only result, borrowed for this call. Copy the result and any path text you need to retain. |
+
+: Inputs to a results callback. {#tbl-com-results-callback}
+
+`Create`, `TableCreate` and `BulkCreate` invoke the callback once per completed table, including informational results. The context waits for any requested post-create test and compilation to succeed. A hard error or interruption skips the callback for the affected table. The callback returns no value.
+
+To collect [JSON Lines](https://perfecthash.trent.me/api/cli-flags/#sec-flags-json-output) from `TableCreate` or `BulkCreate` on a context, use `TableCreateParameterJsonOutputId` with the path or `-` in `AsUnicodeString` (passing `TableCreateParameterJsonOutputId` directly to `Table->Vtbl->Create` returns `E_INVALIDARG`). Of these two parameters, only the output path has a command-line spelling, `--JsonOutput`. Leave the three reserved bits for former CSV controls in `PERFECT_HASH_TABLE_CREATE_FLAGS` clear.
 
 #### `PERFECT_HASH_ONLINE` {#sec-com-online}
 
@@ -7266,6 +7329,7 @@ main(void)
     PERFECT_HASH_KEYS_LOAD_FLAGS KeysFlags = { 0 };
     PERFECT_HASH_TABLE_CREATE_FLAGS TableFlags = { 0 };
     PERFECT_HASH_TABLE_COMPILE_FLAGS CompileFlags = { 0 };
+    PERFECT_HASH_TABLE_CREATE_RESULTS Results;
     TABLE_OBJECT *Object = NULL;
     HMODULE Module = NULL;
     ULONG Seen = 0;
@@ -7327,6 +7391,10 @@ main(void)
     //
 
     Object = (TABLE_OBJECT *)Table;
+    Result = Object->Vtbl->GetCreateResults(Table, sizeof(Results), &Results);
+    if (Result != S_OK || Results.TableCreateResult != S_OK) {
+        goto End;
+    }
 
     for (ULONG i = 0; i < 16; i++) {
         ULONG Index = 0;
@@ -12638,7 +12706,7 @@ Both native tools take six positional arguments, in this order, before any flag.
 | Position | Name | Values | Notes |
 |---|---|---|---|
 | 1 | `KeysPath` or `KeysDirectory` | A `.keys` or `.txt` file for `PerfectHashCreate`. A directory for `PerfectHashBulkCreate`. | Binary `.keys` files hold fixed-width little-endian integers. Text files hold one decimal or `0x` hexadecimal value per line. |
-| 2 | `OutputDirectory` | A directory path | Each table gets its own subdirectory named after the keys file, algorithm, hash function and mask function. The CSV row is appended to a file in this directory. |
+| 2 | `OutputDirectory` | A directory path | Each table gets its own subdirectory named after the keys file, algorithm, hash function and mask function. |
 | 3 | `Algorithm` | `Chm01` or `Chm02` | `Chm01` solves on the CPU. `Chm02` solves on CUDA devices and needs `--CuConcurrency`. See [CUDA solving](#sec-flags-cuda). |
 | 4 | `HashFunction` | `MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX`, `MultiplyXorShiftMultiplyRX` | The six curated functions. The first three and `XorShiftMultiplyRX` use three seeds. `Mulshrolate4RX` and `MultiplyXorShiftMultiplyRX` use five. See [Hash Functions](https://perfecthash.trent.me/user-guide/hash-functions/). |
 | 5 | `MaskFunction` | `And` | Always `And`. With `--UseFastRange` the generated lookup uses a multiply-high range reduction, and the argument is still spelled `And`. |
@@ -12870,7 +12938,7 @@ One easy key set built repeatedly on a large machine can waste most of its worke
 
 A long search that shares a workstation with interactive work can run at `--MainWorkThreadpoolPriority=Low`. `--FileWorkThreadpoolPriority` adjusts the file writers the same way. Both accept `High`, `Normal` or `Low`.
 
-When you only need the table, `--SkipMemoryCoverageInFirstGraphWinsMode` skips the cache-line and page statistics, and the matching CSV columns report 0. If you suspect the solver itself, for example while changing graph code, `--Paranoid` adds redundant checks to the acyclic test.
+When you only need the table, `--SkipMemoryCoverageInFirstGraphWinsMode` skips the cache-line and page statistics, and the matching JSONL fields report 0. If you suspect the solver itself, for example while changing graph code, `--Paranoid` adds redundant checks to the acyclic test.
 
 #### Key hashing routines
 
@@ -12882,7 +12950,7 @@ The hashing flags choose how the keys become vertex pairs.
 | `--DoNotHashAllKeysFirst` | Off | Reproducing the original edge-at-a-time behavior. Turns off the SIMD and JIT hash routines too. |
 | `--TryUseAvx2HashFunction`, `--TryUseAvx512HashFunction` | On | Never needed explicitly. Each is used when the CPU supports it. |
 | `--DoNotTryUseAvx2HashFunction`, `--DoNotTryUseAvx512HashFunction`, `--DoNotTryUseNeonHashFunction` | Off | Measuring scalar solve speed, or isolating a suspected SIMD defect. |
-| `--TryUseJitHashFunction` | Off | Experiments with key hashing routines that the LLVM JIT compiles for the table. Chm01, 32-bit keys, the `And` mask and the curated hashes only. Falls back to the SIMD routines when LLVM is absent. The `UsedJitHashFunction` CSV column reports which ran. `--DoNotTryUseJitHashFunction` clears it. |
+| `--TryUseJitHashFunction` | Off | Experiments with key hashing routines that the LLVM JIT compiles for the table. Chm01, 32-bit keys, the `And` mask and the curated hashes only. Falls back to the SIMD routines when LLVM is absent. The `used_jit_hash_function` and SIMD fields describe the winning graph. They are false when the search finds no solution. `--DoNotTryUseJitHashFunction` turns the request off. |
 | `--DoNotTryUseAvx2MemoryCoverageFunction` | Off | Comparing the AVX2 and scalar coverage routines. |
 | `--DoNotTryUseHash16Impl` | Off | Debugging or timing the 32-bit solver on a graph that would use the 16-bit one (Chm01, `--GraphImpl=3`, at most 65,534 vertices). The generated C still uses 16-bit types. |
 | `--UseNonTemporalAvx2Routines` | Off | Experiments with non-temporal page copy and fill on very large graphs. |
@@ -13006,7 +13074,7 @@ With no budget, tuning uses `--MaxAttempts=256`. The default primary rule is `Lo
 
 `--UseKeyDeltaPreFilter` can shorten a windowed search on sorted 32-bit keys with regular spacing. After the first winner, it screens `MultiplyShiftR` and `MultiplyShiftRX` multipliers using the most frequent differences between adjacent keys. It applies to `LowestWindowedEndpointCacheLines` and `LowestWindowedEndpointPages` on Chm01.
 
-To measure solve rates, use `--TargetNumberOfSolutions=N`, `--MinAttempts=N` and `--MaxAttempts=N` without `--FindBestGraph`. These keep an unranked search running past the first solution so that the CSV reports how many attempts succeeded. `--MinAttempts` supplied alone also sets `--MaxAttempts` to the same value, and the search ends when that many attempts complete.
+To measure solve rates, use `--TargetNumberOfSolutions=N`, `--MinAttempts=N` and `--MaxAttempts=N` without `--FindBestGraph`. These keep an unranked search running past the first solution so that `number_of_solutions_found` in the JSONL record counts successful attempts. `--MinAttempts` supplied alone also sets `--MaxAttempts` to the same value, and the search ends when that many attempts complete.
 
 ### Ranked search pitfalls {#sec-flags-search-when-not}
 
@@ -13200,7 +13268,7 @@ By default a successful create writes a complete source tree: the binary table, 
 
 `--BinaryOnly` is the flag for a table that another program will load. It writes the [`.pht1`]{.ph-term-tip data-ph-tip="pht1"} file and its `:Info` metadata stream and skips every generated source and build file. The pair is staged in a temporary directory and published after a successful solve, so a failed solve leaves the prior table intact. On file systems without alternate streams, `:Info` is a separate file. Keep the two together.
 
-To measure solving alone, `--NoFileIo` writes nothing for the table. Add `--DisableCsvOutputFile` and the run performs no writes at all.
+Use `--NoFileIo` to solve in memory without writing a table or source files. You can still request a solve summary with `--JsonOutput`.
 
 #### Shape of the generated library
 
@@ -13217,17 +13285,28 @@ With `--DoNotIncludeKeysInCompiledDll`, the generated `_Keys.c` and `_Unity.c` s
 
 #### Testing and compiling
 
-Automated builds can pass `--SkipTestAfterCreate` once a configuration is trusted. It skips the post-create test and benchmark. The CSV row then has no lookup timings. The flag also sets `--CreateOnly`, which omits buffers that only a usable in-memory table needs.
+Automated builds can pass `--SkipTestAfterCreate` once a configuration is trusted. It skips the post-create test and benchmark. The flag also sets `--CreateOnly`, which omits buffers that only a usable in-memory table needs.
 
 On Windows, `--Compile` builds the generated project in the same step. It runs `msbuild`, which must be on the `PATH`. On Linux and macOS, build the generated `CMakeLists.txt` project with CMake.
 
-#### CSV rows and console output
+#### Collect JSON Lines {#sec-flags-json-output}
 
-Every run appends a row to a shared CSV file, and concurrent writers conflict. `--DisableCsvOutputFile` is therefore required whenever several processes write to one output directory.
+By default neither create tool writes telemetry. Pass `--JsonOutput=<path>` to write one UTF-8 JSON object per completed table, each followed by a newline. The tool opens the file once, after loading the first input. Opening an existing report truncates it. Give concurrent processes separate paths outside the table directories they replace. Avoid links to other bulk inputs or CUDA binaries. Use `--JsonOutput=-` for standard output without progress markers or best-graph banners.
 
-A bulk CSV can be narrowed in either direction. `--OmitCsvRowIfTableCreateFailed` leaves a file of successes for analysis. `--OmitCsvRowIfTableCreateSucceeded` leaves a list of the key sets that need attention. `--Remark="text"` labels runs in the CSV, for example with an experiment name. The text must not contain commas or line breaks.
+```bash
+PerfectHashBulkCreate ./keys ./out Chm01 XorShiftMultiplyRX And 1 \
+    --UseFastRange --NoFileIo --JsonOutput=results.jsonl
+```
 
-`--Quiet` fits bulk runs: it prints the progress markers and drops the best-graph details. `--Silent` fits scripts and prints nothing. When you sweep `--TableElements`, `--IncludeNumberOfTableElementsInOutputPath` gives each size its own directory.
+Check `table_create_result` for `"S_OK"` on every line, even when the bulk process exits zero. Only `S_OK` sets `solution_found` and supplies winning `seeds`. An informational status such as `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED` leaves the array empty. A hard error or Ctrl-C skips the interrupted table. Earlier completed tables in the same run keep their records.
+
+Each version 1 `table_result` uses the fields in [the JSON schema](https://github.com/tpn/perfecthash/blob/main/schemas/table-create-result.schema.json). The `command` is `table_create` or `bulk_create`. Use `keys_full_path` to identify the input. The `keys_name` field holds its filename stem, including any hyphens. Compare `attempts` with `number_of_solutions_found` to measure solve rates. To replay a winner, read `seeds`. Choose a JSON reader that preserves 64-bit integers for counters and RNG values. For `--FindBestGraph`, `best_coverage_value` holds the winning predicate value and `attempt_that_found_best_graph` identifies its attempt. Use [ETW](https://perfecthash.trent.me/developer-guide/windows-etw/) on Windows to trace intermediate solutions.
+
+`--Remark="text"` labels the record in `remark`. Commas and line breaks are invalid. The record also includes `command_line`, so check it and the input paths before sharing results.
+
+The C equivalent of `--JsonOutput` is `TableCreateParameterJsonOutputId`. To receive a `PERFECT_HASH_TABLE_CREATE_RESULTS` value directly, use [`GetCreateResults`](https://perfecthash.trent.me/api/c-compiled-and-com/#sec-com-create-results) or register a [callback](https://perfecthash.trent.me/api/c-compiled-and-com/#sec-com-results-callback) with `TableCreateParameterResultsCallbackId`. The callback parameter is available only to native callers.
+
+`--Quiet` keeps progress markers and drops best-graph details. `--Silent` suppresses normal console output. When you sweep `--TableElements`, `--IncludeNumberOfTableElementsInOutputPath` gives each size its own directory.
 
 ### Protecting existing output {#sec-flags-output-when-not}
 
@@ -13242,7 +13321,7 @@ Two expectations about these flags are often wrong. `--IndexOnly` does not remov
 | Combination | Result |
 |---|---|
 | `--BinaryOnly --SkipTestAfterCreate` | Valid. The fastest way to produce a loadable table. |
-| `--NoFileIo --DisableCsvOutputFile` | Valid. No writes. |
+| `--NoFileIo --JsonOutput=-` | Valid. Write JSONL to stdout without generating files. |
 | `--BinaryOnly --NoFileIo` | [`PH_E_INVALID_TABLE_CREATE_FLAGS`](https://perfecthash.trent.me/api/errors/#PH_E_INVALID_TABLE_CREATE_FLAGS) (`0xE004025C`) |
 | `--BinaryOnly --Compile` with no JIT flag | [`PH_E_INVALID_TABLE_COMPILE_FLAGS`](https://perfecthash.trent.me/api/errors/#PH_E_INVALID_TABLE_COMPILE_FLAGS) (`0xE0040227`). There is no source to compile. |
 | `--BinaryOnly --Compile --Jit` | Valid. The table is compiled in memory. |
@@ -13252,7 +13331,7 @@ Two expectations about these flags are often wrong. `--IndexOnly` does not remov
 | `--Silent --Quiet` | [`PH_E_SILENT_INCOMPATIBLE_WITH_QUIET`](https://perfecthash.trent.me/api/errors/#PH_E_SILENT_INCOMPATIBLE_WITH_QUIET) (`0xE00403D7`) |
 | `--Remark` containing a comma | [`PH_E_INVALID_REMARK`](https://perfecthash.trent.me/api/errors/#PH_E_INVALID_REMARK) (`0xE00403D3`) |
 | `--Remark` containing a line break | `E_INVALIDARG` (`0x80070057`) |
-| `--OmitCsvRowIfTableCreateFailed` or `--OmitCsvRowIfTableCreateSucceeded` with `--DisableCsvOutputFile` | Accepted. The omit flags are ignored. |
+| `--JsonOutput=` with an empty value or a path containing a line break | `E_INVALIDARG` (`0x80070057`) |
 
 : Output flags used together, and the resulting status. {#tbl-flags-output-combinations}
 
@@ -13353,6 +13432,8 @@ PerfectHashCreate ./keys/msedge-283263.keys ./out Chm02 MultiplyShiftRX And 4 \
 
 `--UseFixedSeed1Contraction` requires `Chm02`, `MultiplyShiftRX`, `And` masking, 32-bit (or downsized 32-bit) non-zero keys, and first-winner mode. It rejects `--UseFastRange`, `--UseBipartiteGraph`, `--FindBestGraph`, `--TuneBestGraph`, `--DisableOddSeeds`, `--UseOriginalSeededHashRoutines`, `--Seeds`, `--MaxAttempts`, `--FixedAttempts`, weighted seed masks, and `--CuAttemptShard`.
 
+For contraction, `attempts` counts all candidate slots in completed GPU launches, including slots skipped when a winner stops the search early. The `seeds` array identifies the winner. The GPU search does not return a winning ordinal or RNG position, so `first_attempt_solved`, `attempt_that_found_best_graph` and the `rng_winning_*` fields are zero.
+
 #### Sharding, validation and seeding
 
 `--CuAttemptShard=R,W` splits one deterministic search across W processes or hosts. Process R, counted from 0, evaluates global attempts 1 + R + (L - 1) W for local attempts L = 1, 2, 3 and so on. No two processes test the same seed, and the union of all W shards equals the single-process search.
@@ -13416,7 +13497,7 @@ PerfectHashCreate ./keys/Ids.keys ./out-shard2 Chm02 MultiplyShiftRX And 1 \
     --CuAttemptShard=2,8 \
     --SkipMemoryCoverageInFirstGraphWinsMode \
     --MaxSolveAttempts=100000 \
-    --DisableCsvOutputFile
+    --JsonOutput=shard2.jsonl
 ```
 
 Chm02 evaluates up to 128 candidates per device in each wave and widens the wave after 1,024 failed attempts on graphs of at most 32,768 vertices. When `--MaxSolveTimeInSeconds` is set, Chm02 retains cooperative GPU batching while keeping waves capped at 32 candidates so solve deadlines trigger promptly. Details are in [Chm02 architecture](https://perfecthash.trent.me/developer-guide/cuda-internals/#sec-cuda-chm02).
@@ -13498,7 +13579,7 @@ A standard build has no use for these parameters. Without `_penter` instrumentat
 
 ### Console progress markers {#sec-flags-console-markers}
 
-Without `--Silent`, the tools print one character per table. In a bulk run the row of characters is the quickest health check available.
+By default, the tools print one character per table. Both `--Silent` and `--JsonOutput=-` suppress these markers. In a bulk run the row of characters is the quickest health check available.
 
 | Marker | Result code | Meaning | What to do |
 |---|---|---|---|
@@ -13561,9 +13642,9 @@ Some names appear in older notes, in issue threads or in the C API and are easy 
 
 ## Flag finder {#sec-flags-finder}
 
-The table lists all 157 flags and parameters from the inventory, plus the four `PerfectHashBenchmarks` placement flags. Type in the box to match on names and descriptions. Choose a category or a surface to narrow the list. The address bar updates as you filter, for example `/api/cli-flags/?q=large+pages&group=Memory`, and each row has a permalink such as `/api/cli-flags/#flag-UseFastRange`.
+The table lists native flags and parameters, plus the four `PerfectHashBenchmarks` placement flags. Type in the box to match on names and descriptions. Choose a category or a surface to narrow the list. The address bar updates as you filter, for example `/api/cli-flags/?q=large+pages&group=Memory`, and each row has a permalink such as `/api/cli-flags/#flag-UseFastRange`.
 
-Rows marked "C API only" are fields of the flag structures in `PerfectHash.h` that the command-line parser does not accept.
+Rows marked "C API only" are flags or parameters in `PerfectHash.h` that the command-line parser does not accept.
 
 <!-- BEGIN GENERATED: flags-table (gen_flags_table.py; do not edit by hand) -->
 
@@ -14663,7 +14744,7 @@ Apply these rules in order.
 1. Treat `S_OK` (`0`) as the only result that guarantees a created table.
 2. Treat a negative value as a hard failure. The arguments, the environment or an internal invariant is wrong.
 3. Treat a positive nonzero value from a table creation routine as "no table". Decode it to decide whether to retry with a different hash function, layout or budget.
-4. In CSV output, check that `TableCreateResult` equals `S_OK` for every row. `PerfectHashBulkCreate` can exit with status zero while individual rows report informational results.
+4. Pass [`--JsonOutput=results.jsonl`](https://perfecthash.trent.me/api/cli-flags/#sec-flags-json-output) and check that `table_create_result` equals `"S_OK"` for each table. `PerfectHashBulkCreate` can exit with status zero while individual records report informational results.
 
 One symbol breaks the naming rule. `PH_S_CU_KERNEL_RUNTIME_TARGET_REACHED` carries a `PH_S_` prefix but the message file declares it with `Severity=Fail`, so its value is `0xE004000E`. The catalog lists it with its encoded severity.
 
@@ -16126,8 +16207,6 @@ Requires `keys_dir` and `output_dir`.
 |:---|:---|:---|
 | `text_keys` | `False` | Process text key files |
 | `quiet` | `False` | Reduce console output |
-| `omit_csv_row_if_table_create_failed` | `False` | Leave failed tables out of the CSV |
-| `omit_csv_row_if_table_create_succeeded` | `False` | Leave successful tables out of the CSV |
 
 : Fields found only on `BulkCreateRequest`. {#tbl-python-bulk-fields}
 
@@ -16141,7 +16220,7 @@ For `use_key_delta_pre_filter=True` and for native 64-bit keys (`key_size_bytes=
 |:---|:---|
 | Algorithm | `algorithm` (`"Chm01"` or `"Chm02"`), `hash_function`, `mask_function` (`"And"`), `maximum_concurrency`, `graph_impl` (1 to 3) |
 | Keys | `key_size_bytes` (1, 2, 4 or 8), `disable_implicit_key_downsizing` |
-| Output | `compile`, `binary_only`, `index_only`, `skip_test_after_create`, `disable_csv_output_file`, `do_not_try_use_hash16_impl` |
+| Output | `compile`, `binary_only`, `index_only`, `skip_test_after_create`, `json_output`, `do_not_try_use_hash16_impl` |
 | Layout | `use_bipartite_graph`, `use_fast_range`, `disable_odd_seeds`, `table_elements` |
 | FastRange banks | `fast_range_asymmetry_preset`, `fast_range_bank1_ratio`, `fast_range_bank2_ratio`, `fast_range_bank1_elements`, `fast_range_bank2_elements`, `use_cache_skew`, `disable_cache_skew` |
 | Budget | `fixed_attempts`, `max_attempts`, `max_solve_attempts`, `max_solve_time_in_seconds` |
@@ -16149,6 +16228,8 @@ For `use_key_delta_pre_filter=True` and for native 64-bit keys (`key_size_bytes=
 | Tuning | `tune_best_graph`, `tune_best_graph_with_score`, `tune_best_graph_order`, `best_graph_shortlist_count` |
 
 : Fields shared by both request models. {#tbl-python-create-fields}
+
+Set `json_output` to a `Path` or a nonempty string without line breaks. For example, `json_output=Path("results.jsonl")` maps to `--JsonOutput=results.jsonl` and `json_output="-"` sends the records to stdout. The default is `None`, which leaves telemetry off. In both CLI commands the option is `--json-output`. Check each [JSONL record](https://perfecthash.trent.me/api/cli-flags/#sec-flags-json-output) for `table_create_result` equal to `"S_OK"` before using its table.
 
 Each field corresponds to a native option described in the [CLI Flags Guide](https://perfecthash.trent.me/api/cli-flags/).
 
@@ -16333,7 +16414,7 @@ ph advise --preset sqlite-dimension-join
 ph advise --key-domain u64-dense --key-count 250000 --format json
 ph build-online keys/input.keys
 ph build-online keys/input.keys --algorithm chm01 --no-fast-range
-ph create "$PWD/keys/input.keys" "$PWD/out"
+ph create "$PWD/keys/input.keys" "$PWD/out" --json-output results.jsonl
 ```
 
 ### WebAssembly {#sec-python-cli-wasm}
@@ -20237,6 +20318,33 @@ Whenever Trent lets one of us pull [`#340`](https://github.com/tpn/perfecthash/i
 
 Since November 15, the six-week foundry described above has added six columns to this macro, each one pasted into all four headers. One of them arrived in [`7866f5e4`](https://github.com/tpn/perfecthash/commit/7866f5e426071f44464e7eaa034c90103e02527f), co-authored by Fable 5.2, whose review recommends one descriptor table and one loop. In 2020 Trent built the largest X-macro in open source by hand, and in 2026 three frontier models studied it closely and matched the indentation.
 
+## January 1, 2027 update · We deleted all 1.43 MB {#update-2027-01-01}
+
+We got the proposed 248-entry descriptor table down to zero entries.
+
+[Issue #340](https://github.com/tpn/perfecthash/issues/340) is resolved. We retired the 1,643-column CSV format and deleted `BulkCreateBestCsv.h`, `TableCreateBestCsv.h`, `BulkCreateCsv.h` and `TableCreateCsv.h`. The four headers grew from 15,257 lines at the time of the audit to 15,261 lines (1,429,661 bytes) by the time we removed them. The extra four lines were license notices. Even with the new code, tests and documentation, the repository shrank by 13,178 lines.
+
+If you only want to know which seeds won, you can now [ask the table](https://perfecthash.trent.me/api/c-compiled-and-com/#sec-com-create-results). `Table->Vtbl->GetCreateResults` copies a versioned, 648-byte `PERFECT_HASH_TABLE_CREATE_RESULTS` with no padding. Register `TableCreateParameterResultsCallbackId` to get the result in memory from `Create`, `TableCreate` or `BulkCreate`. Nothing needs serializing. We also retired `Context->BestGraphInfo[32]`, the bookkeeping behind those 32 copies of the same 45 columns.
+
+The CLI writes no telemetry by default. [`--JsonOutput=<Path|->`](https://perfecthash.trent.me/api/cli-flags/#sec-flags-json-output) writes one UTF-8 JSON line per completed table to a file or stdout. Version 1 has 108 required `snake_case` fields in `schemas/table-create-result.schema.json` (JSON Schema Draft 2020-12). The writer opens the file lazily, checks for input and output collisions, rolls back partial writes on regular files and suppresses `SIGPIPE` on a broken pipe.
+
+### How much code did we get back?
+
+We built `libPerfectHash.so` twice on Linux x86-64 with Clang 18.1.3 in Release mode, first at [`a20b8cbf`](https://github.com/tpn/perfecthash/commit/a20b8cbf3780a2ccfa93cd0ee826bf3d83f892ca) and then with the replacement. LLVM and CUDA were enabled in both builds.
+
+| Measurement | Before | After | Reduction |
+|:--|--:|--:|--:|
+| Selected functions (`nm -S`) | 241,348 B | 10,959 B | 95.5% |
+| Entire library `.text` (`size -A`) | 1,318,083 B | 1,097,475 B | 220,608 B (16.7%) |
+
+The four old functions include both create drivers. The three new symbols are `WriteTelemetryJson` (7,820 B), `CaptureCreateResults` (2,899 B) and `PerfectHashTableGetCreateResults` (240 B). Their sum is 95.7% smaller than the 255,872 B (249.9 KiB) in the earlier GCC exhibit at `3ab4d964`. The whole-library row counts the remaining drivers and out-of-line helpers on both sides.
+
+The 3,632 `Append*@plt` call sites in the original header disassembly are gone. Zero calls to print header names or commas. Between tables, `BulkCreate` no longer walks roughly 60 KiB of straight-line CSV code competing with the solver for L1 instruction cache.
+
+No CSV header means no `USHORT Header.Length` to wrap at 65,536 bytes and no four schemas to keep in sync. The unsigned cycle delta that printed `-1` as `18446744073709551615` went away with the row. Windows stopped swapping the process-global `_dtoa_Allocator`, and `Crc32HashString` now handles trailing bytes without the broken BMI2 `_bzhi_u32` shortcut.
+
+As promised, [`BulkCreateBestCsv.h` is still on the museum wall](https://github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/src/PerfectHash/BulkCreateBestCsv.h).
+
 ## Appendix: In Trent's Defense {#appendix-in-trents-defense}
 
 In fairness to the author—and to explain why four frontier models found a 632 KB CSV macro sitting inside this particular repository so funny—here is what the *other* 95% of hand-written PerfectHash looks like: disciplined X-macros, strict Windows NT Cutler Normal Form documentation, and hand-tuned AMD64 MASM fighting for 2-byte short jumps.
@@ -21678,7 +21786,7 @@ Large fixed bodies, such as the compiled-table support headers and each hash fun
 
 ## Syncing `*_RawCString.h` headers with `ph dev raw-c-strings`
 
-`uv run ph dev raw-c-strings` regenerates all 28 `src/PerfectHash/*_RawCString.h` headers deterministically from their templates under `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props`, and `no_sal2.h`). Pass `--check` to verify without writing; `ph dev lint` runs this check in pre-commit and CI (`ph dev lint --fix` updates both macro alignment and `*_RawCString.h` twins in one pass). `ph dev gen-rawdog-header` is a separate tool: it embeds RawDog machine-code blobs.
+`uv run ph dev raw-c-strings` regenerates all 28 `src/PerfectHash/*_RawCString.h` headers deterministically from their templates under `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props.in`, and `no_sal2.h`). Pass `--check` to verify without writing; `ph dev lint` runs this check in pre-commit and CI (`ph dev lint --fix` updates both macro alignment and `*_RawCString.h` twins in one pass). `ph dev gen-rawdog-header` is a separate tool: it embeds RawDog machine-code blobs.
 
 ### The binary table and its metadata {#sec-codegen-pht1}
 
@@ -22327,7 +22435,7 @@ The screen peels with `GraphCuWalkLeaves`, using `cuda::atomic_ref` with device 
 
 Widening applies to FastRange first-winner solves that skip memory coverage. When the solver grows its scratch, it keeps the original allocation until the new one succeeds, and continues with the smaller one if memory is short. The original allocation is 32 rows of 32,768 eight-byte vertices, or 8 MiB. That figure follows from the constants. The source has no named constant for it.
 
-The host consumes results in attempt order and caps each wave at the remaining attempt budget. A screened row counts as an attempt only when the solver admits it, so `Attempts` in the CSV means the same thing as for a serial solve.
+The host consumes results in attempt order and caps each wave at the remaining attempt budget. A screened row counts as an attempt only when the solver admits it, so `attempts` in the [JSONL record](https://perfecthash.trent.me/api/cli-flags/#sec-flags-json-output) means the same thing as for a serial solve.
 
 ### Checking the GPU against the CPU {#sec-cuda-compare}
 
@@ -22342,9 +22450,9 @@ Winning graphs are verified on the GPU unless the caller disables verification. 
 
 With `PH_DEBUG_CUDA_CHM02` set, the solver prints three tokens that the regression tests match: `PH_CHM02_CUDA_ORDER_OK`, `PH_CHM02_CUDA_ASSIGN_OK` and `PH_CHM02_CUDA_VERIFY_OK`. They are a test contract and not a stable user interface.
 
-The CSV records comparison counters per table: `GpuAndCpuAddKeysSuccess`, `GpuAndCpuIsAcyclicSuccess` and `GpuIsAcyclicButCpuIsCyclicFailures`. The last two stay zero unless the CPU acyclicity check runs. If comparison scratch cannot be allocated, the solve returns `PH_I_OUT_OF_MEMORY` and saves no table.
+Pass `--JsonOutput=results.jsonl` to record the comparison counters `gpu_and_cpu_add_keys_success`, `gpu_and_cpu_is_acyclic_success` and `gpu_is_acyclic_but_cpu_is_cyclic_failures` for each table. The last two stay zero unless the CPU acyclicity check runs. If comparison scratch cannot be allocated, the solve returns `PH_I_OUT_OF_MEMORY` and saves no table.
 
-Four timing columns cover the device phases: `CuAddKeysMicroseconds`, `CuIsAcyclicMicroseconds`, `CuAssignMicroseconds` and `CuVerifyMicroseconds`. Each is a synchronized wall time around the host wrapper for that phase. They are not kernel-only device times.
+The fields `cu_add_keys_microseconds`, `cu_is_acyclic_microseconds`, `cu_assign_microseconds` and `cu_verify_microseconds` cover the device phases. Each is a synchronized wall time around the host wrapper for that phase. They are not kernel-only device times.
 
 A cyclic graph is a normal non-success result and is not an internal error. A build without CUDA compiles none of these paths.
 
@@ -22366,7 +22474,8 @@ Rank 3 of 8 visits attempts 4, 12, 20 and so on:
 CUDA_VISIBLE_DEVICES=3 PerfectHashCreate "$PWD/keys.keys" "$PWD/out3" Chm02 Mulshrolate2RX And 1 \
     --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
     --Rng=Philox43210 --RngSeed=12345 --CuAttemptShard=3,8 \
-    --SkipMemoryCoverageInFirstGraphWinsMode --MaxSolveAttempts=125000
+    --SkipMemoryCoverageInFirstGraphWinsMode --MaxSolveAttempts=125000 \
+    --JsonOutput=rank3.jsonl
 ```
 
 Rules:
@@ -22378,7 +22487,7 @@ Rules:
 - RNG offsets and `--CuRngSubsequence` must be zero. `--CuRngSeed`, if given, must equal `--RngSeed`. Random or pinned seeds, deadlines and alternate stopping rules are rejected.
 - Each shard uses the 4 KiB page rule for FastRange sizing, so all shards compute the same dimensions.
 
-The CSV reports local `Attempts` and `AttemptThatFoundBestGraph`. On success, `RngWinningSubsequence` is the common `--RngSubsequence` plus the global attempt.
+Each rank writes its local `attempts` and `attempt_that_found_best_graph` to a separate JSONL file. On success, `rng_winning_subsequence` is the common `--RngSubsequence` plus the global attempt.
 
 Throughput differs by rank. With eight shards and default normalization, ranks 3 and 7 own every fourth global position and so use only raw draws after attempt 64. This preserves the single-process sequence.
 
@@ -22407,11 +22516,11 @@ For `Long.keys`, both commands report winner 2,409,991 on rank 0.
 - The search is `Chm02 Mulshrolate2RX And` with fixed FastRange sizing and `--NoFileIo`. GPU verification stays on. The Philox seed defaults to 12345 and the global cap per file to 1,000,000.
 - `--no-cancel` runs each rank to its own first hit or limit.
 - `--timeout N` requires all workers to exit within `N` seconds.
-- The launcher needs Python 3.10 or later, `scripts/benchmark_chm02.py` beside it, and a build with embedded error strings. Pass `--lib-dir` when `libPerfectHash.so` and `libPerfectHashCuda.so` are outside `lib` or `lib64`.
+- The launcher needs Python 3.10 or later and `scripts/benchmark_chm02.py` beside it. Pass `--lib-dir` when `libPerfectHash.so` and `libPerfectHashCuda.so` are outside `lib` or `lib64`.
 
-Read the tabular output or `summary.json` after a successful exit. `winner` is the earliest global position, and `attempts` sums committed work across ranks. A fully exhausted file has a null winner. Each numbered directory keeps that rank's command, stdout, stderr and CSV.
+Read the tabular output or `summary.json` after a successful exit. `winner` is the earliest global position, and `attempts` sums committed work across ranks. A fully exhausted file has a null winner. Each numbered directory keeps that rank's command, stdout, stderr and `results.jsonl`.
 
-To search several directories with one CUDA initialization per rank, list them all before the output directory. `inputs.json` then maps the short names in the CSVs to a directory index and file name.
+To search several directories with one CUDA initialization per rank, list them all before the output directory. `inputs.json` then maps the short `keys_name` values in the JSONL records to a directory index and file name.
 
 The launcher sets `PH_BULK_BOUND_FD` for its shared-memory descriptor. Leave that variable unset when you call `PerfectHashBulkCreate` yourself.
 
@@ -22430,10 +22539,10 @@ python3 scripts/benchmark_chm02.py --exe build-cuda/bin/Release/PerfectHashCreat
 ### Before you time anything {#sec-cuda-benchmark-setup}
 
 - Use a fresh install prefix per build with `bin/PerfectHashCreate` and one matching pair of `libPerfectHash.so` and `libPerfectHashCuda.so`. The runner checks `lib` before `lib64`, so a stale library under `lib` overrides a newer one under `lib64`. Check the paths and hashes in `plan.json`.
-- Build with embedded error strings, so the CSV names the negative-control statuses.
+- Use builds with `--JsonOutput` support for both the candidate and the baseline. The runner checks `table_create_result` on the negative controls.
 - Unset `LD_PRELOAD`, `LD_AUDIT`, `LD_DEBUG`, `PH_DEBUG_CUDA_CHM02`, `PH_VERIFY_CUDA_BATCH`, `CUDA_LAUNCH_BLOCKING` and the `PH_FORCE_CUDA_*` overrides.
 - Use Python 3.10 or later. Generating uniform inputs needs NumPy. A staged run on a prepared directory needs only the standard library.
-- Keep commas, line breaks and double quotes out of paths. The CLI does not quote them in its CSV.
+- Keep line breaks out of telemetry paths.
 
 ### Workloads {#sec-cuda-benchmark-workloads}
 
@@ -22522,7 +22631,7 @@ The table shows the peeling run (`PH_CUDA_LINK64=0`). Its eighth solution wins a
 
 Each score sums the squares of nonzero assignment counts per line or sector. Concentrating assignments raises the score. It can also raise the number of used lines, as on attempt 10. The winning layout leaves 1,729 of 4,072 lines empty, but a lookup can still read a zero entry, so measure cache misses and throughput separately.
 
-Seed 11 was chosen by screening seeds from zero for a clear early improvement. The fixture is a deterministic demonstration and does not estimate the usual time to a good graph. `BestGraph5_ElapsedMilliseconds` gives the time to the winning record and `BestGraph1_ElapsedMilliseconds` the time to the first solution. CUDA startup can dominate a process this small.
+Seed 11 was chosen by screening seeds from zero for a clear early improvement. The fixture is a deterministic demonstration and does not estimate the usual time to a good graph. Use `attempt_that_found_best_graph`, `new_best_graph_count` and `best_coverage_value` to compare the final winners. For timings of individual improvements on Windows, capture [ETW events](https://perfecthash.trent.me/developer-guide/windows-etw/). CUDA startup can dominate a process this small.
 
 To bound a ranked search by attempts and solutions, replace `--FixedAttempts=4096` with `--MaxAttempts=4096 --TargetNumberOfSolutions=128 --BestCoverageAttempts=4096`. Without `--FixedAttempts`, supply `--BestCoverageAttempts` or `--BestCoverageTargetValue`.
 
@@ -23118,7 +23227,7 @@ Fields to check:
 
 `SaveTableInfoStreamChm01` runs on a file work thread. After it returns, `Context->Table->TableInfoOnDisk` points at a heap copy that the table owns from then on.
 
-The same values appear in the CSV row that `PerfectHashCreate` appends in the output directory, and in the header of every generated source file.
+For a comparison outside the debugger, pass `--JsonOutput=results.jsonl` to `PerfectHashCreate`. Check `number_of_keys`, `number_of_vertices` and the winning `seeds` array against the info stream.
 
 ## Watching a RawDog compile {#sec-dbg-rawdog}
 
@@ -23417,7 +23526,7 @@ PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
     Chm01 MultiplyShiftR And 0 --UseFastRange
 ```
 
-The positional arguments are the key file, the output directory, the algorithm, the hash function, the mask function and the maximum concurrency. `0` uses every processor. The command writes a generated project under `out/` and appends a row to a CSV file.
+The positional arguments are the key file, the output directory, the algorithm, the hash function, the mask function and the maximum concurrency. `0` uses every processor. The command writes a generated project under `out/` by default. Add `--JsonOutput=results.jsonl` for a [solve summary](https://perfecthash.trent.me/api/cli-flags/#sec-flags-json-output).
 
 ## C
 
@@ -23548,7 +23657,7 @@ When file I/O is enabled, the creation routine uses a second pool for [file work
 
 The save stage writes the `Assigned` array to a `.pht1` file and the table's metadata to its `:Info` stream as a `TABLE_INFO_ON_DISK` structure. It also writes C, C++, Rust, Python, CUDA and SystemVerilog sources, and project files for CMake, Make and Visual Studio. The [codegen chapter](https://perfecthash.trent.me/developer-guide/codegen-and-rawdog/#sec-codegen-filework) lists them.
 
-`PerfectHashContextTableCreate` then runs `Table->Vtbl->Test` unless `--SkipTestAfterCreate` is set, optionally compiles the generated project, and writes the CSV row.
+`PerfectHashContextTableCreate` then runs `Table->Vtbl->Test` unless `--SkipTestAfterCreate` is set, optionally compiles the generated project, and writes a JSONL record when `--JsonOutput` is set.
 
 ### 8b. Online: emit machine code {#sec-dev-trace-jit}
 
@@ -23572,14 +23681,14 @@ The index is [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"}. A key outs
 
 Read each figure from top to bottom. The phase map shows the shared key-loading and solving stages and the two places where routes split: CPU (`Chm01`) versus GPU (`Chm02`) during solving, and memory-mapped file output versus in-memory JIT compilation once `GraphVerify` succeeds.
 
-[Diagram: End-to-end phase map : 1. Parse args/options (`PerfectHashContextTableCreateArgvW` / `PhOnlineJitCreateTable32`) -> 2. Load & project keys (`PerfectHashKeysLoad`) -> 3. Dispatch (`PerfectHashTableCreate`) -> 4a. CPU solve (`GraphEnterSolvingLoop`) or 4b. CUDA GPU solve (`SolveChm02Graph` -> `MaterializeChm02Winner`) -> 5. Host verify (`GraphVerify`) -> split into 6a. Offline CLI (`FileWorkCallbackChm01` -> project, `.pht1`, CSV) vs 6b. Online JIT (`PhOnlineJitCompileTable` -> `PhOnlineJitIndex32Batch`).]
+[Diagram: End-to-end phase map : 1. Parse args/options (`PerfectHashContextTableCreateArgvW` / `PhOnlineJitCreateTable32`) -> 2. Load & project keys (`PerfectHashKeysLoad`) -> 3. Dispatch (`PerfectHashTableCreate`) -> 4a. CPU solve (`GraphEnterSolvingLoop`) or 4b. CUDA GPU solve (`SolveChm02Graph` -> `MaterializeChm02Winner`) -> 5. Host verify (`GraphVerify`) -> split into 6a. Offline CLI (`FileWorkCallbackChm01` -> project, `.pht1`) and optional `--JsonOutput` vs 6b. Online JIT (`PhOnlineJitCompileTable` -> `PhOnlineJitIndex32Batch`).]
 Select an execution route below to trace the actor handoffs across thread pools, memory-mapped file workers, RawDog JIT emission, and CUDA device kernels.
 
 ## Offline CLI
 
-The offline route interleaves three actors. File preparation starts before solving so that kernel file creation and preamble mapping overlap with seed search.
+The offline route interleaves three actors. File preparation starts before solving so that kernel file creation and preamble mapping overlap with seed search. After post-create checks, the main thread reports the result if you requested `--JsonOutput`.
 
-[Diagram: Offline CLI swimlanes (Main Thread | File Work Pool | Solver Workers) : Main Thread queues `Prepare` file items before `GRAPH` items so `PrepareFileChm01` overlaps concurrently with `GraphEnterSolvingLoop`; on `SucceededEvent`, Main Thread queues `Save` while running `GraphVerify`, then queues `CloseFileChm01` (truncating to `NumberOfBytesWritten`) and runs `TestPerfectHashTable` + CSV output.]
+[Diagram: Offline CLI swimlanes (Main Thread | File Work Pool | Solver Workers) : Main Thread queues `Prepare` file items before `GRAPH` items so `PrepareFileChm01` overlaps concurrently with `GraphEnterSolvingLoop`; on `SucceededEvent`, Main Thread queues `Save` while running `GraphVerify`, then queues `CloseFileChm01` (truncating to `NumberOfBytesWritten`) and runs `TestPerfectHashTable` + optional JSONL output.]
 ## Online JIT
 
 The online route has no file pool. The caller decides when to compile, and machine-code emission runs directly on the caller's thread.
@@ -23691,7 +23800,7 @@ Read this chapter before editing any file under `src/` or `include/`. It covers 
 
 Three properties of the style pay for themselves in this codebase.
 
-The same source serves many consumers. One spelling of a struct field appears in the solver, in generated C, in the CUDA kernels, in debugger expressions and in CSV column names. `NumberOfKeys` is `NumberOfKeys` everywhere, so a search finds every use.
+The same source serves many consumers. Search for `NumberOfKeys` in the solver, generated C, CUDA kernels and debugger expressions. In the JSONL record from `--JsonOutput`, the corresponding field is `number_of_keys`.
 
 Contracts are written where tools can check them. [SAL]{.ph-term-tip data-ph-tip="sal-annotations"} annotations on each parameter are read by the MSVC static analyzer, and the documentation inventory joins them to the routine's comment block. There is no second parameter description to drift.
 
@@ -24347,7 +24456,7 @@ More attempts rarely help when the key set is dense with repeated differences. W
 
 ### Reproducing a solve {#sec-solvers-reproduce}
 
-A table's CSV row and its `TABLE_INFO_ON_DISK` record the winning seeds. Pass them back with `--Seeds` to rebuild the identical table. `--DisableOddSeeds` (alias `--UseRawSeeds`) turns normalization off. It exists for A/B experiments and for reproducing seed streams from before normalization was added.
+Find the winning seeds in `TABLE_INFO_ON_DISK` or in the `seeds` array written by `--JsonOutput`. Pass them back with `--Seeds` to rebuild the identical table. `--DisableOddSeeds` (alias `--UseRawSeeds`) turns normalization off. It exists for A/B experiments and for reproducing seed streams from before normalization was added.
 
 ## FastRange bank sizing {#sec-solvers-fastrange}
 
@@ -24481,7 +24590,7 @@ PerfectHashCreate "$keys" "$PWD/auto" Chm01 MultiplyXorShiftMultiplyRX And 1 \
     --FastRangeAsymmetryPreset=Auto
 ```
 
-`bank1_elements` and `bank2_elements` in the generated `*_CppHeaderOnly.hpp` give the final dimensions. The CSV field `UsedAssigned16` reports whether the output uses 16-bit entries. If a first-graph-wins search exhausts `--MaxSolveAttempts`, try another hash or a higher limit at the same geometry.
+`bank1_elements` and `bank2_elements` in the generated `*_CppHeaderOnly.hpp` give the final dimensions. The JSONL boolean `used_assigned16` reports whether the output uses 16-bit entries. If a first-graph-wins search exhausts `--MaxSolveAttempts`, try another hash or a higher limit at the same geometry.
 
 ### Measured lookups {#sec-solvers-measured}
 
@@ -24628,7 +24737,7 @@ CompactPilot is not a `PerfectHashCreate` algorithm. `PERFECT_HASH_ALGORITHM_TAB
 ## Changing a solver {#sec-solvers-changing}
 
 - Keep `GraphSolver.hpp` and the CUDA hash templates in step. A table solved on the GPU must verify on the CPU.
-- A new coverage objective needs an enum entry, a comparison in `RegisterSolved`, a CSV column, and an ETW field if the objective should appear in traces. See [adding events](https://perfecthash.trent.me/developer-guide/windows-etw/#sec-etw-adding).
+- A new coverage objective needs an enum entry, a comparison in `RegisterSolved` and a test for the winning `best_coverage_value` in JSONL. Add an ETW field if the objective should appear in traces. See [adding events](https://perfecthash.trent.me/developer-guide/windows-etw/#sec-etw-adding).
 - Do not add guards that restrict a feature to one worker. Solver state that several graphs share must be made per-graph or locked.
 - Run the fast tests and the CLI tests in [the test matrix](https://perfecthash.trent.me/developer-guide/testing-and-release/#sec-testing-matrix). When you touch `RegisterSolved` or the shortlist, also run a find-best solve at high concurrency and compare the winning seeds across repeated runs. The default Philox generator with a fixed `--RngSeed` gives each graph the same seed stream every run.
 
@@ -24696,7 +24805,7 @@ Aligns the continuation backslashes of multiline `#define` directives in C, C++ 
 uv run ph dev raw-c-strings [--check] [--format text|json]
 ```
 
-Regenerates or checks all `src/PerfectHash/*_RawCString.h` string-literal headers from their source templates in `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props` and `no_sal2.h`). Pass `--check` to exit `1` on drift without writing files.
+Regenerates or checks all `src/PerfectHash/*_RawCString.h` string-literal headers from their source templates in `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props.in` and `no_sal2.h`). Pass `--check` to exit `1` on drift without writing files.
 
 ### `ph dev cfg-rvas` {#sec-dev-cfg-rvas}
 
@@ -25228,7 +25337,7 @@ Finish with the Roborev matrix gate, within the three-round cap.
 
 # Windows ETW Tracing (`xperf`, `logman`, `wpr` and WPA) {#sec-dev-etw}
 
-On Windows, `PerfectHash.dll` registers an [ETW]{.ph-term-tip data-ph-tip="etw"} provider that reports what each solver graph is doing: hashing keys, [peeling]{.ph-term-tip data-ph-tip="peeling"}, assigning, and registering solutions. Reach for it when a CSV row is too coarse. A trace shows which attempt found each improvement, how long each phase took on which thread, and what the kernel was doing at the same instant.
+On Windows, `PerfectHash.dll` registers an [ETW]{.ph-term-tip data-ph-tip="etw"} provider that reports what each solver graph is doing: hashing keys, [peeling]{.ph-term-tip data-ph-tip="peeling"}, assigning, and registering solutions. Reach for it when you need more detail than the per-table summary from `--JsonOutput`. A trace shows which attempt found each improvement, how long each phase took on which thread, and what the kernel was doing at the same instant.
 
 The provider exists only in Windows builds. Linux, macOS and WebAssembly builds compile every event macro to nothing. For those platforms use the [debugger and profiling walkthrough](https://perfecthash.trent.me/developer-guide/debugger-walkthrough/).
 
@@ -25393,7 +25502,7 @@ If you add a writer, treat both as per-call firehoses. A lookup costs a few nano
 | `--FindBestGraph` | All of the above plus `GraphFoundEvent`, `GraphFoundNewBestEvent`, `GraphFoundEqualBestEvent` and page counts. |
 | `--FixedAttempts` or `--TargetNumberOfSolutions` without `--FindBestGraph` | `GraphFoundEvent` for each solved graph. No best or equal-best events. |
 | `--GraphImpl=1` or `2` | No `GraphIsAcyclicEvent`. The write in `GraphImpl1.c` is commented out and implementation 2 reuses that routine. |
-| `Chm02` (CUDA) | `GraphFound*` events from the shared registration code. The device phases do not write hash, acyclic or assign events. Use the `Cu*Microseconds` CSV fields for those. |
+| `Chm02` (CUDA) | `GraphFound*` events from the shared registration code. The device phases do not write hash, acyclic or assign events. Use the `cu_*_microseconds` fields in the JSONL summary for those. |
 
 ## Event and payload reference {#sec-etw-events}
 
@@ -26235,18 +26344,23 @@ A zero in the list leaves that position random. When the budget runs out the res
 
 ### Why did Bulk Create exit 0 with unsolved tables? {#faq-bulk-create-exit-code}
 
-Because the exit code reports on the run, and each table's outcome is a row in the CSV.
+The exit code covers the whole run. If one key set hits its attempt limit, the tool can move on to the next set.
 
-A bulk run over a thousand key files should not abort because one set hit its attempt limit. In CI, check every row's `TableCreateResult` for `S_OK`:
+In CI, pass `--JsonOutput=results.jsonl` to `PerfectHashBulkCreate`. After checking the process exit code, run this script with `results.jsonl` as its argument. It fails on an empty file or an unsolved table.
 
 ```python
-import csv
+import json
 import sys
 
-with open(sys.argv[1], newline="") as file:
-    bad = [row for row in csv.DictReader(file)
-           if row["TableCreateResult"] != "S_OK"]
-sys.exit(bool(bad))
+count = 0
+with open(sys.argv[1], encoding="utf-8") as file:
+    for line in file:
+        row = json.loads(line)
+        if row["table_create_result"] != "S_OK":
+            sys.exit(f"{row['keys_name']}: {row['table_create_result']}")
+        count += 1
+if not count:
+    sys.exit("No table results")
 ```
 
 See [Offline Codegen](https://perfecthash.trent.me/user-guide/offline-codegen/#sec-offline-codegen).

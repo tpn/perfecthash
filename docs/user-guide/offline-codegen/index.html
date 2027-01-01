@@ -609,13 +609,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="output-modes" class="level2">
 <h2 class="anchored" data-anchor-id="output-modes">Output modes</h2>
-<p>A full <code>Chm01</code> run on the sample writes a C library with tests and benchmarks, standalone C, a C++17 header, a Rust crate, a Python module, CUDA source, <a href="../../examples/net-hft/">SystemVerilog</a>, a <code>.pht1</code> table, CSV metrics and CMake, Make and Visual Studio projects. Native 64-bit <code>Chm01</code> targets compiled C and omits the language-specific C++ header, Rust, Python and CUDA outputs. That path does not support <code>--BinaryOnly</code> or runtime reload.</p>
+<p>A full <code>Chm01</code> run on the sample writes a C library with tests and benchmarks, standalone C, a C++17 header, a Rust crate, a Python module, CUDA source, <a href="../../examples/net-hft/">SystemVerilog</a>, a <code>.pht1</code> table and CMake, Make and Visual Studio projects. Native 64-bit <code>Chm01</code> targets compiled C and omits the language-specific C++ header, Rust, Python and CUDA outputs. That path does not support <code>--BinaryOnly</code> or runtime reload.</p>
 <div class="table-responsive">
 <table class="caption-top table">
-<colgroup>
-<col style="width: 50%">
-<col style="width: 50%">
-</colgroup>
 <thead>
 <tr class="header">
 <th>Native option</th>
@@ -629,11 +625,15 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 <tr class="even">
 <td><code>--BinaryOnly</code> (<code>ph create --binary-only</code>)</td>
-<td>Write the table, its <code>:Info</code> metadata and CSV metrics. Skip the source and project files.</td>
+<td>Write the table and its <code>:Info</code> metadata. Skip the source and project files.</td>
 </tr>
 <tr class="odd">
 <td><code>--NoFileIo</code></td>
-<td>Solve in memory without writing a table or source. Add <code>--DisableCsvOutputFile</code> to suppress CSV output.</td>
+<td>Solve in memory without writing a table or source.</td>
+</tr>
+<tr class="even">
+<td><code>--JsonOutput=&lt;path&gt;</code> (<code>ph create --json-output &lt;path&gt;</code>)</td>
+<td>Write an optional <a href="../../api/cli-flags/#sec-flags-json-output">JSONL solve summary</a>, even with <code>--NoFileIo</code>. Use <code>-</code> as the path for stdout.</td>
 </tr>
 </tbody>
 </table>
@@ -702,8 +702,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> bulk-out</span>
 <span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bulk-create <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/bulk-out"</span> <span class="dt">\</span></span>
 <span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> XorShiftMultiplyRX <span class="at">--fast-range</span> <span class="dt">\</span></span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--maximum-concurrency</span> 1 <span class="at">--max-solve-attempts</span> 128</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>To process <code>.txt</code> files instead, add <code>--text-keys</code> (<code>--TextKeys</code> in <code>PerfectHashBulkCreate</code>). Check each CSV row for <code>TableCreateResult</code> equal to <code>S_OK</code>, even on a successful bulk exit. The native flags <code>--OmitCsvRowIfTableCreateFailed</code> and <code>--OmitCsvRowIfTableCreateSucceeded</code> filter rows for large corpus sweeps.</p>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--maximum-concurrency</span> 1 <span class="at">--max-solve-attempts</span> 128 <span class="dt">\</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--json-output</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/bulk-out/results.jsonl"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>To process <code>.txt</code> files instead, add <code>--text-keys</code> (<code>--TextKeys</code> in <code>PerfectHashBulkCreate</code>). Check <code>table_create_result</code> for <code>"S_OK"</code> on each line of <code>results.jsonl</code>, even on a successful bulk exit. A table that exhausts its attempts has <code>solution_found</code> set to <code>false</code> and an empty <code>seeds</code> array. See the <a href="../../faqs/#faq-bulk-create-exit-code">Python CI example</a>. Omit <code>--json-output</code> to run without telemetry.</p>
 
 
 </section>
