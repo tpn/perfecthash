@@ -1499,4 +1499,26 @@ test("live demo places progress and results ahead of the spec matrix on phones a
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.match(lateDemo.liveNodes.fleetSlot.innerHTML, /id="phb-fleet-strip"/);
   assert.match(lateDemo.liveNodes.fleetSlot.innerHTML, /Comes in at #/);
+
+  // 8f. Off-size runs (e.g. L1-resident 4,096 keys, >2x away from 31K) omit the
+  //     fleet ranking bar rather than comparing against a mismatched cache footprint,
+  //     while keeping the top Submit Results button available.
+  fleetDemo.host.querySelector('[data-phb-action="run"]').emit("click");
+  fleetDemo.suiteQueue[4].worker.emitMessage({
+    id: fleetDemo.suiteQueue[4].id,
+    type: "result",
+    payload: {
+      ...sampleReport,
+      dataset: {
+        id: "synth-4k-u32",
+        label: "Synthetic 4,096 Keys (u32, L1 Cache Resident)",
+        numberOfKeys: 4096,
+        keyBits: 32,
+        keysVerified: true,
+      },
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.ok(!fleetDemo.host.innerHTML.includes('id="phb-fleet-strip"'));
+  assert.equal(fleetDemo.liveNodes.submitBtns.length, 2);
 });

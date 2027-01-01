@@ -826,7 +826,8 @@
       const winner = phTpRows[0];
       const hasChmTp = phTpRows.some((r) => r.family === "perfecthash_chm");
       const pilotOnlyRun = !hasChmTp;
-      const nKeys = Number(rep.dataset?.numberOfKeys || 31016);
+      const nKeys = Number(rep.dataset?.numberOfKeys);
+      if (!Number.isFinite(nKeys) || nKeys <= 0) return null;
       const leaderboard = Array.isArray(officialBenchmarks.leaderboard)
         ? officialBenchmarks.leaderboard
         : [];
@@ -834,22 +835,29 @@
         ? officialBenchmarks.scalar_jit.scale_ladder
         : [];
 
-      if (nKeys > 65536 && scaleLadder.length > 0) {
-        const ladderTargets = [
-          [100000, "100K"],
-          [1000000, "1M"],
-          [10000000, "10M"],
-        ];
-        let bestTarget = ladderTargets[0];
-        let bestDist = Infinity;
-        for (const cand of ladderTargets) {
-          const dist = Math.abs(Math.log(Math.max(1, nKeys) / cand[0]));
-          if (dist < bestDist) {
-            bestDist = dist;
-            bestTarget = cand;
-          }
+      const scaleTargets = [
+        [31016, "31K"],
+        [100000, "100K"],
+        [1000000, "1M"],
+        [10000000, "10M"],
+      ];
+      let bestTarget = null;
+      let bestLog2Dist = Infinity;
+      for (const cand of scaleTargets) {
+        const dist = Math.abs(Math.log2(nKeys / cand[0]));
+        if (dist < bestLog2Dist) {
+          bestLog2Dist = dist;
+          bestTarget = cand;
         }
-        const [targetN, targetTag] = bestTarget;
+      }
+      // Only rank against an official cohort when key count is within 2x of the
+      // reference scale so L1-resident 4K or >20M custom key sets are not ranked
+      // against non-comparable cache footprints.
+      if (!bestTarget || bestLog2Dist > 1.0) return null;
+      const [targetN, targetTag] = bestTarget;
+
+      if (targetN !== 31016) {
+        if (scaleLadder.length === 0) return null;
         const byHw = new Map();
         for (const row of scaleLadder) {
           if (Number(row.n_keys) !== targetN) continue;
@@ -869,17 +877,16 @@
             });
           }
         }
-        if (byHw.size >= 4) {
-          return {
-            winner,
-            userNs: winner.throughput.medianNsPerKey,
-            entries: formatFleetEntries([...byHw.values()]),
-            cohortLabel: pilotOnlyRun
-              ? `/benchmarks/ ${targetTag} CompactPilot set`
-              : `/benchmarks/ ${targetTag} set`,
-            href: "../benchmarks/#tab=scalar",
-          };
-        }
+        if (byHw.size < 4) return null;
+        return {
+          winner,
+          userNs: winner.throughput.medianNsPerKey,
+          entries: formatFleetEntries([...byHw.values()]),
+          cohortLabel: pilotOnlyRun
+            ? `/benchmarks/ ${targetTag} CompactPilot set`
+            : `/benchmarks/ ${targetTag} set`,
+          href: "../benchmarks/#tab=scalar",
+        };
       }
 
       if (leaderboard.length === 0) return null;
@@ -891,7 +898,7 @@
           os: r.os || "",
           ns: Number(r[metricKey]),
         }));
-      if (items.length === 0) return null;
+      if (items.length < 4) return null;
 
       return {
         winner,
