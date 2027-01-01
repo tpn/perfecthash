@@ -111,6 +111,18 @@ int Run(const Options &Opt)
     CHECK_CUDA(cudaSetDevice(0));
     Session Gpu;
     Gpu.Open(0);
+#if defined(__CUDACC_DEBUG__) && CUDART_VERSION >= 13040
+    // With -G, the table builder's CUB scan can overflow the default
+    // device stack before the first probe. Keep any larger existing limit.
+    if (Gpu.Device.major >= 10) {
+        constexpr size_t DebugStack = 16u << 10;
+        size_t Stack = 0;
+        CHECK_CUDA(cudaDeviceGetLimit(&Stack, cudaLimitStackSize));
+        if (Stack < DebugStack) {
+            CHECK_CUDA(cudaDeviceSetLimit(cudaLimitStackSize, DebugStack));
+        }
+    }
+#endif
     const Input Host(Opt);
     if (Opt.Method == "bulk" &&
         (Opt.Op != "remap" || Host.Hits != Host.Probes.size())) {

@@ -888,6 +888,17 @@ BulkBarrier(uint64_t *Storage)
 }
 #endif
 
+//
+// The ninth warp runs lookahead independently of the eight workers.
+// Use the unaligned barrier because only the workers participate.
+//
+
+__device__ __forceinline__ void
+BulkWorkersSync()
+{
+    asm volatile("barrier.sync 1, 256;" ::: "memory");
+}
+
 template<class Key, bool SinglePart>
 __global__ void __launch_bounds__(BulkThreads + 32)
 PartitionBulk(
@@ -964,7 +975,7 @@ PartitionBulk(
                                     "r"(Bar) : "memory");
                     BulkWait(Bar, Bytes);
                 }
-                asm volatile("bar.sync 1, 256;" ::: "memory");
+                BulkWorkersSync();
 #pragma unroll
                 for (unsigned I = 0; I < Items; ++I) {
                     Input[I] = Tile.Input[Rank + I * BulkThreads];
@@ -997,7 +1008,7 @@ PartitionBulk(
                     Local[I] = atomicAdd(Sizes + Bucket[I], 1u);
                 }
             }
-            asm volatile("bar.sync 1, 256;" ::: "memory");
+            BulkWorkersSync();
             if (Rank < 32) {
                 unsigned Carry = 0;
 
@@ -1017,7 +1028,7 @@ PartitionBulk(
                     BulkPublish(Ready + Ticket, 1);
                 }
             }
-            asm volatile("bar.sync 1, 256;" ::: "memory");
+            BulkWorkersSync();
 #pragma unroll
             for (unsigned I = 0; I < Items; ++I) {
                 const auto Index = Rank + I * BulkThreads;
@@ -1291,6 +1302,9 @@ launch_bulk_lookup(
     // target too, since it controls which instructions were compiled.
     //
 
+    if (Attr.ptxVersion < 70) {
+        return cudaErrorNotSupported;
+    }
     const bool Cancel = Attr.binaryVersion >= 100 && Attr.ptxVersion >= 100;
 #if CUDART_VERSION >= 12000 && !defined(__clang__)
     bool Dependent = Attr.binaryVersion >= 90 && Attr.ptxVersion >= 90;

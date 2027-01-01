@@ -342,6 +342,7 @@ struct Collect {
     uint32_t Length;
     uint32_t *Restored;
     uint2 *Bag;
+    uint32_t *Calls;
 
     Collect *operator&() = delete;
 
@@ -355,6 +356,7 @@ struct Collect {
     {
         const bool Match = Slot < Length && Ordered[Slot] == Value;
 
+        atomicAdd(Calls, 1u);
         Restored[Probe] = Match ? Slot : UINT32_MAX;
         Bag[Position] = make_uint2(Input[Probe] == Value ? Probe : Invalid,
                                    Slot);
@@ -389,9 +391,11 @@ VerifyBulk(
     }
     auto *DeviceOrdered = Upload(Ordered.data(), Length);
     REQUIRE(cudaMalloc(&Input, Capacity * sizeof(Key)) == cudaSuccess);
-    REQUIRE(cudaMalloc(&Output, Capacity * sizeof(uint32_t)) == cudaSuccess);
+    REQUIRE(cudaMalloc(&Output, (Capacity + 1) * sizeof(uint32_t)) ==
+            cudaSuccess);
     REQUIRE(cudaMalloc(&Pairs, Capacity * sizeof(uint2)) == cudaSuccess);
-    const Collect<Key> Emit{Input, DeviceOrdered, Length, Output, Pairs};
+    const Collect<Key> Emit{Input, DeviceOrdered, Length, Output, Pairs,
+                            Output + Capacity};
 
     REQUIRE(Ph::launch_bulk_lookup(View, Input, 1, 3, nullptr, 0, Emit,
                                    nullptr) == cudaErrorInvalidValue);
@@ -413,6 +417,7 @@ VerifyBulk(
                        Ph::bulk_order Order) {
             const size_t Bytes = Ph::bulk_workspace_bytes<Key>(Size, Parts);
             uint64_t Previous = 0;
+            uint32_t Calls;
 
             for (uint32_t I = 0; I < Size; ++I) {
                 const uint64_t Mixed = I * 2654435761u;
@@ -427,11 +432,15 @@ VerifyBulk(
                                cudaMemcpyHostToDevice) == cudaSuccess);
             REQUIRE(cudaMemset(Output, 0xab, Size * sizeof(uint32_t)) ==
                     cudaSuccess);
+            REQUIRE(cudaMemset(Emit.Calls, 0, sizeof(Calls)) == cudaSuccess);
             REQUIRE(cudaMemset(Pairs, 0xff, Size * sizeof(uint2)) ==
                     cudaSuccess);
             REQUIRE(Ph::launch_bulk_lookup(View, Input, Size, Parts, Workspace,
                                            Bytes, Emit, nullptr, Order) ==
                     cudaSuccess);
+            REQUIRE(cudaMemcpy(&Calls, Emit.Calls, sizeof(Calls),
+                               cudaMemcpyDeviceToHost) == cudaSuccess);
+            REQUIRE(Calls == Size);
             REQUIRE(cudaMemcpy(Bag.data(), Pairs, Size * sizeof(uint2),
                                cudaMemcpyDeviceToHost) == cudaSuccess);
             REQUIRE(cudaMemcpy(Restored.data(), Output, Size * sizeof(uint32_t),

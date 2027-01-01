@@ -365,6 +365,9 @@ Use `perfecthash::cuda::launch_bulk_lookup` in a CUDA C++17 translation unit to 
 
 ```cpp
 using namespace perfecthash::cuda;
+if (Count > UINT32_MAX) {
+    return cudaErrorInvalidValue;
+}
 const auto Bytes = bulk_workspace_bytes<uint64_t>(Count, Parts);
 if (Bytes <= Capacity) {
     return launch_bulk_lookup(View, Keys, Count, Parts, Workspace,
@@ -375,8 +378,8 @@ return cudaErrorInvalidValue;
 
 | Argument | Contract |
 |---|---|
-| `Keys`, `Count` | Aligned device array of `Count` unsigned keys of the build width. Zero probes enqueue no work. |
-| `Parts` | Use 1 for direct lookup, or 16, 32 or 64 buckets. This count is independent of the table's `NumParts`. |
+| `Keys`, `Count` | Aligned device array of `Count` unsigned keys of the build width. Zero probes enqueue no work. Split batches larger than `UINT32_MAX` probes into windows. |
+| `Parts` | Use 1 for direct lookup, or 16, 32 or 64 buckets with a virtual target of SM 7.0 or later. This count is independent of the table's `NumParts`. |
 | `Workspace`, `Bytes` | Disjoint 16-byte aligned device storage of at least `bulk_workspace_bytes<Key>(Count, Parts)` bytes. One bucket needs no workspace. |
 | `Emit` | Pass a trivially copyable functor by value. Write to `Probe` to restore input order or to `Position` for dense bucket output. Each index occurs once. Order within a bucket can change between runs. |
 | `Stream` | Keep all arrays and workspace alive through stream completion. Serialize workspace reuse. Check the returned CUDA status and the eventual stream completion status. |
