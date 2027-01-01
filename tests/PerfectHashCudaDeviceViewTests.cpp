@@ -39,7 +39,15 @@ TEST(CudaDeviceView, BulkPlan)
     constexpr uint32_t Keys = 1000000;
 
     EXPECT_EQ(Ph::bulk_partitions(Cache, Keys, 10 * Keys, Cache), 1u);
-    EXPECT_EQ(Ph::bulk_partitions(8ull << 30, Keys, Keys - 1, Cache), 1u);
+    EXPECT_EQ(Ph::bulk_partitions(Cache, Keys, 10 * Keys, 0), 1u);
+    EXPECT_EQ(Ph::bulk_partitions(Cache + 1, Keys, 4 * Keys - 1, Cache), 1u);
+    EXPECT_EQ(Ph::bulk_partitions(Cache + 1, Keys, 4 * Keys, Cache), 16u);
+    EXPECT_EQ(Ph::bulk_partitions(8 * Cache, Keys, 10 * Keys, Cache), 16u);
+    EXPECT_EQ(Ph::bulk_partitions(8 * Cache + 1, Keys, 10 * Keys, Cache), 32u);
+    EXPECT_EQ(Ph::bulk_partitions(16 * Cache, Keys, 10 * Keys, Cache), 32u);
+    EXPECT_EQ(Ph::bulk_partitions(16 * Cache + 1, Keys, 10 * Keys, Cache), 64u);
+    EXPECT_EQ(Ph::bulk_partitions(32ull * Cache, Keys, 10 * Keys, Cache), 64u);
+    EXPECT_EQ(Ph::bulk_partitions(32ull * Cache + 1, Keys, 10 * Keys, Cache), 1u);
     EXPECT_EQ(Ph::bulk_workspace_bytes<Key>(UINT32_MAX, 1), 0u);
     EXPECT_EQ(Ph::bulk_workspace_bytes<Key>(0, 32), 0u);
     EXPECT_EQ(Ph::bulk_workspace_bytes<Key>(1, 3), 0u);

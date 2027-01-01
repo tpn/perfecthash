@@ -25,7 +25,7 @@ namespace ph = perfecthash::cuda;
 using Index = ph::static_mphf_ref<Key>;
 using Entry = ulonglong2;
 using Stage = ph::staging;
-enum class Layout { Packed, Tagged, Split };
+enum class Layout { Packed, Tagged, Split, RowsOnly };
 static_assert(sizeof(Entry) == 16 && alignof(Entry) == 16);
 
 inline void CheckPilot(int32_t Status)
@@ -43,7 +43,7 @@ struct Table {
     explicit Table(cudaStream_t S) : Stream(S) {}
     Table(const Table &) = delete;
 
-    void Build(Columns D, bool Packed, uint64_t Seed, Row *HostControl)
+    void Build(Columns D, Layout Format, uint64_t Seed, Row *HostControl)
     {
         PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Options{};
         Options.SizeOfStruct = sizeof(Options);
@@ -51,9 +51,11 @@ struct Table {
         Options.Stream = Stream;
         Options.HostControl = HostControl;
         // The default resource uses the same stream-ordered pool as cuco.
-        if (!Packed) {
+        if (Format == Layout::Split) {
             Options.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
                             PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+        } else if (Format == Layout::RowsOnly) {
+            Options.Flags = PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
         }
         CheckPilot(PhOnlineJitCreateTableFromDeviceKeys64Ex(
             D.Build, D.Count, &Options, &Handle));
@@ -218,7 +220,7 @@ void RunPilot(Benchmark<Value> &B, Row *HostControl)
     constexpr bool Packed = Format != Layout::Split;
     constexpr bool Tagged = Format == Layout::Tagged;
     Table Owner(B.Stream);
-    Owner.Build(B.Device, Packed, B.Opt.BuildSeed, HostControl);
+    Owner.Build(B.Device, Format, B.Opt.BuildSeed, HostControl);
     const auto &View = Owner.View;
     Index Slots;
     if (!Index::make(Slots, View)) {

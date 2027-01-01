@@ -307,6 +307,8 @@ struct static_mphf_ref {
     static_mphf_ref<Key, Mode, SinglePart>
     make_smem_view(const void *Buffer) const noexcept;
 
+    uint64_t mix(Key Value) const noexcept;
+
     template<unsigned Items>
     void lookup_tile(const Key (&Input)[Items],
                      uint32_t (&Slots)[Items]) const noexcept;
@@ -349,12 +351,13 @@ Finish any asynchronous copies your own code issued before calling `load_to_smem
 
 | Method | Use |
 |---|---|
+| `mix(Key)` | Return the seeded 64-bit hash. Pilot grouping uses the high bits of this hash. |
 | `lookup(Key)` | One key. Returns its slot. |
 | `lookup_tile(Input, Slots)` | `Items` keys per thread, where `Items` is the array length. All pilot reads are issued before any slot is computed, so the loads overlap. |
 
 : Lookup methods. {#tbl-cuda-lookup}
 
-Both are [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"}. Only build keys have meaningful slots. A nonmember gets some slot value, and that value is not evidence of membership. There is no `operator()` and no method named `stage`.
+Both slot lookups are [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"}. Only build keys have meaningful slots. A nonmember gets some slot value, and that value is not evidence of membership. There is no `operator()` and no method named `stage`.
 
 ### Group bulk probes by slot or pilot {#sec-cuda-bulk-lookup}
 

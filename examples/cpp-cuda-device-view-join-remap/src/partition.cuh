@@ -125,11 +125,13 @@ void RunPartitioned(Benchmark<Value> &B, Row *Control)
     const bool Bulk = Opt.Method == "bulk";
     const bool Sweep = Opt.Method == "sweep";
     Table Owner(B.Stream);
-    Owner.Build(D, false, Opt.BuildSeed, Control);
+    Owner.Build(D, Bulk ? Layout::RowsOnly : Layout::Split, Opt.BuildSeed, Control);
     const auto &View = Owner.View;
-    ph::device_view<Key> Checked;
-    if (!ph::device_view<Key>::make(Checked, View) || !View.SlotToRowId) {
-        throw std::runtime_error("Missing ordered keys or row permutation");
+    ph::device_view<Key> Checked{};
+    const bool Valid = Bulk ? Index::make(Checked.Index, View) :
+                              ph::device_view<Key>::make(Checked, View);
+    if (!Valid || !View.SlotToRowId) {
+        throw std::runtime_error("Invalid device view or row permutation");
     }
     const auto Slots = Checked.Index;
     std::vector<Row> Rows;
@@ -168,8 +170,8 @@ void RunPartitioned(Benchmark<Value> &B, Row *Control)
         }
         CHECK_CUDA(cudaStreamSynchronize(B.Stream));
         const auto Setup = Common + (Clock::now() - Begin);
-        const size_t Total = Slots.shared_bytes() +
-            D.Count * (sizeof(Row) + sizeof(Key)) + Extra * sizeof(Key);
+        const size_t Total = Slots.shared_bytes() + D.Count * sizeof(Row) +
+            (Bulk ? 0 : D.Count * sizeof(Key)) + Extra * sizeof(Key);
         const auto Suggested = ph::bulk_partitions(
             Total, D.Count, Window, B.Gpu.Device.l2CacheSize);
         const unsigned Selected = Opt.Parts ? Opt.Parts :

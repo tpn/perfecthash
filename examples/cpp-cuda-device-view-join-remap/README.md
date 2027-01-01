@@ -13,7 +13,8 @@ compare solver and kernel compilation modes.
 
 ## Build and run
 
-Use a CUDA-enabled PerfectHash SDK with `PerfectHashCudaDeviceView.cuh` and
+Use a CUDA-enabled PerfectHash SDK with `launch_bulk_lookup` in
+`PerfectHashCudaDeviceView.cuh` and
 the device-key API (`PhOnlineJitCreateTableFromDeviceKeys64Ex`,
 `PhOnlineJitGetCudaDeviceTable` and `PhOnlineJitReleaseCudaTable`). Use
 C++17, CUDA Toolkit 11.3 or newer and a GPU with stream-ordered memory
@@ -112,7 +113,7 @@ for bag outputs. Ordered, Zipfian and known-member probes default to
 direct lookup. Force a count to compare either path on your GPU.
 `--partitions 1` skips the workspace. A window bounds the scratch space
 and the output range touched by each scatter. The input and final output
-still occupy the full batch.
+still occupy the full batch. Bucket order restarts in each window.
 
 ## Follow one row
 

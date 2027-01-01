@@ -1248,8 +1248,11 @@ launch_bulk_lookup(
     auto *Header = static_cast<detail::BulkHeader *>(Workspace);
     detail::BulkRecord<Key> *Records = nullptr;
     const auto Gather = detail::GatherBulk<false, Key, SinglePart, Emit>;
+    static_assert(std::is_trivially_copyable_v<Emit>);
+    // Pass the functor's actual address even if it overloads operator&.
+    auto &Argument = reinterpret_cast<unsigned char &>(Consume);
     void *Arguments[] = {&View, &Keys, &Count, &Parts, &Header, &Records,
-                         &Order, &Consume};
+                         &Order, &Argument};
     cudaError_t Status;
 
     if ((Parts != 1 && Parts != 16 && Parts != 32 && Parts != 64) ||
@@ -1283,14 +1286,30 @@ launch_bulk_lookup(
     if (Status != cudaSuccess) {
         return Status;
     }
+    //
+    // The driver can JIT older PTX on newer hardware. Check the virtual
+    // target too, since it controls which instructions were compiled.
+    //
+
+    const bool Cancel = Attr.binaryVersion >= 100 && Attr.ptxVersion >= 100;
+#if CUDART_VERSION >= 12000 && !defined(__clang__)
+    bool Dependent = Attr.binaryVersion >= 90 && Attr.ptxVersion >= 90;
+
+    if (Dependent) {
+        Status = cudaFuncGetAttributes(&Attr, Gather);
+        if (Status != cudaSuccess) {
+            return Status;
+        }
+        Dependent = Attr.binaryVersion >= 90 && Attr.ptxVersion >= 90;
+    }
+#endif
     Records = reinterpret_cast<detail::BulkRecord<Key> *>(
         static_cast<uint8_t *>(Workspace) + Metadata);
     Status = cudaMemsetAsync(Workspace, 0, Metadata, Stream);
     if (Status != cudaSuccess) {
         return Status;
     }
-    const unsigned Grid = Attr.binaryVersion >= 100 || Tiles < 256 ?
-                          Tiles : 256;
+    const unsigned Grid = Cancel || Tiles < 256 ? Tiles : 256;
 
     Status = cudaLaunchKernel(reinterpret_cast<const void *>(Partition),
         Grid, detail::BulkThreads + 32, Arguments, 0, Stream);
@@ -1298,7 +1317,7 @@ launch_bulk_lookup(
         return Status;
     }
 #if CUDART_VERSION >= 12000 && !defined(__clang__)
-    if (Attr.binaryVersion >= 90) {
+    if (Dependent) {
         cudaLaunchConfig_t Config{};
         cudaLaunchAttribute Attribute{};
 

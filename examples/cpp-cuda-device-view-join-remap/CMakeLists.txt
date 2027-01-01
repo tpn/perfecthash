@@ -38,10 +38,8 @@ function(check_join_sdk target config)
     set(CMAKE_REQUIRED_LIBRARIES "${target}" "${runtime}")
     unset(PH_JOIN_HAS_DEVICE_KEYS CACHE)
     check_source_compiles(${language} [=[
-        #include <PerfectHash/PerfectHashOnlineJit.h>
-        #if !__has_include(<PerfectHash/PerfectHashCudaDeviceView.cuh>)
-        #error Missing device view
-        #endif
+        #include <PerfectHash/PerfectHashCudaDeviceView.cuh>
+        static_assert(perfecthash::cuda::bulk_workspace_bytes<uint64_t>(1, 32) > 0);
         int main() {
             auto volatile Create = &PhOnlineJitCreateTableFromDeviceKeys64Ex;
             auto volatile Query = &PhOnlineJitGetCudaDeviceTable;
@@ -51,7 +49,7 @@ function(check_join_sdk target config)
     ]=] PH_JOIN_HAS_DEVICE_KEYS)
     cmake_pop_check_state()
     if(NOT PH_JOIN_HAS_DEVICE_KEYS)
-        message(FATAL_ERROR "The join example requires PerfectHashCudaDeviceView.cuh "
+        message(FATAL_ERROR "The join example requires bulk lookup in PerfectHashCudaDeviceView.cuh "
             "and a linkable PerfectHashCuda device-key API. Rebuild the CUDA SDK.")
     endif()
     if(WIN32)

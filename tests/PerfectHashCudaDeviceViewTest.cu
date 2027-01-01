@@ -343,6 +343,8 @@ struct Collect {
     uint32_t *Restored;
     uint2 *Bag;
 
+    Collect *operator&() = delete;
+
     __device__ void
     operator()(
         Key Value,
@@ -366,7 +368,7 @@ VerifyBulk(
     )
 {
     constexpr uint32_t Length = SinglePart ? Count : 262144;
-    constexpr uint32_t Capacity = 524289;
+    constexpr uint32_t Capacity = (1u << 20) + 1;
     constexpr Key HighBit = Key{1} << (sizeof(Key) * 8 - 1);
     PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
     std::vector<Key> Keys(Length), Ordered(Length), Probes(Capacity);
@@ -467,8 +469,10 @@ VerifyBulk(
                 Run(Size, 100, Skew, Ph::bulk_order::pilot);
             }
         }
-        if (Parts == 32) {
+        // More than 257 tiles allow late blocks to skip to a checkpoint.
+        if (!SinglePart && Parts > 1) {
             Run(Capacity, 50, false, Ph::bulk_order::slot);
+            Run(Capacity, 100, true, Ph::bulk_order::pilot);
         }
         REQUIRE(cudaFree(Workspace) == cudaSuccess);
     }
