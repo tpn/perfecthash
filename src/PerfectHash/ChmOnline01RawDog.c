@@ -3325,6 +3325,37 @@ CompileChm01PointerBatchJitRawDog(
     Jit->Index32BatchFunction = Code;
     Jit->Flags.Index32BatchCompiled = TRUE;
 
+#if defined(PH_RAWDOG_X64)
+    //
+    // Output labels use the same FastRange vertices as ranks. Both
+    // banks hold full words even when the rank table uses Assigned16.
+    // FastRange already omits the index mask. Clearing UseAssigned16
+    // also suppresses the final 16-bit truncation, including in tails.
+    //
+
+    if (Table->State.UsingOutputLabels32 &&
+        (BatchIsa == PerfectHashJitMaxIsaAvx2 ||
+         BatchIsa == PerfectHashJitMaxIsaAvx512)) {
+        Spec.UseAssigned16 = FALSE;
+        Spec.AssignedBase = (ULONG_PTR)Table->ValuesBaseAddress;
+        Spec.Assigned2Base = Spec.AssignedBase +
+                             Spec.Bank1Vertices * sizeof(uint32_t);
+        Code = NULL;
+        Result = RawDogEmitIndex32BatchEx(&Spec,
+                                          BatchWidth,
+                                          BatchIsa,
+                                          RAWDOG_X64_UNWIND_SLOT(Jit, 4),
+                                          &Code);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        if (!ARGUMENT_PRESENT(Code)) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
+        Jit->Output32BatchFunction = Code;
+    }
+#endif
+
     return S_OK;
 }
 
@@ -3539,6 +3570,9 @@ PerfectHashTableJitRundownRawDog(
     PPERFECT_HASH_TABLE_JIT Jit;
 #if defined(PH_WINDOWS) && (defined(PH_RAWDOG_ARM64) || defined(PH_RAWDOG_X64))
     ULONG Slot;
+#if defined(PH_RAWDOG_X64)
+    ULONG Slots;
+#endif
 #endif
 
     if (!ARGUMENT_PRESENT(Table)) {
@@ -3570,7 +3604,13 @@ PerfectHashTableJitRundownRawDog(
         }
     }
 #elif defined(PH_WINDOWS) && defined(PH_RAWDOG_X64)
-    for (Slot = 0; Slot < ARRAYSIZE(Jit->RawDogX64Unwind); Slot++) {
+    //
+    // Only the extended JIT state has a fifth unwind registration.
+    //
+
+    Slots = Jit->SizeOfStruct >= sizeof(*Jit) ?
+            ARRAYSIZE(Jit->RawDogX64Unwind) : 4u;
+    for (Slot = 0; Slot < Slots; Slot++) {
         PRUNTIME_FUNCTION Entry = &Jit->RawDogX64Unwind[Slot];
         if (Entry->EndAddress != 0) {
             RtlDeleteFunctionTable(Entry);
@@ -3585,6 +3625,9 @@ PerfectHashTableJitRundownRawDog(
     FreeRawDogCode(&Jit->Index32x8Function);
     FreeRawDogCode(&Jit->Index32x16Function);
     FreeRawDogCode(&Jit->Index32BatchFunction);
+    if (Jit->SizeOfStruct >= sizeof(*Jit)) {
+        FreeRawDogCode(&Jit->Output32BatchFunction);
+    }
     FreeRawDogCode(&Jit->Index32x4PtrFunction);
     FreeRawDogCode(&Jit->Index32x8PtrFunction);
     FreeRawDogCode(&Jit->Index32x16PtrFunction);

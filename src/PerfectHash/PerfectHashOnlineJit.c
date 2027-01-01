@@ -5451,6 +5451,32 @@ PhOnlineJitIndex32BatchChmNoPrefetch(
 }
 
 static
+VOID
+PhRunDownsizedBatch(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ PPH_ONLINE_JIT_BATCH32_FN Batch,
+    _In_reads_(Count) const uint64_t *Keys,
+    _In_ size_t Count,
+    _Out_writes_(Count) uint32_t *Results
+    )
+{
+    uint32_t Words[64];
+    size_t Offset;
+    size_t Chunk;
+
+    for (Offset = 0; Offset < Count; Offset += Chunk) {
+        Chunk = min(Count - Offset, ARRAYSIZE(Words));
+        PhDownsizeKeys64To32(Table->Rtl,
+                             Keys + Offset,
+                             Chunk,
+                             Table->DownsizeBitmap,
+                             Words);
+        _Analysis_assume_(Offset + Chunk <= Count);
+        Batch((const ULONG *)Words, (PULONG)(Results + Offset), Chunk);
+    }
+}
+
+static
 int32_t
 PhOnlineJitIndex64BatchChmNoPrefetch(
     _In_ PH_ONLINE_JIT_TABLE *Table,
@@ -5478,18 +5504,7 @@ PhOnlineJitIndex64BatchChmNoPrefetch(
         InnerTable->Jit->Index32BatchFunction != NULL) {
         PPH_ONLINE_JIT_BATCH32_FN BatchFn =
             (PPH_ONLINE_JIT_BATCH32_FN)InnerTable->Jit->Index32BatchFunction;
-        while (Offset < NumberOfKeys) {
-            Chunk = ((NumberOfKeys - Offset) > 64) ? 64 : (NumberOfKeys - Offset);
-            PhDownsizeKeys64To32(InnerTable->Rtl,
-                                 Keys + Offset,
-                                 Chunk,
-                                 (uint64_t)DownsizeBitmap,
-                                 DownsizedChunk);
-            BatchFn((const ULONG *)DownsizedChunk,
-                    (PULONG)(Indexes + Offset),
-                    (SIZE_T)Chunk);
-            Offset += Chunk;
-        }
+        PhRunDownsizedBatch(InnerTable, BatchFn, Keys, NumberOfKeys, Indexes);
         return S_OK;
     }
     Width = PhEffectiveOnlineJitVectorWidth(Table);
@@ -7004,6 +7019,32 @@ PhOnlineJitCreateTable64WithOutputs32(
                                           TablePointer);
 }
 
+static
+uint32_t
+PhOutputFromKey(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ uint64_t Key
+    )
+{
+    PTABLE_INFO_ON_DISK Info = Table->TableInfoOnDisk;
+    const uint32_t *Labels = (const uint32_t *)Table->ValuesBaseAddress;
+    ULARGE_INTEGER Pair;
+    ULONG Word;
+
+    if (Info->OriginalKeySizeInBytes == sizeof(uint64_t)) {
+        Word = (ULONG)PhExtractBits64Fast(Table->Rtl,
+                                          Key,
+                                          Table->DownsizeBitmap);
+    } else {
+        Word = (ULONG)Key;
+    }
+    Pair.QuadPart = PhChm01HashPair32(Table,
+                                      Word,
+                                      &Info->FirstSeed,
+                                      Info->HashMask);
+    return Labels[Pair.HighPart] + Labels[Pair.LowPart];
+}
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitGetOutput32(
@@ -7012,37 +7053,96 @@ PhOnlineJitGetOutput32(
     uint32_t *Value
     )
 {
-    PPERFECT_HASH_TABLE Inner;
-    PTABLE_INFO_ON_DISK Info;
-    const uint32_t *Labels;
-    ULARGE_INTEGER Pair;
-    ULONG Word;
-
     if (!Table || !Table->Table || !Value ||
         !Table->Table->State.UsingOutputLabels32) {
         return E_INVALIDARG;
     }
-
-    Inner = Table->Table;
-    Info = Inner->TableInfoOnDisk;
-    if (Info->OriginalKeySizeInBytes == sizeof(uint64_t)) {
-        Word = (ULONG)PhExtractBits64Fast(Inner->Rtl,
-                                          Key,
-                                          Inner->DownsizeBitmap);
-    } else {
-        if (Key > UINT32_MAX) {
-            return E_INVALIDARG;
-        }
-        Word = (ULONG)Key;
+    if (Key > UINT32_MAX &&
+        Table->Table->TableInfoOnDisk->OriginalKeySizeInBytes ==
+            sizeof(uint32_t)) {
+        return E_INVALIDARG;
     }
 
-    Pair.QuadPart = PhChm01HashPair32(Inner,
-                                      Word,
-                                      &Info->FirstSeed,
-                                      Info->HashMask);
-    Labels = (const uint32_t *)Inner->ValuesBaseAddress;
-    *Value = Labels[Pair.HighPart] + Labels[Pair.LowPart];
+    *Value = PhOutputFromKey(Table->Table, Key);
     return S_OK;
+}
+
+static
+_Success_(return == 0)
+int32_t
+PhGetOutput32Batch(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_opt_ const VOID *Keys,
+    _In_ size_t Count,
+    _In_ size_t KeySize,
+    _Out_writes_opt_(Count) uint32_t *Values
+    )
+{
+    PPERFECT_HASH_TABLE Inner;
+    PPERFECT_HASH_TABLE_JIT Jit;
+    PPH_ONLINE_JIT_BATCH32_FN Batch;
+    size_t Index;
+    uint64_t Key;
+
+    if (!Table || !Table->Table || !Table->Table->State.UsingOutputLabels32 ||
+        Count > SIZE_MAX / KeySize || (Count && (!Keys || !Values))) {
+        return E_INVALIDARG;
+    }
+    Inner = Table->Table;
+    if (Inner->TableInfoOnDisk->OriginalKeySizeInBytes != KeySize) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+    if (!Count) {
+        return S_OK;
+    }
+
+    Jit = Inner->Jit;
+    //
+    // Earlier ABI 4 libraries allocate a shorter JIT state. Their
+    // output tables have labels but no compiled output entry point.
+    //
+
+    if (Jit && Jit->SizeOfStruct >= sizeof(*Jit) && Jit->Flags.Valid &&
+        Jit->Flags.BackendRawDog && Jit->Output32BatchFunction) {
+        Batch = (PPH_ONLINE_JIT_BATCH32_FN)Jit->Output32BatchFunction;
+        if (KeySize == sizeof(uint64_t)) {
+            PhRunDownsizedBatch(Inner, Batch, Keys, Count, Values);
+        } else {
+            Batch((const ULONG *)Keys, (PULONG)Values, Count);
+        }
+        return S_OK;
+    }
+
+    for (Index = 0; Index < Count; Index++) {
+        Key = (KeySize == sizeof(uint64_t)) ? ((const uint64_t *)Keys)[Index] :
+                                              ((const uint32_t *)Keys)[Index];
+        Values[Index] = PhOutputFromKey(Inner, Key);
+    }
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetOutput32BatchForKeys32(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint32_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Values
+    )
+{
+    return PhGetOutput32Batch(Table, Keys, NumberOfKeys, sizeof(*Keys), Values);
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetOutput32BatchForKeys64(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint64_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Values
+    )
+{
+    return PhGetOutput32Batch(Table, Keys, NumberOfKeys, sizeof(*Keys), Values);
 }
 
 PH_ONLINE_JIT_API

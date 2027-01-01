@@ -61,6 +61,17 @@ fn flag_pointers_across_host_calls() {
         );
         assert_eq!(PhOnlineJitGetOutput32(table, keys[2].into(), &mut value), 0);
         assert_eq!(value, values[2]);
+        let mut batch = [0u32; 4];
+        assert_eq!(
+            PhOnlineJitGetOutput32BatchForKeys32(
+                table,
+                keys.as_ptr(),
+                keys.len(),
+                batch.as_mut_ptr(),
+            ),
+            0
+        );
+        assert_eq!(batch, values);
         assert_eq!(
             PhOnlineJitGetCudaSourceEx(
                 table,

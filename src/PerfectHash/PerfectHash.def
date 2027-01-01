@@ -76,4 +76,6 @@ EXPORTS
     PhOnlineJitCreateTable32WithOutputs32
     PhOnlineJitCreateTable64WithOutputs32
     PhOnlineJitGetOutput32
+    PhOnlineJitGetOutput32BatchForKeys32
+    PhOnlineJitGetOutput32BatchForKeys64
     PhOnlineJitGetOutputLabels32

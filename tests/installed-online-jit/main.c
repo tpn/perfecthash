@@ -102,6 +102,7 @@ CheckOutputs32(
     const uint32_t *Labels = NULL;
     size_t Count = 0;
     uint32_t Value;
+    uint32_t Batch[4];
     int Valid;
 
     Flags.KeysAreSorted = 1;
@@ -114,7 +115,11 @@ CheckOutputs32(
             PhOnlineJitGetOutputLabels32(Small, &Labels, &Count) == 0 &&
             Labels && Count &&
             PhOnlineJitGetOutput32(Large, Wide[2], &Value) == 0 &&
-            Value == UINT32_MAX;
+            Value == UINT32_MAX &&
+            PhOnlineJitGetOutput32BatchForKeys32(Small, Keys, 4, Batch) == 0 &&
+            memcmp(Values, Batch, sizeof(Batch)) == 0 &&
+            PhOnlineJitGetOutput32BatchForKeys64(Large, Wide, 4, Batch) == 0 &&
+            memcmp(Values, Batch, sizeof(Batch)) == 0;
     PhOnlineJitReleaseTable(Large);
     PhOnlineJitReleaseTable(Small);
     return Valid;

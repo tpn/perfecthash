@@ -24,6 +24,7 @@ extern "C" {
 #endif
 
 typedef struct _RAWDOG_TEST_KERNEL_INFO {
+    const void *BatchCode;
     const void *Index32Function;
     const void *Index32BatchFunction;
     const void *Index32x4Function;
@@ -43,6 +44,21 @@ typedef struct _RAWDOG_TEST_KERNEL_INFO {
     uint32_t BatchBank1RangeVec;
     uint32_t BatchBank2RangeVec;
 } RAWDOG_TEST_KERNEL_INFO;
+
+void *
+ExchangeRawDogOutputBatch(
+    PH_ONLINE_JIT_TABLE *Table,
+    void *Function,
+    int Legacy
+    );
+
+int
+InspectRawDogBatch(
+    PH_ONLINE_JIT_TABLE *Table,
+    uint32_t ExpectedWidth,
+    int InspectOutputs,
+    RAWDOG_TEST_KERNEL_INFO *Out
+    );
 
 int
 InspectRawDogCompiledKernels(

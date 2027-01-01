@@ -87,10 +87,40 @@ CompileRawDogWithMinimumFeatures(
 
 #endif
 
+//
+// The test owns this freshly compiled table. Swap the entry point and
+// advertised size together to exercise native and legacy dispatch.
+//
+
+void *
+ExchangeRawDogOutputBatch(
+    PH_ONLINE_JIT_TABLE *Table,
+    void *Function,
+    int Legacy
+    )
+{
+    PPERFECT_HASH_TABLE_JIT Jit = Table->Table->Jit;
+    PVOID Saved = Jit->Output32BatchFunction;
+
+    Jit->Output32BatchFunction = Function;
+    Jit->SizeOfStruct = sizeof(*Jit);
+    if (Legacy) {
+#if defined(PH_WINDOWS) && defined(_M_X64)
+        Jit->SizeOfStruct = FIELD_OFFSET(PERFECT_HASH_TABLE_JIT,
+                                          RawDogX64Unwind[4]);
+#else
+        Jit->SizeOfStruct = FIELD_OFFSET(PERFECT_HASH_TABLE_JIT,
+                                          Output32BatchFunction);
+#endif
+    }
+    return Saved;
+}
+
 int
-InspectRawDogCompiledKernels(
+InspectRawDogBatch(
     PH_ONLINE_JIT_TABLE *Table,
     uint32_t ExpectedWidth,
+    int InspectOutputs,
     RAWDOG_TEST_KERNEL_INFO *Out
     )
 {
@@ -141,7 +171,9 @@ InspectRawDogCompiledKernels(
     UNREFERENCED_PARAMETER(FirstKeyLoadOffset);
 #endif
 
-    Code = (const BYTE *)Jit->Index32BatchFunction;
+    Code = InspectOutputs ? (const BYTE *)Jit->Output32BatchFunction :
+                            (const BYTE *)Jit->Index32BatchFunction;
+    Out->BatchCode = Code;
     if (!Code || !Jit->Flags.Index32BatchCompiled) {
         return 1;
     }
@@ -302,6 +334,16 @@ InspectRawDogCompiledKernels(
 #endif
 
     return 1;
+}
+
+int
+InspectRawDogCompiledKernels(
+    PH_ONLINE_JIT_TABLE *Table,
+    uint32_t ExpectedWidth,
+    RAWDOG_TEST_KERNEL_INFO *Out
+    )
+{
+    return InspectRawDogBatch(Table, ExpectedWidth, 0, Out);
 }
 
 #define TEST_MIB (1024u * 1024u)

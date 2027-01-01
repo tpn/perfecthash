@@ -3474,6 +3474,113 @@ protected:
     }
 };
 
+template<typename Key>
+static void
+CheckOutputBatches(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    PH_ONLINE_JIT_TABLE *Table,
+    std::vector<Key> Keys,
+    std::vector<uint32_t> Expected,
+    int32_t (*Read)(PH_ONLINE_JIT_TABLE *, const Key *, size_t, uint32_t *),
+    int32_t (*Rank)(PH_ONLINE_JIT_TABLE *, const Key *, size_t, uint32_t *)
+    )
+{
+    constexpr uint32_t Guard = 0xdeadbeefu;
+    std::vector<uint32_t> Values(Keys.size() + 2);
+    std::vector<uint32_t> Ranks(Keys.size());
+    std::reverse(Keys.begin(), Keys.end());
+    std::reverse(Expected.begin(), Expected.end());
+    Keys[1] = Keys.front();
+    Expected[1] = Expected.front();
+
+    ASSERT_EQ(Read(Table, nullptr, 0, nullptr), S_OK);
+    EXPECT_EQ(Read(Table, nullptr, 1, Values.data()), E_INVALIDARG);
+    EXPECT_EQ(Read(Table, Keys.data(), 1, nullptr), E_INVALIDARG);
+    EXPECT_EQ(Read(Table, Keys.data(), SIZE_MAX, Values.data()), E_INVALIDARG);
+
+    auto Check = [&]() {
+        for (size_t N = 1; N <= Keys.size(); N++) {
+            if (N > 17 && N % 64 > 1 && N % 64 < 63) {
+                continue;
+            }
+            std::fill(Values.begin(), Values.end(), Guard);
+            ASSERT_EQ(Read(Table, Keys.data(), N, Values.data() + 1), S_OK);
+            ASSERT_TRUE(std::equal(Expected.begin(), Expected.begin() + N,
+                                   Values.begin() + 1)) << N;
+            ASSERT_EQ(Values[0], Guard);
+            ASSERT_EQ(Values[N + 1], Guard);
+        }
+        ASSERT_EQ(Rank(Table, Keys.data(), Keys.size(), Ranks.data()), S_OK);
+        for (size_t I = 0; I < Ranks.size(); I++) {
+            ASSERT_EQ(Ranks[I], Keys.size() - 1 - (I == 1 ? 0 : I));
+        }
+    };
+    Check();
+
+#if defined(PH_HAS_RAWDOG_JIT) && (defined(__x86_64__) || defined(_M_X64))
+#if defined(_MSC_VER)
+    const bool Avx2 =
+        IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) != FALSE;
+    const bool Avx512 =
+        IsProcessorFeaturePresent(PF_AVX512F_INSTRUCTIONS_AVAILABLE) != FALSE;
+#else
+    const bool Avx2 = __builtin_cpu_supports("avx2") != 0;
+    const bool Avx512 = __builtin_cpu_supports("avx512f") != 0;
+#endif
+    for (auto Width : {8u, 16u, 1u}) {
+        if ((Width == 8 && !Avx2) || (Width == 16 && !Avx512)) {
+            continue;
+        }
+        SCOPED_TRACE(Width);
+        auto Isa = Width == 8 ? PhOnlineJitMaxIsaAvx2 :
+                   Width == 16 ? PhOnlineJitMaxIsaAvx512 : PhOnlineJitMaxIsaAuto;
+        RAWDOG_TEST_KERNEL_INFO Info{};
+        uint32_t Actual = 0;
+        ASSERT_EQ(PhOnlineJitCompileTableEx(Context, Table,
+                      PhOnlineJitBackendRawDogJit, Width, Isa, &Modes.Strict,
+                      nullptr, &Actual), S_OK);
+        ASSERT_EQ(Actual, Width);
+        ASSERT_NE(InspectRawDogBatch(Table, Width, 1, &Info), 0);
+        if (Width == 1) {
+            EXPECT_EQ(Info.BatchCode, nullptr);
+        } else {
+            ASSERT_NE(Info.BatchCode, nullptr);
+            EXPECT_NE(Info.BatchCode, Info.Index32BatchFunction);
+            EXPECT_EQ(Info.BatchSimdLanes, Width);
+            EXPECT_NE(Info.BatchHasBoundCheck, 0u);
+            EXPECT_NE(Info.BatchHasBackEdge, 0u);
+
+            // A sentinel distinguishes actual dispatch from a correct
+            // scalar loop. A shorter legacy state must ignore the slot.
+            auto Stub = +[](const ULONG *, PULONG Out, SIZE_T Count) {
+                std::fill_n(Out, Count, 0x71ee1359u);
+            };
+            auto Hook = reinterpret_cast<void *>(Stub);
+            auto Saved = ExchangeRawDogOutputBatch(Table, Hook, 1);
+            auto Legacy = Read(Table, Keys.data(), 65, Values.data());
+            ExchangeRawDogOutputBatch(Table, Hook, 0);
+            auto Native = Read(Table, Keys.data(), 65, Values.data() + 65);
+            ExchangeRawDogOutputBatch(Table, Saved, 0);
+            ASSERT_EQ(Legacy, S_OK);
+            ASSERT_EQ(Native, S_OK);
+            EXPECT_TRUE(std::equal(Values.begin(), Values.begin() + 65,
+                                   Expected.begin()));
+            EXPECT_TRUE(std::all_of(Values.begin() + 65, Values.begin() + 130,
+                                    [](uint32_t X) { return X == 0x71ee1359u; }));
+#ifdef _WIN32
+            DWORD64 ImageBase = 0;
+            EXPECT_NE(RtlLookupFunctionEntry(
+                          reinterpret_cast<DWORD64>(Info.BatchCode),
+                          &ImageBase, nullptr), nullptr);
+#endif
+        }
+        Check();
+    }
+#else
+    (void)Context;
+#endif
+}
+
 TEST_F(OnlineOutputTests, FastRangeOutputsAndRanks)
 {
     constexpr uint32_t Count = 257;
@@ -3537,6 +3644,21 @@ TEST_F(OnlineOutputTests, FastRangeOutputsAndRanks)
                 if (!IsWide) {
                     EXPECT_EQ(PhOnlineJitGetOutput32(Raw, 1ULL << 32, &Value),
                               E_INVALIDARG);
+                }
+                if (IsWide) {
+                    EXPECT_EQ(PhOnlineJitGetOutput32BatchForKeys32(
+                                  Raw, Keys.data(), 1, &Value),
+                              PH_E_NOT_IMPLEMENTED);
+                    CheckOutputBatches(Context, Raw, Wide, Expected,
+                                       PhOnlineJitGetOutput32BatchForKeys64,
+                                       PhOnlineJitIndex64Batch);
+                } else {
+                    EXPECT_EQ(PhOnlineJitGetOutput32BatchForKeys64(
+                                  Raw, Wide.data(), 1, &Value),
+                              PH_E_NOT_IMPLEMENTED);
+                    CheckOutputBatches(Context, Raw, Keys, Expected,
+                                       PhOnlineJitGetOutput32BatchForKeys32,
+                                       PhOnlineJitIndex32Batch);
                 }
                 for (uint32_t I = 0; I < Count; I++) {
                     uint32_t Rank = UINT32_MAX;
@@ -3620,6 +3742,10 @@ TEST_F(OnlineOutputTests, RejectInvalidOutputRequests)
                                          &Raw), S_OK);
     OnlineTable Ordinary(Raw, PhOnlineJitReleaseTable);
     EXPECT_EQ(PhOnlineJitGetOutput32(Raw, 1, &Value), E_INVALIDARG);
+    EXPECT_EQ(PhOnlineJitGetOutput32BatchForKeys32(Raw, Keys, 1, &Value),
+              E_INVALIDARG);
+    EXPECT_EQ(PhOnlineJitGetOutput32BatchForKeys64(nullptr, nullptr, 0, nullptr),
+              E_INVALIDARG);
     EXPECT_EQ(PhOnlineJitGetOutputLabels32(Raw, &Labels, &Size), E_INVALIDARG);
     EXPECT_EQ(PhOnlineJitCreateTable64WithOutputs32(
                   Context, Hash, Unsorted, 4, &Flags, Values, &Raw),

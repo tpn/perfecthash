@@ -634,7 +634,7 @@ The functions use the names and argument order from `PerfectHashOnlineJit.h`. Se
 | Context | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitOpen`, `PhOnlineJitClose`, `PhOnlineJitSetMaxConcurrency`, `PhOnlineJitSetMaxSolveAttempts`, `PhOnlineJitSetFastRangeOptions`, `PhOnlineJitSetDeterministicRngSeed`, `PhOnlineJitSetCreateSeeds`, `PhOnlineJitSetCudaSolveOptions` |
 | Best graph | `PhOnlineJitSetBestGraphOptions32`, `PhOnlineJitSetBestGraphOptions64`, `PhOnlineJitClearBestGraphOptions` |
 | Create and release | `PhOnlineJitCreateTable32`, `PhOnlineJitCreateTable32Ex`, `PhOnlineJitCreateTable64`, `PhOnlineJitCreateTable64Ex`, `PhOnlineJitCreateTable128`, `PhOnlineJitCreateTable128Ex`, `PhOnlineJitImportCompactPilot`, `PhOnlineJitReleaseTable` |
-| Output labels | `PhOnlineJitCreateTable32WithOutputs32`, `PhOnlineJitCreateTable64WithOutputs32`, `PhOnlineJitGetOutput32`, `PhOnlineJitGetOutputLabels32` |
+| Output labels | `PhOnlineJitCreateTable32WithOutputs32`, `PhOnlineJitCreateTable64WithOutputs32`, `PhOnlineJitGetOutput32`, `PhOnlineJitGetOutput32BatchForKeys32`, `PhOnlineJitGetOutput32BatchForKeys64`, `PhOnlineJitGetOutputLabels32` |
 | Compile | `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx` |
 | Index known members | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex128`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex128Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitIndex32BatchStreaming` |
 | Exact lookup | `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64`, `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PH_ONLINE_JIT_TAG8` |
@@ -644,6 +644,10 @@ The functions use the names and argument order from `PerfectHashOnlineJit.h`. Se
 | Raw core table | `PhOnlineCreateRawTableWithConcurrency` |
 
 : Functions exported by `perfecthash-sys`. {#tbl-rust-sys-functions}
+
+The two batch output bindings require an SDK header that declares
+both functions. With an earlier ABI 4 SDK, use the scalar
+`PhOnlineJitGetOutput32` binding.
 
 `PhFoldKey128` and `PH_ONLINE_JIT_TAG8` are safe `const fn` translations of the C inline helper and macro.
 
