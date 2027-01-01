@@ -95,7 +95,14 @@ typedef union _PERFECT_HASH_TABLE_STATE {
 
         ULONG UsingCacheSkew:1;
         ULONG UsingAsymmetricBipartite:1;
-        ULONG Unused:21;
+
+        //
+        // Online CHM assignment owns the values array for immutable
+        // output labels, including the allocation failure path.
+        //
+
+        ULONG UsingOutputLabels32:1;
+        ULONG Unused:20;
     };
     LONG AsLong;
     ULONG AsULong;
