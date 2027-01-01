@@ -272,6 +272,60 @@ static bool SupportsPilotD32(PH_ONLINE_JIT_MAX_ISA cap) {
 }
 #endif
 
+template <typename Key, typename Lookup>
+static
+void
+VerifyExactHitRates(
+    PH_ONLINE_JIT_TABLE *Table,
+    Lookup LookupExact,
+    const PH_ONLINE_JIT_VERIFY &Layout,
+    const Key *Ordered,
+    const uint32_t *Rows,
+    const std::array<Key, 3> &Misses
+    )
+{
+    constexpr uint32_t Canary = 0xBEEFCAFEu;
+    constexpr size_t Capacity = 1025;
+    const bool ReturnRows = Layout.Rows || Layout.Entries;
+    std::array<Key, Capacity> Probes;
+    std::array<uint32_t, Capacity> Expected;
+    std::array<uint32_t, Capacity + 2> Output;
+    size_t Index;
+
+    //
+    // Permute each hundred probes so sparse hits and misses cross window
+    // boundaries. Rotate through a matching tag, a rejected tag and a
+    // range miss (another rejected tag for CompactPilot).
+    //
+
+    for (unsigned Percent : {0u, 1u, 50u, 99u, 100u}) {
+        SCOPED_TRACE(Percent);
+        for (Index = 0; Index < Probes.size(); ++Index) {
+            const auto Slot =
+                static_cast<uint32_t>(Index % Layout.NumberOfSlots);
+
+            if ((Index * 37) % 100 < Percent) {
+                Probes[Index] = Ordered[Slot];
+                Expected[Index] = ReturnRows ? Rows[Slot] : Slot;
+            } else {
+                Probes[Index] = Misses[Index % Misses.size()];
+                Expected[Index] = UINT32_MAX;
+            }
+        }
+        for (size_t Count : {0u, 1u, 7u, 15u, 16u, 31u, 32u, 33u, 63u,
+                             64u, 65u, 100u, 511u, 512u, 513u, 1025u}) {
+            SCOPED_TRACE(Count);
+            Output.fill(Canary);
+            ASSERT_EQ(LookupExact(Table, Probes.data(), Count, &Layout,
+                                  Output.data() + 1), S_OK);
+            ASSERT_EQ(Output.front(), Canary);
+            ASSERT_EQ(Output[Count + 1], Canary);
+            ASSERT_TRUE(std::equal(Expected.begin(), Expected.begin() + Count,
+                                   Output.begin() + 1));
+        }
+    }
+}
+
 template <typename Key, typename Entry, typename Create, typename Index,
           typename Lookup>
 static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
@@ -291,6 +345,8 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
       keys = MakeDownsized64Keys(count + 1);
       keys.erase(keys.begin());
     }
+  } else if (!pilot) {
+    keys.back() |= 0x80000000u;
   }
   std::sort(keys.begin(), keys.end());
   PH_ONLINE_JIT_TABLE *raw = nullptr;
@@ -463,6 +519,7 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
   const PH_ONLINE_JIT_VERIFY invalid[] = {
       {size - 1, 0, count, ordered, nullptr, nullptr, nullptr},
       {size, 1, count, ordered, nullptr, nullptr, nullptr},
+      {size, 0, 0, ordered, nullptr, nullptr, cold},
       {size, 0, count - 1, ordered, nullptr, nullptr, nullptr},
       {size, 0, count, nullptr, rows, nullptr, nullptr},
       {size, 0, count, ordered, nullptr, entries, nullptr},
@@ -495,6 +552,8 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
           {size, 0, count, nullptr, nullptr, entries, tag}};
       for (const auto &layout : layouts) {
         SCOPED_TRACE(layout.Entries ? "packed" : layout.Rows ? "split" : "slot");
+        VerifyExactHitRates(raw, lookup, layout, ordered, rows,
+                            {collision, rejected, miss});
         const auto &expected = layout.Rows || layout.Entries
             ? expected_rows : expected_slots;
         for (size_t n : {0u, 1u, 2u, 3u, 7u, 8u, 15u, 16u, 17u,
@@ -1047,6 +1106,13 @@ TEST(PerfectHashOnlineJitTests, CheckedBatchLayoutsAndTagCollisions) {
         raw, flags, PhOnlineJitCreateTable64Ex, PhOnlineJitIndex64,
         PhOnlineJitLookupExact64);
   }
+  // Exercise tag prefetch with out-of-range slots just above the cutoff.
+  VerifyCheckedBatch<uint32_t, PH_ONLINE_JIT_ENTRY32>(
+      raw, PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, PhOnlineJitCreateTable32Ex,
+      PhOnlineJitIndex32, PhOnlineJitLookupExact32, 16385);
+  VerifyCheckedBatch<uint64_t, PH_ONLINE_JIT_ENTRY64>(
+      raw, PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, PhOnlineJitCreateTable64Ex,
+      PhOnlineJitIndex64, PhOnlineJitLookupExact64, 16385);
   // Exercise both single-part and multi-part CompactPilot placements.
   VerifyCheckedBatch<uint32_t, PH_ONLINE_JIT_ENTRY32>(
       raw, PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, PhOnlineJitCreateTable32Ex,
