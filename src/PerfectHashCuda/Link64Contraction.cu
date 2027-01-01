@@ -485,7 +485,7 @@ Link64ContractAllocate(
     _Inout_ PPH_CU_LARGE_ALLOCATION Allocation
     )
 {
-    const PH_CU_PARTITION_SET *Set = Request->Partitions;
+    PCPH_CU_PARTITION_SET Set = Request->Partitions;
     int Device;
     ULONG Index;
 
@@ -747,7 +747,7 @@ Link64PrepareBank(
         return Result;
     }
     if (Request->Layout == PH_CU_LINK64_LAYOUT_CLASSIC_POW2 ||
-        (Request->Flags & PH_CU_LINK64_FLAG_PRESTRIP)) {
+        Request->Flags.Prestrip) {
         return E_INVALIDARG;
     }
 
@@ -866,7 +866,7 @@ PhCuLink64ContractBuild(
         Request->Seeds[0] != Base->Seeds[0] ||
         ((Request->Seeds[2] ^ Base->Seeds[2]) & FixedBits) ||
         Request->Seeds[3] != Base->Seeds[3] ||
-        (Request->Flags & PH_CU_LINK64_FLAG_PRESTRIP)) {
+        Request->Flags.Prestrip) {
         return E_INVALIDARG;
     }
 
@@ -905,7 +905,7 @@ PhCuLink64ContractBuild(
     }
 
     Winner = *Request;
-    Winner.Flags &= ~PH_CU_LINK64_FLAG_LINK_IS_CLEAR;
+    Winner.Flags.LinkIsClear = FALSE;
     Result = PhCuLink64SubmitBuild(&Winner);
     if (FAILED(Result)) {
         return Result;

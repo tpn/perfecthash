@@ -28,10 +28,13 @@ Abstract:
 #pragma once
 
 #include <PerfectHash/PerfectHash.h>
+#include <PerfectHash/PerfectHashCudaLocality.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+typedef const ULONG *PCULONG;
 
 //
 // Layouts mirror PhCuGraphLayout.  FastRange and BipartitePow2 place
@@ -65,29 +68,77 @@ extern "C" {
 #define PH_CU_LINK64_ABORT_SELF_LOOP 2
 
 //
-// Request flags.
+// Solve options for PH_CU_LINK64_REQUEST.  Initialize all bits to zero
+// for the default device solve.  PH_CU_LINK64_SCREEN accepts no options.
 //
 
-#define PH_CU_LINK64_FLAG_VERIFY         0x00000001
-#define PH_CU_LINK64_FLAG_LINK_IS_CLEAR  0x00000002
-#define PH_CU_LINK64_FLAG_PRESTRIP       0x00000004
+typedef union _PH_CU_LINK64_FLAGS {
+#if defined(__GNUC__) || defined(__clang__)
+    __extension__
+#endif
+    struct _Struct_size_bytes_(sizeof(ULONG)) {
 
-//
-// The caller's Keys, Link and Assigned can be read and written by the
-// host as well as the device: unified memory, or host memory on a system
-// where the device shares the host page tables.  PhCuLink64Solve then
-// solves a table of at most PH_CU_LINK64_HOST_SOLVE_MAXIMUM_KEYS keys on
-// the calling thread.  A table that small is solved there in less time
-// than the device takes to launch its kernels and report back; a larger
-// one is not.
-//
-// The host route first waits for the request's stream, so it follows the
-// work already queued there exactly as the device route would.  Work
-// that fills the buffers from any other stream is the caller's to finish
-// before the call, on either route.
-//
+        //
+        // Check that every key maps to its input ordinal after resolving
+        // the forest.  A mismatch returns PH_E_TABLE_VERIFICATION_FAILED.
+        //
 
-#define PH_CU_LINK64_FLAG_HOST_ADDRESSABLE 0x00000008
+        ULONG Verify:1;
+
+        //
+        // Skip the device build's initial clear of Link.  Set this only
+        // when every link word will be zero as the build starts.
+        //
+
+        ULONG LinkIsClear:1;
+
+        //
+        // Defer edges with a degree-one endpoint until after the device
+        // resolve.  This requires two bitmaps in Scratch and can change
+        // the assignment.  The host ignores it and retries reject it.
+        //
+
+        ULONG Prestrip:1;
+
+        //
+        // Keys, Link and Assigned are accessible to both host and device.
+        // PhCuLink64Solve waits for Stream and solves on the calling
+        // thread up to PH_CU_LINK64_HOST_SOLVE_MAXIMUM_KEYS keys.  The
+        // caller must finish any writes on other streams before the call.
+        //
+
+        ULONG HostAddressable:1;
+
+        //
+        // Unused bits must be zero.
+        //
+
+        ULONG Unused:28;
+    };
+
+    LONG AsLong;
+    ULONG AsULong;
+} PH_CU_LINK64_FLAGS;
+C_ASSERT(sizeof(PH_CU_LINK64_FLAGS) == sizeof(ULONG));
+typedef PH_CU_LINK64_FLAGS *PPH_CU_LINK64_FLAGS;
+typedef const PH_CU_LINK64_FLAGS *PCPH_CU_LINK64_FLAGS;
+
+FORCEINLINE
+BOOLEAN
+IsValidPhCuLink64Flags(
+    _In_ PCPH_CU_LINK64_FLAGS Flags
+    )
+{
+    if (!ARGUMENT_PRESENT(Flags)) {
+        return FALSE;
+    }
+
+    if (Flags->Unused != 0) {
+        return FALSE;
+    }
+
+    return TRUE;
+}
 
 #define PH_CU_LINK64_HOST_SOLVE_MAXIMUM_KEYS 2048
 
@@ -123,13 +174,13 @@ typedef struct _PH_CU_LINK64_STATUS {
 // system where the device reads the host page tables directly.
 //
 // Link must hold NumberOfVertices 64-bit words.  When the caller sets
-// PH_CU_LINK64_FLAG_PRESTRIP, Scratch must hold two bitmaps of one bit
+// Flags.Prestrip, Scratch must hold two bitmaps of one bit
 // per vertex, each rounded up to a whole number of 32-bit words.
 //
 
 typedef struct _PH_CU_LINK64_REQUEST {
     ULONG SizeOfStruct;
-    ULONG Flags;
+    PH_CU_LINK64_FLAGS Flags;
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
     ULONG Layout;
     ULONG NumberOfKeys;
@@ -155,7 +206,7 @@ typedef struct _PH_CU_LINK64_REQUEST {
 
     ULONG Seeds[PH_CU_LINK64_MAX_SEEDS];
 
-    const ULONG *Keys;
+    PCULONG Keys;
     PULONGLONG Link;
     PVOID Assigned;
     PULONG Scratch;
@@ -167,7 +218,7 @@ typedef struct _PH_CU_LINK64_REQUEST {
     // arrays on that same domain. Direct solves use caller-owned buffers.
     //
 
-    const struct _PH_CU_PARTITION_SET *Partitions;
+    PCPH_CU_PARTITION_SET Partitions;
 } PH_CU_LINK64_REQUEST, *PPH_CU_LINK64_REQUEST;
 
 //
@@ -175,12 +226,14 @@ typedef struct _PH_CU_LINK64_REQUEST {
 // with a private union-find in shared memory.  SeedTable holds
 // NumberOfCandidates rows of PH_CU_LINK64_MAX_SEEDS words.  Verdicts
 // receives one word per candidate, nonzero when its graph is acyclic.
-// Status->Winner receives the lowest acyclic candidate.
+// Status->Winner receives the lowest acyclic candidate.  Set Flags to
+// zero.  Submitting or collecting a screen with any flag set returns
+// E_INVALIDARG.
 //
 
 typedef struct _PH_CU_LINK64_SCREEN {
     ULONG SizeOfStruct;
-    ULONG Flags;
+    PH_CU_LINK64_FLAGS Flags;
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
     ULONG Layout;
     ULONG NumberOfKeys;
@@ -193,8 +246,8 @@ typedef struct _PH_CU_LINK64_SCREEN {
     ULONG NumberOfCandidates;
     ULONG ThreadsPerBlock;
 
-    const ULONG *Keys;
-    const ULONG *SeedTable;
+    PCULONG Keys;
+    PCULONG SeedTable;
     PULONG Verdicts;
     PPH_CU_LINK64_STATUS Status;
     PVOID Stream;
@@ -283,9 +336,9 @@ PhCuLink64Screen(
 // must hold NumberOfVertices words and is clobbered.  The result is
 // bit-identical to the device's: both link every root beneath the
 // smaller root, so each tree ends rooted at its smallest vertex, and
-// that vertex takes the value zero.  Honors PH_CU_LINK64_FLAG_VERIFY.
+// that vertex takes the value zero.  Honors Flags.Verify.
 //
-// PH_CU_LINK64_FLAG_PRESTRIP is the exception.  The host ignores it,
+// Flags.Prestrip is the exception.  The host ignores it,
 // while the device then places degree-one vertices after the resolve and
 // may give them other values.  Both results are bijections.
 //
@@ -297,7 +350,8 @@ PhCuLink64SolveHost(
 
 //
 // Evaluate the hash for one key with the request's seeds and layout.
-// Returns FALSE for an unsupported hash function.
+// Returns FALSE for a null pointer, a SizeOfStruct mismatch, nonzero
+// reserved bits, or an unsupported hash function or layout.
 //
 
 BOOLEAN
@@ -311,5 +365,3 @@ PhCuLink64HashKey(
 #ifdef __cplusplus
 }
 #endif
-
-// vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

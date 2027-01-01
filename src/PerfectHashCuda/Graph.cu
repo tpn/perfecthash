@@ -2477,7 +2477,7 @@ GraphCuInitializeLink64(
     for (Index = 0; Index < PH_CU_LINK64_MAX_SEEDS; Index++) {
         Request.Seeds[Index] = Graph->GraphSeeds.Seeds[Index];
     }
-    Request.Keys = (const ULONG *)Graph->DeviceKeys;
+    Request.Keys = (PCULONG)Graph->DeviceKeys;
     Request.Link = IsUsingAssigned16(Graph) ?
         (PULONGLONG)Graph->CuVertexLocks + Graph->NumberOfVertices :
         (PULONGLONG)Graph->CuDeviceVertices3;
@@ -2642,7 +2642,7 @@ GraphCuIsAcyclicLink64(
         // The hash-only pass left the wide incidence array untouched.
         // Narrow graphs keep the forest in a separate allocation.
         //
-        Request.Flags |= PH_CU_LINK64_FLAG_LINK_IS_CLEAR;
+        Request.Flags.LinkIsClear = TRUE;
         Graph->CuSolveContext->DeviceContext->Retry.LinkIsClear = FALSE;
     }
     Result = PhCuLink64SubmitBuild(&Request);

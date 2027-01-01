@@ -432,7 +432,7 @@ RunOracle(
 {
     PH_CU_LINK64_REQUEST Oracle = *Request;
 
-    Oracle.Flags = 0;
+    Oracle.Flags.AsULong = 0;
     Oracle.Keys = Buffers.Keys;
     Oracle.Link = Buffers.OracleLink;
     Oracle.Assigned = Buffers.OracleAssigned;
@@ -549,8 +549,7 @@ RunDevice(
                              sizeof(ULONGLONG);
     const SIZE_T AssignedBytes = (SIZE_T)Request->NumberOfVertices *
                                  Request->AssignedBytes;
-    const BOOLEAN Prestrip = (Request->Flags &
-                              PH_CU_LINK64_FLAG_PRESTRIP) != 0;
+    const BOOLEAN Prestrip = Request->Flags.Prestrip;
     PH_CU_LINK64_STATUS Status;
     HRESULT Result;
     ULONG Links = 0;
@@ -665,8 +664,37 @@ TestApi(
     CHECK(PhCuLink64Solve(&Good, NULL) == E_INVALIDARG);
 
     Request = Good;
+    Request.Flags.Unused = 1;
+    CHECK(!IsValidPhCuLink64Flags(&Request.Flags));
+    CHECK(PhCuLink64SubmitBuild(&Request) == E_INVALIDARG);
+    CHECK(PhCuLink64SubmitResolve(&Request) == E_INVALIDARG);
+    CHECK(PhCuLink64Submit(&Request) == E_INVALIDARG);
+    CHECK(PhCuLink64Collect(&Request, &Status) == E_INVALIDARG);
+    CHECK(PhCuLink64Solve(&Request, &Status) == E_INVALIDARG);
+    CHECK(PhCuLink64SolveHost(&Request) == E_INVALIDARG);
+    CHECK(!PhCuLink64HashKey(&Request, 1, &Vertex1, &Vertex2));
+
+    Request = Good;
     Request.SizeOfStruct--;
     CHECK(PhCuLink64Solve(&Request, &Status) == E_INVALIDARG);
+    CHECK(PhCuLink64Collect(&Request, &Status) == E_INVALIDARG);
+    CHECK(!PhCuLink64HashKey(&Request, 1, &Vertex1, &Vertex2));
+
+    //
+    // Reject malformed host requests before clearing the status block
+    // or waiting on the stream.
+    //
+
+    Request = Good;
+    Request.Flags.HostAddressable = TRUE;
+    Status.Abort = PH_CU_LINK64_ABORT_CYCLE;
+    Request.Flags.Unused = 1;
+    CHECK(PhCuLink64Solve(&Request, &Status) == E_INVALIDARG);
+    CHECK(Status.Abort == PH_CU_LINK64_ABORT_CYCLE);
+    Request.Flags.Unused = 0;
+    Request.NumberOfKeys = 0;
+    CHECK(PhCuLink64Solve(&Request, &Status) == E_INVALIDARG);
+    CHECK(Status.Abort == PH_CU_LINK64_ABORT_CYCLE);
 
     Request = Good;
     Request.Keys = NULL;
@@ -733,7 +761,7 @@ TestApi(
     CHECK(PhCuLink64SolveHost(&Request) == E_INVALIDARG);
 
     Request = Good;
-    Request.Flags = PH_CU_LINK64_FLAG_PRESTRIP;
+    Request.Flags.Prestrip = TRUE;
     Request.Scratch = NULL;
     CHECK(PhCuLink64Solve(&Request, &Status) == E_INVALIDARG);
 
@@ -798,8 +826,8 @@ TestApi(
     CHECK(PhCuLink64CollectScreen(&Screen, &Status) == E_INVALIDARG);
 
     //
-    // A screen whose banks do not account for every vertex.  The
-    // pointers only need to be present: the launch is refused first.
+    // Start with a valid layout. The pointers only need to be present
+    // because each invalid screen must be refused before launch.
     //
 
     Screen.SizeOfStruct = sizeof(Screen);
@@ -808,13 +836,34 @@ TestApi(
     Screen.NumberOfKeys = Good.NumberOfKeys;
     Screen.NumberOfVertices = Good.NumberOfVertices;
     Screen.Bank1Vertices = Good.Bank1Vertices;
-    Screen.Bank2Vertices = Good.Bank2Vertices + 1;
+    Screen.Bank2Vertices = Good.Bank2Vertices;
     Screen.NumberOfCandidates = 1;
     Screen.Keys = Good.Keys;
     Screen.SeedTable = Good.Keys;
     Screen.Verdicts = (PULONG)Good.Assigned;
     Screen.Status = Good.Status;
+
+    //
+    // Screens reject even the flags defined for solve requests.
+    //
+
+    Screen.Flags.Unused = 1;
+    CHECK(PhCuLink64SubmitScreen(&Screen) == E_INVALIDARG);
+    CHECK(PhCuLink64CollectScreen(&Screen, &Status) == E_INVALIDARG);
+    CHECK(PhCuLink64Screen(&Screen, &Status) == E_INVALIDARG);
+    Screen.Flags.Unused = 0;
+    Screen.Flags.Verify = TRUE;
+    CHECK(IsValidPhCuLink64Flags(&Screen.Flags));
+    CHECK(PhCuLink64SubmitScreen(&Screen) == E_INVALIDARG);
+    CHECK(PhCuLink64CollectScreen(&Screen, &Status) == E_INVALIDARG);
+    CHECK(PhCuLink64Screen(&Screen, &Status) == E_INVALIDARG);
+    Screen.Flags.Verify = FALSE;
+    Screen.SizeOfStruct--;
+    CHECK(PhCuLink64CollectScreen(&Screen, &Status) == E_INVALIDARG);
+    Screen.SizeOfStruct = sizeof(Screen);
+
     if (Good.NumberOfVertices <= PhCuLink64ScreenMaximumVertices()) {
+        Screen.Bank2Vertices++;
         CHECK(PhCuLink64SubmitScreen(&Screen) == E_INVALIDARG);
         Screen.Bank2Vertices = Good.Bank2Vertices;
         Screen.Layout = 7;
@@ -851,7 +900,8 @@ RunTrial(
     // The default shape.
     //
 
-    Request->Flags = PH_CU_LINK64_FLAG_VERIFY;
+    Request->Flags.AsULong = 0;
+    Request->Flags.Verify = TRUE;
     SetLaunchShape(Request, 0);
     CHECK(!RunDevice(Request, OracleResult, TRUE, NULL));
 
@@ -860,8 +910,7 @@ RunTrial(
     //
 
     CUDA_CHECK(cudaMemset(Request->Link, 0, LinkBytes));
-    Request->Flags = PH_CU_LINK64_FLAG_VERIFY |
-                     PH_CU_LINK64_FLAG_LINK_IS_CLEAR;
+    Request->Flags.LinkIsClear = TRUE;
     SetLaunchShape(Request, 1 + Trial);
     CHECK(!RunDevice(Request, OracleResult, TRUE, NULL));
 
@@ -870,7 +919,8 @@ RunTrial(
     // itself give the same answer in every shape.
     //
 
-    Request->Flags = PH_CU_LINK64_FLAG_VERIFY | PH_CU_LINK64_FLAG_PRESTRIP;
+    Request->Flags.LinkIsClear = FALSE;
+    Request->Flags.Prestrip = TRUE;
     SetLaunchShape(Request, 0);
     CHECK(!RunDevice(Request, OracleResult, FALSE, NULL));
 
@@ -1340,11 +1390,10 @@ PoolRun(
         CHECK(OracleResult == PH_E_GRAPH_CYCLIC_FAILURE);
     }
 
+    Request->Flags.AsULong = 0;
+    Request->Flags.Verify = TRUE;
     for (Repeat = 0; Repeat < Repeats; Repeat++) {
-        Request->Flags = PH_CU_LINK64_FLAG_VERIFY;
-        if (Repeat & 1) {
-            Request->Flags |= PH_CU_LINK64_FLAG_PRESTRIP;
-        }
+        Request->Flags.Prestrip = (Repeat & 1);
         SetLaunchShape(Request, Repeat >> 1);
         CHECK(!RunDevice(Request, OracleResult, TRUE, &Status));
 
@@ -1621,7 +1670,7 @@ TestScreenSeedsFit(
 
         memcpy(Request.Seeds, &Buffers.SeedTable[PH_CU_LINK64_MAX_SEEDS],
                sizeof(Request.Seeds));
-        Request.Flags = PH_CU_LINK64_FLAG_VERIFY;
+        Request.Flags.Verify = TRUE;
         CHECK(RunOracle(&Request) == S_OK);
         CHECK(!RunDevice(&Request, S_OK, TRUE, NULL));
     }
@@ -1783,7 +1832,7 @@ TestScreen(
                            sizeof(Request.Seeds));
                     OracleResult = RunOracle(&Request);
                     CHECK(OracleResult == S_OK);
-                    Request.Flags = PH_CU_LINK64_FLAG_VERIFY;
+                    Request.Flags.Verify = TRUE;
                     CHECK(!RunDevice(&Request, OracleResult, TRUE, NULL));
                 }
             }
@@ -1811,6 +1860,8 @@ TestPartition(
     const ULONG NumberOfKeys = Quick ? 31000 : 250000;
     const ULONG Rounds = Quick ? 3 : 12;
     PH_CU_PARTITION_SET Set;
+    PH_CU_PARTITION_CREATE_FLAGS Flags = { 0 };
+    PCPH_CU_LOCALITY_INTERFACE Api;
     PH_CU_LARGE_ALLOCATION Storage[2] = { 0 };
     PH_CU_LOCALITY_INFO Info;
     const SIZE_T KeyBytes = (SIZE_T)NumberOfKeys * sizeof(ULONG);
@@ -1832,11 +1883,20 @@ TestPartition(
 
     CHECK(PhCuLocalityQuery(Device, &Info) == S_OK);
 
+    Flags.Unused = 1;
+    CHECK(!IsValidPhCuPartitionCreateFlags(&Flags));
+    Api = PhCuLocalityGetInterfaceV2(sizeof(*Api));
+    CHECK(Api != NULL);
+    CHECK(Api->PartitionCreate(Device, 2, &Flags, &Set) == E_INVALIDARG);
+    CHECK(PhCuPartitionCreate(Device, 2, &Flags, &Set) == E_INVALIDARG);
+    CHECK(Set.NumberOfPartitions == 0);
+    Flags.Unused = 0;
+
     //
     // Without the force flag a single-domain device declines.
     //
 
-    Result = PhCuPartitionCreate(Device, 0, 0, &Set);
+    Result = PhCuPartitionCreate(Device, 0, NULL, &Set);
     if (Info.LocalityDomainCount < 2) {
         CHECK(Result == PH_E_NOT_IMPLEMENTED);
     } else if (SUCCEEDED(Result)) {
@@ -1844,7 +1904,9 @@ TestPartition(
         PhCuPartitionDestroy(&Set);
     }
 
-    Result = PhCuPartitionCreate(Device, 2, PH_CU_PARTITION_FLAG_FORCE, &Set);
+    Flags.Force = TRUE;
+    CHECK(IsValidPhCuPartitionCreateFlags(&Flags));
+    Result = PhCuPartitionCreate(Device, 2, &Flags, &Set);
     if (Result == PH_E_NOT_IMPLEMENTED) {
         printf("partition: skipped, the driver cannot divide this device\n");
         return 0;
@@ -1893,7 +1955,7 @@ TestPartition(
                               Layouts[Round % LAYOUT_COUNT], sizeof(ULONG),
                               NumberOfKeys);
             RandomizeSeeds(&Requests[Lane]);
-            Requests[Lane].Flags = PH_CU_LINK64_FLAG_VERIFY;
+            Requests[Lane].Flags.Verify = TRUE;
             Requests[Lane].Stream = Set.Partitions[Lane].Stream;
             Requests[Lane].MultiprocessorCount =
                 Set.Partitions[Lane].MultiprocessorCount;
@@ -2092,7 +2154,7 @@ TestMemory(
     for (Trial = 0; Trial < 24; Trial++) {
         RandomizeSeeds(&Request);
         OracleResult = RunOracle(&Request);
-        Request.Flags = PH_CU_LINK64_FLAG_VERIFY;
+        Request.Flags.Verify = TRUE;
         CHECK(!RunDevice(&Request, OracleResult, TRUE, NULL));
         if (SUCCEEDED(OracleResult)) {
             Solved++;
@@ -2154,6 +2216,8 @@ TestHost(
     const ULONGLONG Bytes = 9u << 20;
     PH_CU_LOCALITY_INFO Info;
     PH_CU_LOCALITY_INFO Bad;
+    PH_CU_HOST_ALLOC_FLAGS Flags = { 0 };
+    PCPH_CU_LOCALITY_INTERFACE Api;
     HRESULT Result;
     PBYTE Address = NULL;
     ULONGLONG Index;
@@ -2164,12 +2228,24 @@ TestHost(
     INT Cpu;
 #endif
 
-    CHECK(PhCuLocalityGetInterfaceV1(0) == NULL);
-    CHECK(PhCuLocalityGetInterfaceV1(sizeof(PH_CU_LOCALITY_INTERFACE)) != NULL);
+    CHECK(PhCuLocalityGetInterfaceV2(0) == NULL);
+    Api = PhCuLocalityGetInterfaceV2(sizeof(PH_CU_LOCALITY_INTERFACE));
+    CHECK(Api != NULL);
     CHECK(PhCuLocalityQuery(Device, NULL) == E_POINTER);
     CHECK(FAILED(PhCuLocalityQuery(4096, &Bad)));
     CHECK(PhCuLocalityQuery(Device, &Info) == S_OK);
     CHECK(Info.SizeOfStruct == sizeof(Info));
+
+    CHECK(PhCuLocalityAllocateHost(&Info, Bytes, NULL,
+                                   (PVOID *)&Address) == S_OK);
+    CHECK(Address != NULL);
+    Api->FreeHost(Address, Bytes);
+    Flags.Unused = 1;
+    CHECK(!IsValidPhCuHostAllocFlags(&Flags));
+    CHECK(Api->AllocateHost(&Info, Bytes, &Flags,
+                            (PVOID *)&Address) == E_INVALIDARG);
+    CHECK(Address == NULL);
+    Flags.Unused = 0;
 
     Bad = Info;
     Bad.IsCoherentHost = TRUE;
@@ -2185,7 +2261,8 @@ TestHost(
 
     Bad.HostNumaNode = 0;
     Bad.DeviceNumaNode = 0;
-    CHECK(PhCuLocalityAllocateHost(&Bad, Bytes, PH_CU_HOST_FLAG_BIND,
+    Flags.Bind = TRUE;
+    CHECK(PhCuLocalityAllocateHost(&Bad, Bytes, &Flags,
                                    (PVOID *)&Address) == S_FALSE);
     CHECK(Address != NULL);
     PhCuLocalityFreeHost(Address, Bytes);
@@ -2265,11 +2342,11 @@ TestHost(
     // Request local staging memory, huge pages and prefaulting.
     //
 
-    Result = PhCuLocalityAllocateHost(
-        &Info, Bytes,
-        PH_CU_HOST_FLAG_HUGE_PAGES | PH_CU_HOST_FLAG_PREFAULT |
-        PH_CU_HOST_FLAG_BIND,
-        (PVOID *)&Address);
+    Flags.HugePages = TRUE;
+    Flags.Prefault = TRUE;
+    CHECK(IsValidPhCuHostAllocFlags(&Flags));
+    Result = PhCuLocalityAllocateHost(&Info, Bytes, &Flags,
+                                      (PVOID *)&Address);
 
     //
     // S_FALSE reports memory allocated without a node preference.
@@ -2290,16 +2367,18 @@ TestHost(
     PhCuLocalityFreeHost(Address, Bytes);
     PhCuLocalityFreeHost(NULL, 0);
 
-    CHECK(PhCuLocalityAllocateHost(&Info, 0, 0, (PVOID *)&Address) ==
+    CHECK(PhCuLocalityAllocateHost(&Info, 0, NULL, (PVOID *)&Address) ==
           E_INVALIDARG);
     CHECK(Address == NULL);
-    CHECK(PhCuLocalityAllocateHost(&Info, Bytes, 0, NULL) == E_POINTER);
+    CHECK(PhCuLocalityAllocateHost(&Info, Bytes, NULL, NULL) == E_POINTER);
 
     //
-    // Without BIND the node preference is irrelevant.
+    // Without Bind the node preference is irrelevant.
     //
 
-    CHECK(PhCuLocalityAllocateHost(&Info, Bytes, PH_CU_HOST_FLAG_PREFAULT,
+    Flags.Bind = FALSE;
+    Flags.HugePages = FALSE;
+    CHECK(PhCuLocalityAllocateHost(&Info, Bytes, &Flags,
                                    (PVOID *)&Address) == S_OK);
     CHECK(Address != NULL);
     PhCuLocalityFreeHost(Address, Bytes);
@@ -2345,23 +2424,23 @@ TestUnified(
     ULONG Solved = 0;
     ULONG HostSolved = 0;
     BOOLEAN Coherent;
+    PH_CU_HOST_ALLOC_FLAGS Flags = { 0 };
 
     CHECK(PhCuLocalityQuery(Device, &Info) == S_OK);
     Coherent = Info.IsCoherentHost;
     CUDA_CHECK(cudaStreamCreateWithFlags(&Stream, cudaStreamNonBlocking));
 
     if (Coherent) {
+        Flags.Prefault = TRUE;
+        Flags.Bind = TRUE;
         CHECK(SUCCEEDED(PhCuLocalityAllocateHost(
-                  &Info, KeyBytes,
-                  PH_CU_HOST_FLAG_PREFAULT | PH_CU_HOST_FLAG_BIND,
+                  &Info, KeyBytes, &Flags,
                   (PVOID *)&Keys)));
         CHECK(SUCCEEDED(PhCuLocalityAllocateHost(
-                  &Info, AssignedBytes,
-                  PH_CU_HOST_FLAG_PREFAULT | PH_CU_HOST_FLAG_BIND,
+                  &Info, AssignedBytes, &Flags,
                   (PVOID *)&Assigned)));
         CHECK(SUCCEEDED(PhCuLocalityAllocateHost(
-                  &Info, LinkBytes,
-                  PH_CU_HOST_FLAG_PREFAULT | PH_CU_HOST_FLAG_BIND,
+                  &Info, LinkBytes, &Flags,
                   (PVOID *)&Link)));
     } else {
         CUDA_CHECK(cudaMallocManaged((PVOID *)&Keys, KeyBytes,
@@ -2407,8 +2486,8 @@ TestUnified(
             Request.Assigned = Assigned;
             Request.Link = Link;
             Request.Stream = Stream;
-            Request.Flags = PH_CU_LINK64_FLAG_VERIFY |
-                            PH_CU_LINK64_FLAG_HOST_ADDRESSABLE;
+            Request.Flags.Verify = TRUE;
+            Request.Flags.HostAddressable = TRUE;
             Result = PhCuLink64Solve(&Request, &Status);
             CHECK(SUCCEEDED(Result) == SUCCEEDED(OracleResult));
             CHECK(Status.VerifyFailures == 0);

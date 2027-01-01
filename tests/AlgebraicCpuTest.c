@@ -319,7 +319,7 @@ BuildAndCheck(
     Build.KeySizeInBytes = KeySizeInBytes;
     Build.BaseSeed = 0x5eed0000 + NumberOfKeys;
     Build.CellsPerKey = CellsPerKey;
-    Build.Flags = PH_ALGEBRAIC_BUILD_FLAG_VERIFY;
+    Build.Flags.Verify = 1;
 
     CHECK(PhAlgebraicBuild(&Build) == PhAlgebraicSuccess);
     CHECK(Build.TableSizeInBytes != 0);
@@ -383,9 +383,16 @@ CheckRejections(
     CHECK(PhAlgebraicBuild(&Build) == PhAlgebraicInvalidArgument);
 
     Build.Family = PhAlgebraicFamilyTwoEq64;
-    Build.Flags = 2;
+    CHECK(!IsValidPhAlgebraicBuildFlags(NULL));
+    CHECK(IsValidPhAlgebraicBuildFlags(&Build.Flags));
+    Build.Flags.Verify = 1;
+    CHECK(Build.Flags.AsULong == 1);
+    CHECK(IsValidPhAlgebraicBuildFlags(&Build.Flags));
+    Build.Flags.Unused = 1;
+    CHECK(!IsValidPhAlgebraicBuildFlags(&Build.Flags));
+    CHECK(PhAlgebraicGetGeometry(&Build) == PhAlgebraicInvalidArgument);
     CHECK(PhAlgebraicBuild(&Build) == PhAlgebraicInvalidArgument);
-    Build.Flags = 0;
+    Build.Flags.AsULong = 0;
     Build.Keys = (uint8_t *)Keys + 1;
     CHECK(PhAlgebraicBuild(&Build) == PhAlgebraicInvalidArgument);
     Build.Keys = Keys;
@@ -412,6 +419,9 @@ CheckRejections(
     CHECK(PhAlgebraicBuild(&Build) == PhAlgebraicInvalidArgument);
     Build.Table = Table;
     CHECK(PhAlgebraicBuild(&Build) == PhAlgebraicSuccess);
+    Build.Flags.Unused = 1;
+    CHECK(PhAlgebraicVerify(&Build) == PhAlgebraicInvalidArgument);
+    Build.Flags.Unused = 0;
     Build.Size2++;
     CHECK(PhAlgebraicVerify(&Build) == PhAlgebraicInvalidArgument);
     Build.Size2--;

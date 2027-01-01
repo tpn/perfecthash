@@ -647,12 +647,10 @@ static
 VOID
 MakeRequest(
     _Out_ PPH_CU_LINK64_REQUEST Request,
-    _In_ ULONG Lane,
-    _In_ ULONG Flags
+    _In_ ULONG Lane
     )
 {
     *Request = State.Shape;
-    Request->Flags = Flags;
     memcpy(Request->Seeds, State.Seeds[Lane], sizeof(Request->Seeds));
     Request->Keys = State.DeviceKeys;
     Request->Link = State.DeviceLink[Lane];
@@ -712,7 +710,7 @@ VerifyLane(
                               cudaMemcpyDeviceToHost));
         Values = State.Readback;
     }
-    if (Request->Flags & PH_CU_LINK64_FLAG_PRESTRIP) {
+    if (Request->Flags.Prestrip) {
         return CheckBijection(Request, Values);
     }
     CHECK(memcmp(Values, State.Oracle[Lane], State.AssignedBytes) == 0);
@@ -737,7 +735,7 @@ FindSeeds(
 
     for (Attempt = 1; Attempt <= Options.MaximumAttempts; Attempt++) {
         RandomizeSeeds(&State.Shape, State.Seeds[Lane]);
-        MakeRequest(&Request, Lane, 0);
+        MakeRequest(&Request, Lane);
         Result = PhCuLink64Solve(&Request, &Status);
         if (Result == S_OK) {
             State.AttemptsToSolve[Lane] = Attempt;
@@ -773,7 +771,7 @@ FindCyclicSeeds(
     ULONG Attempt;
 
     for (Attempt = 0; !State.HaveCyclic && Attempt < 256; Attempt++) {
-        MakeRequest(&Request, 0, 0);
+        MakeRequest(&Request, 0);
         RandomizeSeeds(&State.Shape, Request.Seeds);
         if (PhCuLink64Solve(&Request, &Status) ==
             PH_E_GRAPH_CYCLIC_FAILURE) {
@@ -833,9 +831,8 @@ PrepareSize(
 {
     const INT Device = State.Device;
     const PH_CU_LOCALITY_INFO Info = State.Info;
-    const ULONG HostFlags = PH_CU_HOST_FLAG_HUGE_PAGES |
-                            PH_CU_HOST_FLAG_PREFAULT |
-                            PH_CU_HOST_FLAG_BIND;
+    PH_CU_HOST_ALLOC_FLAGS HostFlags = { 0 };
+    PH_CU_PARTITION_CREATE_FLAGS PartitionFlags = { 0 };
     PH_CU_LOCALITY_INFO HostInfo;
     PPH_CU_PARTITION Partition;
     SIZE_T Words;
@@ -922,12 +919,15 @@ PrepareSize(
     }
     State.HostNode = HostInfo.HostNumaNode;
 
-    Result = PhCuLocalityAllocateHost(&HostInfo, State.KeyBytes, HostFlags,
+    HostFlags.HugePages = TRUE;
+    HostFlags.Prefault = TRUE;
+    HostFlags.Bind = TRUE;
+    Result = PhCuLocalityAllocateHost(&HostInfo, State.KeyBytes, &HostFlags,
                                       (PVOID *)&State.NumaKeys);
     State.NumaPreferred = (BOOLEAN)(Result == S_OK);
     if (SUCCEEDED(Result)) {
         Result = PhCuLocalityAllocateHost(&HostInfo, State.AssignedBytes,
-                                          HostFlags,
+                                          &HostFlags,
                                           (PVOID *)&State.NumaAssigned);
         State.NumaPreferred = (BOOLEAN)(State.NumaPreferred && Result == S_OK);
     }
@@ -958,12 +958,12 @@ PrepareSize(
     if (State.Info.IsCoherentHost) {
         State.UnifiedIsHost = TRUE;
         Result = PhCuLocalityAllocateHost(&HostInfo, State.KeyBytes,
-                                          HostFlags,
+                                          &HostFlags,
                                           (PVOID *)&State.UnifiedKeys);
         State.UnifiedPreferred = (BOOLEAN)(Result == S_OK);
         if (SUCCEEDED(Result)) {
             Result = PhCuLocalityAllocateHost(
-                &HostInfo, State.AssignedBytes, HostFlags,
+                &HostInfo, State.AssignedBytes, &HostFlags,
                 (PVOID *)&State.UnifiedAssigned);
             State.UnifiedPreferred = (BOOLEAN)(State.UnifiedPreferred &&
                                            Result == S_OK);
@@ -1003,8 +1003,9 @@ PrepareSize(
     // which of the two happened.
     //
 
+    PartitionFlags.Force = TRUE;
     if (FAILED(PhCuPartitionCreate(State.Device, Options.Partitions,
-                                   PH_CU_PARTITION_FLAG_FORCE,
+                                   &PartitionFlags,
                                    &State.Partitions))) {
         State.Partitions.NumberOfPartitions = 0;
     }
@@ -1193,8 +1194,8 @@ RunVariant(
     ULONG Sum = 0;
 
     *Elapsed = 0;
-    MakeRequest(&Requests[0], 0, 0);
-    MakeRequest(&Requests[1], 1, 0);
+    MakeRequest(&Requests[0], 0);
+    MakeRequest(&Requests[1], 1);
 
     switch (Series->Id) {
         case VariantHost:
@@ -1212,9 +1213,9 @@ RunVariant(
         case VariantPrestrip:
         case VariantLink64:
             if (Series->Id == VariantVerify) {
-                Requests[0].Flags = PH_CU_LINK64_FLAG_VERIFY;
+                Requests[0].Flags.Verify = TRUE;
             } else if (Series->Id == VariantPrestrip) {
-                Requests[0].Flags = PH_CU_LINK64_FLAG_PRESTRIP;
+                Requests[0].Flags.Prestrip = TRUE;
             }
             Start = NowMicroseconds();
             Result = PhCuLink64Solve(&Requests[0], &Status);
@@ -1538,7 +1539,7 @@ PrintPlacement(
     VOID
     )
 {
-    const PH_CU_PARTITION_SET *Set = &State.Partitions;
+    PCPH_CU_PARTITION_SET Set = &State.Partitions;
     ULONG Lane;
 
     if (Set->NumberOfPartitions >= 2) {
@@ -2106,7 +2107,7 @@ PrintInfo(
     VOID
     )
 {
-    const PH_CU_LOCALITY_INFO *Info = &State.Info;
+    PCPH_CU_LOCALITY_INFO Info = &State.Info;
 
     printf("device %d: compute capability %u.%u, %u multiprocessors, "
            "L2 %u bytes, shared memory per block %u bytes\n",

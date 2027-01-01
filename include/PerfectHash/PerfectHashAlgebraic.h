@@ -435,6 +435,65 @@ PhTwoEq64Index(
     return PhTwoEq64Combine(Word1, Word2, Edge.Third >> View.SlopeShift);
 }
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4201 4214)
+#endif
+
+//
+// Build options shared by PhAlgebraicBuild and PhCudaAlgebraicBuild.
+//
+
+typedef union _PH_ALGEBRAIC_BUILD_FLAGS {
+    uint32_t AsULong;
+    int32_t AsLong;
+
+#if defined(__GNUC__) || defined(__clang__)
+    __extension__
+#endif
+    struct {
+
+        //
+        // Check that every input key maps to its ordinal after solving.
+        // A mismatch fails the build with PhAlgebraicInvariantFailed.
+        //
+
+        uint32_t Verify:1;
+
+        //
+        // Unused bits must be zero, including on a table size query.
+        //
+
+        uint32_t Unused:31;
+    };
+} PH_ALGEBRAIC_BUILD_FLAGS, *PPH_ALGEBRAIC_BUILD_FLAGS;
+typedef const PH_ALGEBRAIC_BUILD_FLAGS *PCPH_ALGEBRAIC_BUILD_FLAGS;
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+#if defined(__cplusplus)
+static_assert(
+    sizeof(PH_ALGEBRAIC_BUILD_FLAGS) == sizeof(uint32_t),
+    "PH_ALGEBRAIC_BUILD_FLAGS size mismatch."
+);
+#elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+_Static_assert(
+    sizeof(PH_ALGEBRAIC_BUILD_FLAGS) == sizeof(uint32_t),
+    "PH_ALGEBRAIC_BUILD_FLAGS size mismatch."
+);
+#endif
+
+PH_ALGEBRAIC_INLINE
+int
+IsValidPhAlgebraicBuildFlags(
+    _In_ PCPH_ALGEBRAIC_BUILD_FLAGS Flags
+    )
+{
+    return Flags != NULL && Flags->Unused == 0;
+}
+
 //
 // Synchronous construction.  Zero-initialize the descriptor.  Set
 // SizeOfStruct, Family, Keys, NumberOfKeys and KeySizeInBytes (4 or 8).
@@ -460,15 +519,13 @@ PhTwoEq64Index(
 // uint64_t[Size1 + Size2] for TwoEq64.
 //
 
-#define PH_ALGEBRAIC_BUILD_FLAG_VERIFY (1u << 0)
-
 typedef struct _PH_ALGEBRAIC_BUILD {
     uint32_t SizeOfStruct;
     uint32_t Family;
     const void *Keys;
     uint64_t NumberOfKeys;
     uint32_t KeySizeInBytes;
-    uint32_t Flags;
+    PH_ALGEBRAIC_BUILD_FLAGS Flags;
     uint64_t BaseSeed;
     double CellsPerKey;
     uint32_t SlopeBits;
@@ -483,6 +540,7 @@ typedef struct _PH_ALGEBRAIC_BUILD {
     uint32_t Waves;
     uint32_t PinnedCycles;
 } PH_ALGEBRAIC_BUILD, *PPH_ALGEBRAIC_BUILD;
+typedef const PH_ALGEBRAIC_BUILD *PCPH_ALGEBRAIC_BUILD;
 
 typedef int32_t PH_ALGEBRAIC_BUILD_ROUTINE(
     _Inout_ PPH_ALGEBRAIC_BUILD Build
@@ -600,7 +658,7 @@ PhTwoEq64IndexBatchPrefetch64(
 PH_ALGEBRAIC_INLINE
 PH_ROT31_VIEW
 PhRot31MakeView(
-    _In_ const PH_ALGEBRAIC_BUILD *Build,
+    _In_ PCPH_ALGEBRAIC_BUILD Build,
     _In_ const void *Table
     )
 {
@@ -616,7 +674,7 @@ PhRot31MakeView(
 PH_ALGEBRAIC_INLINE
 PH_TWOEQ64_VIEW
 PhTwoEq64MakeView(
-    _In_ const PH_ALGEBRAIC_BUILD *Build,
+    _In_ PCPH_ALGEBRAIC_BUILD Build,
     _In_ const void *Table
     )
 {
@@ -635,4 +693,8 @@ PhTwoEq64MakeView(
 }
 #endif
 
-#endif // PERFECT_HASH_ALGEBRAIC_H
+//
+// PERFECT_HASH_ALGEBRAIC_H
+//
+
+#endif

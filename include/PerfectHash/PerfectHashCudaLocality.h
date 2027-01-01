@@ -118,6 +118,7 @@ typedef struct _PH_CU_LOCALITY_INFO {
     ULONG NumberOfBindableCpus;
     ULONG HostPageSize;
 } PH_CU_LOCALITY_INFO, *PPH_CU_LOCALITY_INFO;
+typedef const PH_CU_LOCALITY_INFO *PCPH_CU_LOCALITY_INFO;
 
 //
 // Coherent page tables let small jobs avoid staging. Above this crossover,
@@ -127,7 +128,7 @@ typedef struct _PH_CU_LOCALITY_INFO {
 FORCEINLINE
 BOOLEAN
 PhCuLocalityUseHost(
-    _In_ const PH_CU_LOCALITY_INFO *Info,
+    _In_ PCPH_CU_LOCALITY_INFO Info,
     _In_ ULONGLONG NumberOfKeys
     )
 {
@@ -155,6 +156,7 @@ typedef struct _PH_CU_PARTITION_SET {
     BOOLEAN Padding[7];
     PH_CU_PARTITION Partitions[PH_CU_MAX_PARTITIONS];
 } PH_CU_PARTITION_SET, *PPH_CU_PARTITION_SET;
+typedef const PH_CU_PARTITION_SET *PCPH_CU_PARTITION_SET;
 
 typedef struct _PH_CU_LARGE_ALLOCATION {
     ULONGLONG Address;
@@ -169,18 +171,125 @@ typedef struct _PH_CU_LARGE_ALLOCATION {
 } PH_CU_LARGE_ALLOCATION, *PPH_CU_LARGE_ALLOCATION;
 
 //
-// Flags for PhCuPartitionCreate.
+// Partition creation flags for PhCuPartitionCreate.
 //
 
-#define PH_CU_PARTITION_FLAG_FORCE 0x00000001
+typedef union _PH_CU_PARTITION_CREATE_FLAGS {
+#if defined(__GNUC__) || defined(__clang__)
+    __extension__
+#endif
+    struct _Struct_size_bytes_(sizeof(ULONG)) {
+
+        //
+        // Allow a split by multiprocessor count if a locality-domain
+        // split is unavailable. This also permits a single-domain device
+        // to supply multiple partitions.
+        //
+
+        ULONG Force:1;
+
+        //
+        // Unused bits must be zero.
+        //
+
+        ULONG Unused:31;
+    };
+
+    LONG AsLong;
+    ULONG AsULong;
+} PH_CU_PARTITION_CREATE_FLAGS;
+C_ASSERT(sizeof(PH_CU_PARTITION_CREATE_FLAGS) == sizeof(ULONG));
+typedef PH_CU_PARTITION_CREATE_FLAGS *PPH_CU_PARTITION_CREATE_FLAGS;
+typedef const PH_CU_PARTITION_CREATE_FLAGS *PCPH_CU_PARTITION_CREATE_FLAGS;
+
+FORCEINLINE
+BOOLEAN
+IsValidPhCuPartitionCreateFlags(
+    _In_ PCPH_CU_PARTITION_CREATE_FLAGS Flags
+    )
+{
+    if (!ARGUMENT_PRESENT(Flags)) {
+        return FALSE;
+    }
+
+    if (Flags->Unused != 0) {
+        return FALSE;
+    }
+
+    return TRUE;
+}
 
 //
-// Flags for PhCuLocalityAllocateHost.
+// Host allocation flags for PhCuLocalityAllocateHost.
 //
 
-#define PH_CU_HOST_FLAG_HUGE_PAGES 0x00000001
-#define PH_CU_HOST_FLAG_PREFAULT   0x00000002
-#define PH_CU_HOST_FLAG_BIND       0x00000004
+typedef union _PH_CU_HOST_ALLOC_FLAGS {
+#if defined(__GNUC__) || defined(__clang__)
+    __extension__
+#endif
+    struct _Struct_size_bytes_(sizeof(ULONG)) {
+
+        //
+        // Advise Linux to back the mapping with transparent huge pages.
+        // The kernel decides whether to use them.
+        //
+
+        ULONG HugePages:1;
+
+        //
+        // Touch each page after applying the placement policy so the
+        // first use of the buffer does not have to populate the mapping.
+        //
+
+        ULONG Prefault:1;
+
+        //
+        // Prefer the CPU-bearing NUMA node nearest the device. Allow
+        // other nodes to supply pages under memory pressure.
+        //
+
+        ULONG Bind:1;
+
+        //
+        // Unused bits must be zero.
+        //
+
+        ULONG Unused:29;
+    };
+
+    LONG AsLong;
+    ULONG AsULong;
+} PH_CU_HOST_ALLOC_FLAGS;
+C_ASSERT(sizeof(PH_CU_HOST_ALLOC_FLAGS) == sizeof(ULONG));
+typedef PH_CU_HOST_ALLOC_FLAGS *PPH_CU_HOST_ALLOC_FLAGS;
+typedef const PH_CU_HOST_ALLOC_FLAGS *PCPH_CU_HOST_ALLOC_FLAGS;
+
+FORCEINLINE
+BOOLEAN
+IsValidPhCuHostAllocFlags(
+    _In_ PCPH_CU_HOST_ALLOC_FLAGS Flags
+    )
+{
+    if (!ARGUMENT_PRESENT(Flags)) {
+        return FALSE;
+    }
+
+    if (Flags->Unused != 0) {
+        return FALSE;
+    }
+
+    return TRUE;
+}
+
+//
+// Keep the source names, but bind direct callers to distinct exports.
+// The original exports took integers in place of the flag pointers.
+// A mixed-version client must fail symbol resolution before either
+// side can interpret the other version's argument.
+//
+
+#define PhCuPartitionCreate PhCuPartitionCreateV2
+#define PhCuLocalityAllocateHost PhCuLocalityAllocateHostV2
 
 //
 // Describe the device with the given ordinal.  A CUDA context need not
@@ -195,18 +304,19 @@ PhCuLocalityQuery(
 
 //
 // Divide the device's multiprocessors into partitions, each with its own
-// stream.  Zero partitions requests one per locality domain.  Without
-// PH_CU_PARTITION_FLAG_FORCE a single-domain device declines with
-// PH_E_NOT_IMPLEMENTED.  With it, the device is divided by count, which
-// exercises the same path on any device.  The primary context of the
-// device must be current, and stays usable alongside the partitions.
+// stream.  Zero requests one partition per locality domain, or two on
+// a single-domain device with Force set.  Without Force, a device that
+// cannot split by domain returns PH_E_NOT_IMPLEMENTED.  The primary
+// context must be current and stays usable alongside the partitions.
+//
+// NULL selects zero flags.  Nonzero Unused bits return E_INVALIDARG.
 //
 
 HRESULT
 PhCuPartitionCreate(
     _In_ LONG DeviceOrdinal,
     _In_ ULONG RequestedPartitions,
-    _In_ ULONG Flags,
+    _In_opt_ PCPH_CU_PARTITION_CREATE_FLAGS Flags,
     _Out_ PPH_CU_PARTITION_SET Set
     );
 
@@ -219,7 +329,7 @@ PhCuPartitionCreate(
 
 HRESULT
 PhCuPartitionAllocate(
-    _In_ const PH_CU_PARTITION_SET *Set,
+    _In_ PCPH_CU_PARTITION_SET Set,
     _In_ ULONG Index,
     _In_ ULONGLONG Bytes,
     _Out_ PPH_CU_LARGE_ALLOCATION Allocation
@@ -307,25 +417,21 @@ PhCuLocalityBindThread(
     );
 
 //
-// Allocate page-aligned host memory for staging.  BIND prefers the
-// nearest CPU-bearing host node and allows spillover under memory
-// pressure.  With HUGE_PAGES the range is advised for
-// transparent huge pages, and with PREFAULT every page is touched before
-// the call returns so that no kernel faults on it later.
+// Allocate page-aligned host memory for staging.  The size is rounded
+// up to 2 MiB regardless of the huge-page advice.  NULL selects zero
+// flags.  A zero size or nonzero Unused bits return E_INVALIDARG.
 //
-// Returns S_FALSE, with the memory allocated, when BIND was requested
-// and no preference could be set because the node is unknown, the kernel
-// refused it, or the platform has no such facility.  HUGE_PAGES is
-// advice.  The size is rounded up to 2 MiB so that huge pages can back
-// the range, but nothing here establishes that they do.  A zero size is
-// refused with E_INVALIDARG.
+// Returns S_FALSE with the memory allocated when Bind was requested
+// but the node is unknown, the kernel refused the preference or the
+// platform lacks the facility.  On either S_OK or S_FALSE, pass the
+// address and original byte count to PhCuLocalityFreeHost.
 //
 
 HRESULT
 PhCuLocalityAllocateHost(
     _In_ PPH_CU_LOCALITY_INFO Info,
     _In_ ULONGLONG Bytes,
-    _In_ ULONG Flags,
+    _In_opt_ PCPH_CU_HOST_ALLOC_FLAGS Flags,
     _Outptr_ PVOID *Address
     );
 
@@ -338,5 +444,3 @@ PhCuLocalityFreeHost(
 #ifdef __cplusplus
 }
 #endif
-
-// vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :
