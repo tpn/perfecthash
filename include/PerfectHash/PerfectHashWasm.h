@@ -96,14 +96,123 @@ typedef enum _PH_WASM_HASH_FUNCTION_ID {
     PhWasmHashMultiplyXorShiftMultiplyRX = 6
 } PH_WASM_HASH_FUNCTION_ID;
 
-#define PH_WASM_FLAG_BIPARTITE      (1u << 0)
-#define PH_WASM_FLAG_FASTRANGE      (1u << 1)
-#define PH_WASM_FLAG_ASSIGNED16     (1u << 2)
-#define PH_WASM_FLAG_CACHE_SKEW     (1u << 3)
-#define PH_WASM_FLAG_EMBEDDED_KEYS  (1u << 4)
-#define PH_WASM_FLAG_KEYS_64BIT     (1u << 5)
-#define PH_WASM_FLAG_KEYS_DOWNSIZED (1u << 6)
-#define PH_WASM_FLAG_DISABLE_ODD    (1u << 7)
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4201 4214)
+#endif
+
+//
+// Chm01 options and table metadata shared by descriptors and .phwasm1
+// bundles.  In WASM the three Chm01 exports take one i32 by value.
+// Give the union the calling convention of AsULong so Clang does not
+// pass the address of a copy.  Clang++ diagnoses transparent_union as
+// ignored but applies the calling convention when it is on the tag.
+//
+
+#if defined(__wasm__) && defined(__clang__)
+#ifdef __cplusplus
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wignored-attributes"
+#endif
+typedef union __attribute__((transparent_union)) _PH_WASM_FLAGS {
+#ifdef __cplusplus
+#pragma clang diagnostic pop
+#endif
+#else
+typedef union _PH_WASM_FLAGS {
+#endif
+    uint32_t AsULong;
+    int32_t AsLong;
+
+#if defined(__GNUC__) || defined(__clang__)
+    __extension__
+#endif
+    struct {
+
+        //
+        // Bit 0.  Partition the vertex space into two disjoint banks.
+        //
+
+        uint32_t Bipartite:1;
+
+        //
+        // Bit 1.  Use Lemire FastRange32 to reduce each hash to its bank.
+        // Implies Bipartite.
+        //
+
+        uint32_t FastRange:1;
+
+        //
+        // Bit 2.  Store Chm01 assignments as uint16_t instead of uint32_t.
+        //
+
+        uint32_t Assigned16:1;
+
+        //
+        // Bit 3.  Skew the FastRange bank boundary for asymmetric cache
+        // placement.  Implies FastRange.
+        //
+
+        uint32_t CacheSkew:1;
+
+        //
+        // Bit 4.  The .phwasm1 bundle includes the original keys payload.
+        //
+
+        uint32_t EmbeddedKeys:1;
+
+        //
+        // Bit 5.  The original keys are 64-bit uint64_t values.
+        //
+
+        uint32_t Keys64Bit:1;
+
+        //
+        // Bit 6.  DownsizeBitmap selects the bits used to downsize 64-bit
+        // keys to 32-bit values for hashing.
+        //
+
+        uint32_t KeysDownsized:1;
+
+        //
+        // Bit 7.  Draw raw random multipliers without forcing odd seeds.
+        //
+
+        uint32_t DisableOdd:1;
+
+        //
+        // Bits 8 through 31 are unused and must be zero.
+        //
+
+        uint32_t Unused:24;
+    };
+} PH_WASM_FLAGS, *PPH_WASM_FLAGS;
+typedef const PH_WASM_FLAGS *PCPH_WASM_FLAGS;
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+#if defined(__cplusplus)
+static_assert(
+    sizeof(PH_WASM_FLAGS) == sizeof(uint32_t),
+    "PH_WASM_FLAGS size mismatch."
+);
+#elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+_Static_assert(
+    sizeof(PH_WASM_FLAGS) == sizeof(uint32_t),
+    "PH_WASM_FLAGS size mismatch."
+);
+#endif
+
+static inline
+int
+IsValidPhWasmFlags(
+    _In_ PCPH_WASM_FLAGS Flags
+    )
+{
+    return Flags != NULL && Flags->Unused == 0u;
+}
 
 //
 // Fixed 136-byte little-endian binary header for .phwasm1 table bundles.
@@ -116,7 +225,7 @@ typedef struct _PH_WASM_BUNDLE_HEADER {
     uint32_t Version;
     uint32_t AlgorithmId;
     uint32_t HashFunctionId;
-    uint32_t Flags;
+    PH_WASM_FLAGS Flags;
     uint32_t KeySizeInBytes;
     uint32_t OriginalKeySizeInBytes;
     uint32_t AssignedElementSizeInBytes;
@@ -145,10 +254,23 @@ typedef struct _PH_WASM_BUNDLE_HEADER {
 } PH_WASM_BUNDLE_HEADER, *PPH_WASM_BUNDLE_HEADER;
 typedef const PH_WASM_BUNDLE_HEADER *PCPH_WASM_BUNDLE_HEADER;
 
-#if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+#if defined(__cplusplus)
+static_assert(
+    sizeof(PH_WASM_BUNDLE_HEADER) == 136u,
+    "PH_WASM_BUNDLE_HEADER must remain exactly 136 bytes."
+);
+static_assert(
+    offsetof(PH_WASM_BUNDLE_HEADER, Flags) == 16u,
+    "PH_WASM_BUNDLE_HEADER flags offset mismatch."
+);
+#elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
 _Static_assert(
     sizeof(PH_WASM_BUNDLE_HEADER) == 136u,
     "PH_WASM_BUNDLE_HEADER must remain exactly 136 bytes."
+);
+_Static_assert(
+    offsetof(PH_WASM_BUNDLE_HEADER, Flags) == 16u,
+    "PH_WASM_BUNDLE_HEADER flags offset mismatch."
 );
 #endif
 
@@ -161,7 +283,7 @@ _Static_assert(
 typedef struct _PH_WASM_TABLE_DESCRIPTOR {
     uint32_t AlgorithmId;
     uint32_t HashFunctionId;
-    uint32_t Flags;
+    PH_WASM_FLAGS Flags;
     uint32_t KeySizeInBytes;
     uint32_t OriginalKeySizeInBytes;
     uint32_t AssignedElementSizeInBytes;
@@ -190,10 +312,23 @@ typedef struct _PH_WASM_TABLE_DESCRIPTOR {
 } PH_WASM_TABLE_DESCRIPTOR, *PPH_WASM_TABLE_DESCRIPTOR;
 typedef const PH_WASM_TABLE_DESCRIPTOR *PCPH_WASM_TABLE_DESCRIPTOR;
 
-#if defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+#if defined(__cplusplus)
+static_assert(
+    sizeof(PH_WASM_TABLE_DESCRIPTOR) == 120u,
+    "PH_WASM_TABLE_DESCRIPTOR must remain 120 bytes."
+);
+static_assert(
+    offsetof(PH_WASM_TABLE_DESCRIPTOR, Flags) == 8u,
+    "PH_WASM_TABLE_DESCRIPTOR flags offset mismatch."
+);
+#elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
 _Static_assert(
     sizeof(PH_WASM_TABLE_DESCRIPTOR) == 120u,
     "PH_WASM_TABLE_DESCRIPTOR must remain 120 bytes."
+);
+_Static_assert(
+    offsetof(PH_WASM_TABLE_DESCRIPTOR, Flags) == 8u,
+    "PH_WASM_TABLE_DESCRIPTOR flags offset mismatch."
 );
 #endif
 
@@ -279,7 +414,7 @@ PhWasmSolveChm01(
     _In_ uint32_t NumberOfKeys,
     _In_ uint32_t KeySizeInBytes,
     _In_ uint32_t HashFunctionId,
-    _In_ uint32_t Flags,
+    _In_ PH_WASM_FLAGS Flags,
     _In_ uint32_t MaxSolveAttempts,
     _In_ uint64_t RngSeed,
     _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
@@ -292,7 +427,7 @@ PhWasmBuildChm01FromSeeds(
     _In_ uint32_t NumberOfKeys,
     _In_ uint32_t KeySizeInBytes,
     _In_ uint32_t HashFunctionId,
-    _In_ uint32_t Flags,
+    _In_ PH_WASM_FLAGS Flags,
     _In_ uint32_t Seed1,
     _In_ uint32_t Seed2,
     _In_ uint32_t Seed3,
@@ -308,7 +443,7 @@ PhWasmBuildChm01FromSeedsEx(
     _In_ uint32_t NumberOfKeys,
     _In_ uint32_t KeySizeInBytes,
     _In_ uint32_t HashFunctionId,
-    _In_ uint32_t Flags,
+    _In_ PH_WASM_FLAGS Flags,
     _In_ uint32_t Bank1Elements,
     _In_ uint32_t Bank2Elements,
     _In_ uint32_t Seed1,
@@ -342,14 +477,14 @@ PhWasmLoadBundle(
 PH_WASM_EXPORT(PhWasmExportBundleSize)
 uint32_t
 PhWasmExportBundleSize(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_ uint32_t IncludeKeys
     );
 
 PH_WASM_EXPORT(PhWasmExportBundle)
 uint32_t
 PhWasmExportBundle(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_opt_ const void *Keys,
     _In_ uint32_t IncludeKeys,
     _Out_writes_bytes_(BufferSizeInBytes) uint8_t *OutBuffer,
@@ -360,7 +495,7 @@ PhWasmExportBundle(
 PH_WASM_EXPORT(PhWasmVerifyTable)
 uint32_t
 PhWasmVerifyTable(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_ const void *Keys,
     _In_ uint32_t NumberOfKeys
     );
@@ -368,21 +503,21 @@ PhWasmVerifyTable(
 PH_WASM_EXPORT(PhWasmLookup32)
 uint32_t
 PhWasmLookup32(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_ uint32_t Key
     );
 
 PH_WASM_EXPORT(PhWasmLookup64)
 uint32_t
 PhWasmLookup64(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_ uint64_t Key
     );
 
 PH_WASM_EXPORT(PhWasmBenchThroughput32)
 uint32_t
 PhWasmBenchThroughput32(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_reads_(QueryCount) const uint32_t *Queries,
     _In_ uint32_t QueryCount,
     _In_ uint32_t Rounds
@@ -391,7 +526,7 @@ PhWasmBenchThroughput32(
 PH_WASM_EXPORT(PhWasmBenchThroughput64)
 uint32_t
 PhWasmBenchThroughput64(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_reads_(QueryCount) const uint64_t *Queries,
     _In_ uint32_t QueryCount,
     _In_ uint32_t Rounds
@@ -400,7 +535,7 @@ PhWasmBenchThroughput64(
 PH_WASM_EXPORT(PhWasmBenchLatency32)
 uint32_t
 PhWasmBenchLatency32(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_reads_(QueryMask + 1u) const uint32_t *Queries,
     _In_ uint32_t QueryMask,
     _In_ uint32_t Steps
@@ -409,7 +544,7 @@ PhWasmBenchLatency32(
 PH_WASM_EXPORT(PhWasmBenchLatency64)
 uint32_t
 PhWasmBenchLatency64(
-    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,
+    _In_ PCPH_WASM_TABLE_DESCRIPTOR Table,
     _In_reads_(QueryMask + 1u) const uint64_t *Queries,
     _In_ uint32_t QueryMask,
     _In_ uint32_t Steps
