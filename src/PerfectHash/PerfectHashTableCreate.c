@@ -976,7 +976,8 @@ Return Value:
 
     //
     // Invariant checks: no table should be associated with the context at this
-    // point and vice versa, and no keys should be set.
+    // point and vice versa. Neither keys nor a values array from a
+    // previous solve may be present before assignment.
     //
 
     if (Context->Table) {
@@ -991,7 +992,7 @@ Return Value:
         goto Error;
     }
 
-    if (Table->Keys) {
+    if (Table->Keys || Table->ValuesBaseAddress) {
         Result = PH_E_INVARIANT_CHECK_FAILED;
         PH_ERROR(PerfectHashTableCreate, Result);
         goto Error;
@@ -1285,11 +1286,11 @@ Return Value:
     }
 
     //
-    // Successfully created the table.  Create the values array if applicable,
-    // then update flags and state.
+    // Online CHM tables with immutable outputs allocate the values array
+    // during assignment. Other usable tables still need their array here.
     //
 
-    if (!IsTableCreateOnly(Table)) {
+    if (!IsTableCreateOnly(Table) && !Table->ValuesBaseAddress) {
         CreateValuesResult = PerfectHashTableCreateValuesArray(Table, 0);
         if (FAILED(CreateValuesResult)) {
             if (CreateValuesResult != E_OUTOFMEMORY) {

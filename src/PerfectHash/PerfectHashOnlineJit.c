@@ -249,16 +249,15 @@ typedef struct _PH_ONLINE_JIT_CREATE_PARAMETERS {
     const uint64_t *Keys64;
     PKEYS_SUBSET Projection;
     PH_CHM_OUTPUTS32 Outputs;
-    PH_ONLINE_JIT_TABLE *OutputTable;
+    HRESULT OutputResult;
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[PH_ONLINE_JIT_MAX_CREATE_PARAMS];
 } PH_ONLINE_JIT_CREATE_PARAMETERS, *PPH_ONLINE_JIT_CREATE_PARAMETERS;
 
 //
-// Allocate only for the winning CPU graph, after its final size is
-// known. The ordinary table handle and the zero-initialized labels
-// share a lifetime, even if a later verification or allocation fails.
-// On allocation failure the CPU loop still assigns ranks. Creation
-// reports the failure before publishing a handle.
+// The online handle exposes no mutable Insert or Lookup methods.
+// Allocate the table's zeroed values array in time to hold labels
+// for the winning graph. CPU assignment must still finish on error.
+// The synchronous creator checks OutputResult before publishing.
 //
 
 _Use_decl_annotations_
@@ -270,8 +269,7 @@ PhPrepareChmOutputs32(
 {
     PPERFECT_HASH_TABLE_CREATE_PARAMETERS Base;
     PPH_ONLINE_JIT_CREATE_PARAMETERS Create;
-    PH_ONLINE_JIT_TABLE *Wrapper;
-    SIZE_T Size;
+    PTABLE_INFO_ON_DISK Info;
 
     Base = Table->TableCreateParameters;
     if (!Base || Base->SizeOfStruct != sizeof(*Create)) {
@@ -282,18 +280,15 @@ PhPrepareChmOutputs32(
         return NULL;
     }
 
-    Size = NumberOfVertices;
-    if (Size > (SIZE_MAX - sizeof(*Wrapper)) / sizeof(uint32_t)) {
+    Info = Table->TableInfoOnDisk;
+    if (!Info || Info->NumberOfTableElements.QuadPart != NumberOfVertices) {
         return NULL;
     }
-    Size = sizeof(*Wrapper) + Size * sizeof(uint32_t);
-    Wrapper = (PH_ONLINE_JIT_TABLE *)calloc(1, Size);
-    if (!Wrapper) {
+    Create->OutputResult = PerfectHashTableCreateValuesArray(Table, 0);
+    if (FAILED(Create->OutputResult)) {
         return NULL;
     }
-    Wrapper->HasOutputs32 = TRUE;
-    Create->OutputTable = Wrapper;
-    Create->Outputs.Labels = (uint32_t *)(Wrapper + 1);
+    Create->Outputs.Labels = (uint32_t *)Table->ValuesBaseAddress;
     return &Create->Outputs;
 }
 
@@ -3220,13 +3215,11 @@ PhCreateOnlineJitTableInternal(
         &Table
     );
 
-    Wrapper = CreateParams.OutputTable;
     if (CreateParams.Projection) {
         free(CreateParams.Projection->Values);
     }
 
     if (Result != S_OK) {
-        free(Wrapper);
         if (Table) {
             Table->Vtbl->Release(Table);
         }
@@ -3237,26 +3230,29 @@ PhCreateOnlineJitTableInternal(
         return PhNormalizeOnlineJitResult(Result);
     }
     if (!ARGUMENT_PRESENT(Table)) {
-        free(Wrapper);
         return E_UNEXPECTED;
     }
 
     if (!ARGUMENT_PRESENT(Table->TableInfoOnDisk) ||
         Table->TableInfoOnDisk->KeySizeInBytes > sizeof(ULONG)) {
-        free(Wrapper);
         Table->Vtbl->Release(Table);
         return PH_E_NOT_IMPLEMENTED;
     }
 
-    if (!Values) {
-        Wrapper = (PH_ONLINE_JIT_TABLE *)calloc(1, sizeof(*Wrapper));
+    if (Values && !CreateParams.Outputs.Labels) {
+        Table->Vtbl->Release(Table);
+        return FAILED(CreateParams.OutputResult) ?
+               CreateParams.OutputResult : E_UNEXPECTED;
     }
+
+    Wrapper = (PH_ONLINE_JIT_TABLE *)calloc(1, sizeof(*Wrapper));
     if (!Wrapper) {
         Table->Vtbl->Release(Table);
         return E_OUTOFMEMORY;
     }
 
     Wrapper->Table = Table;
+    Wrapper->HasOutputs32 = (Values != NULL);
     Wrapper->HashFunction = HashFunction;
     *TablePointer = Wrapper;
 
@@ -3435,7 +3431,7 @@ PhOnlineJitGetOutput32(
                                       Word,
                                       &Info->FirstSeed,
                                       Info->HashMask);
-    Labels = (const uint32_t *)(Table + 1);
+    Labels = (const uint32_t *)Inner->ValuesBaseAddress;
     *Value = Labels[Pair.HighPart] + Labels[Pair.LowPart];
     return S_OK;
 }
@@ -3452,7 +3448,7 @@ PhOnlineJitGetOutputLabels32(
         return E_INVALIDARG;
     }
 
-    *Labels = (const uint32_t *)(Table + 1);
+    *Labels = (const uint32_t *)Table->Table->ValuesBaseAddress;
     *Count = (size_t)Table->Table->TableInfoOnDisk->
                          NumberOfTableElements.QuadPart;
     return S_OK;

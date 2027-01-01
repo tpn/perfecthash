@@ -501,8 +501,9 @@ a key above `UINT32_MAX` on a 32-bit table.
 [check membership](#sec-jit-exact) first. Every output value is legal.
 
 The solver assigns a separate 32-bit label to each vertex during reverse
-assignment. These labels cost four extra bytes per vertex even when ranks
-use 16 bits. For a member with absolute vertex indices `U` and `V`, add
+assignment. Labels use the table's existing values array, four bytes per
+vertex even when ranks use 16 bits. For a member with absolute vertex
+indices `U` and `V`, add
 `Labels[U] + Labels[V]` modulo $2^{32}$ without applying `IndexMask`.
 The JIT-compiled index functions and CUDA exports continue to use the
 rank array. See [FastRangeOutputsAndRanks](https://github.com/tpn/perfecthash/blob/main/tests/PerfectHashOnlineJitTests.cpp)

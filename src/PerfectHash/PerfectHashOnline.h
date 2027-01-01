@@ -19,8 +19,8 @@ Abstract:
 #include "stdafx.h"
 
 //
-// The input belongs to the caller. The labels follow the opaque table
-// handle in one allocation and are zeroed before reverse assignment.
+// The input belongs to the caller. Reverse assignment writes labels
+// directly into the table's zero-initialized values array.
 //
 
 typedef struct _PH_CHM_OUTPUTS32 {

@@ -3432,7 +3432,10 @@ TEST_F(OnlineOutputTests, CompilePreservesLabelsAndBatchRanks)
     ASSERT_EQ(PhOnlineJitIndex64Batch(Raw, Keys.data(), Count, Ranks.data()),
               S_OK);
     for (uint32_t I = 0; I < Count; I++) {
+        uint32_t Rank;
         uint32_t Value;
+        ASSERT_EQ(PhOnlineJitIndex64(Raw, Keys[I], &Rank), S_OK);
+        ASSERT_EQ(Rank, I);
         ASSERT_EQ(PhOnlineJitGetOutput32(Raw, Keys[I], &Value), S_OK);
         ASSERT_EQ(Value, Values[I]);
         ASSERT_EQ(Ranks[I], I);
@@ -3471,9 +3474,9 @@ TEST_F(OnlineOutputTests, RejectInvalidOutputRequests)
     Reject(Flags, nullptr);
     Reject(Sorted, Values);
     Reject(Fast, Values);
-    Reject(Fast | PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS, Values);
-    Reject(Fast | PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER, Values);
-    Reject(Sorted | PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, Values);
+    Reject(Flags | PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS, Values);
+    Reject(Flags | PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER, Values);
+    Reject(Flags | PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, Values);
     Reject(Flags | PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE, Values);
     ASSERT_EQ(PhOnlineJitSetMaxConcurrency(Context, 2), S_OK);
     Reject(Flags, Values);
