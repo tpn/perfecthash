@@ -42,14 +42,19 @@ When reviewing a diff:
 
 ## Priority Review Areas
 
-In C sources and headers, including standalone `<stdint.h>` APIs, reject
-`#define *_FLAG_*` bitmasks and raw integer `Flags` parameters or fields.
+For new or changed PerfectHash flag sets in C sources and headers, including
+standalone `<stdint.h>` APIs, reject `#define *_FLAG_*` bitmasks and raw
+integer `Flags` parameters or fields. Leave unrelated declarations and
+constants from external APIs alone.
 Require documented `typedef union _*_FLAGS` bitfields with per-bit comments,
 whole-word views, a size check and an inline `IsValid*Flags()` padding check.
-Check pointer typedefs for optional input (`_In_opt_ PCPH_*_FLAGS`) and output
-(`_Out_ PPH_*_FLAGS`). Structs embed `PH_*_FLAGS Flags;`. Only the three
-JS exports that take flags in `PerfectHashWasm.h` may pass `PH_WASM_FLAGS`
-by value.
+Standalone headers put the unsigned word first. Check pointer direction
+and nullability, e.g. `_In_opt_ PCPH_*_FLAGS` or `_Out_ PPH_*_FLAGS`.
+Structs embed `PH_*_FLAGS Flags;`. When converting `PerfectHashWasm.h`,
+allow `PH_WASM_FLAGS` by value only for `PhWasmSolveChm01`,
+`PhWasmBuildChm01FromSeeds` and `PhWasmBuildChm01FromSeedsEx`. Check that
+a nonzero JS flag arrives as bits in a scalar `i32`. An indirect argument
+has the same WebAssembly signature.
 
 Review the following areas when the diff touches them.
 

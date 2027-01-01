@@ -9,17 +9,20 @@ Apply these rules to C, headers, generated C templates and C-style CUDA kernels.
 - Use `_UPPER_SNAKE_CASE` struct and union tags, `UPPER_SNAKE_CASE` typedefs,
   macros and constants, and `P` or `PC` pointer typedefs. Prefer NT types
   internally. Standalone ABI headers may use standard C types.
-- Define flag sets as documented `typedef union _*_FLAGS` bitfields, including
-  in standalone `<stdint.h>` headers. Never use `#define *_FLAG_*` masks
-  (`1u << N` or `0x...`) or raw `uint32_t` or `ULONG` flags. Border
-  each bit's comment with `//` lines. Name padding `Unused` or `Reserved` and
-  reject nonzero padding in an inline `IsValid*Flags()` helper. Provide
-  `AsLong`/`AsULong` or `AsLongLong`/`AsULongLong` views and check the size
-  with `C_ASSERT`, `_Static_assert` or C++ `static_assert`.
-- Pass flags by pointer. Use `_In_opt_ PCPH_*_FLAGS` for optional input and
-  `_Out_ PPH_*_FLAGS` for output. Embed `PH_*_FLAGS Flags;` in structs.
-  Only the three freestanding WebAssembly JS exports that take flags may
-  pass `PH_WASM_FLAGS` by value. See the [flag templates][flags].
+- Define new and revised PerfectHash flag sets as documented
+  `typedef union _*_FLAGS` bitfields, including in standalone `<stdint.h>`
+  headers. Never use `#define *_FLAG_*` masks (`1u << N` or `0x...`) or raw
+  `uint32_t` or `ULONG` flags. Border each bit's comment with `//` lines.
+  Name padding `Unused` or `Reserved` and reject nonzero padding in an
+  inline `IsValid*Flags()` helper. Provide `AsLong`/`AsULong` or
+  `AsLongLong`/`AsULongLong` views. Put the unsigned word first in standalone
+  headers. Check size with `C_ASSERT`, `_Static_assert` or C++ `static_assert`.
+- Pass flags by pointer, e.g. `_In_opt_ PCPH_*_FLAGS` for optional input or
+  `_Out_ PPH_*_FLAGS` for required output. Embed `PH_*_FLAGS Flags;` in structs.
+- Only three freestanding WebAssembly JS exports may take `PH_WASM_FLAGS`
+  by value when converted. Preserve the scalar `i32` flag word for
+  `PhWasmSolveChm01`, `PhWasmBuildChm01FromSeeds` and
+  `PhWasmBuildChm01FromSeedsEx`. See [Flag bitfield unions][flags].
 - Declare locals and loop counters at the top of the block. Keep C clean
   under `-Wdeclaration-after-statement`.
 - Put qualifiers and return type on separate lines above the column-0 function
@@ -28,7 +31,7 @@ Apply these rules to C, headers, generated C templates and C-style CUDA kernels.
 - Use four spaces, target 80 columns, use `/*++ ... --*/` file banners and
   surround multiline comments with `//` lines.
 
-[flags]: docs/guide/developer-guide/nt-runtime-and-cnf/index.qmd#sec-cnf-flags
+[flags]: docs/guide/developer-guide/nt-runtime-and-cnf/index.qmd
 
 ## Hash selection
 

@@ -41,11 +41,11 @@ These apply to every `.c` and `.h` file, to the C templates that code generation
 
 ### Flag bitfield unions {#sec-cnf-flags}
 
-Give each flag a name in the type. With debug symbols, WinDbg, Visual Studio, GDB and LLDB can expand `Flags` and show `Verify` by name. A raw integer and a set of `#define *_FLAG_*` masks leave the reader to decode the bits. Keep a `//`-bordered comment above each bitfield. For public headers in the inventory, `ph docs inventory --surface c_headers` records the comment and `bit_width` under `unions`.
+Use a union for new flag sets and when converting an existing integer parameter or field. With debug symbols, WinDbg, Visual Studio, GDB and LLDB can expand `Flags` and show `Verify` by name. A raw integer and a set of `#define *_FLAG_*` masks leave the reader to decode the bits. Keep a `//`-bordered comment above each bitfield. For public headers in the inventory, `ph docs inventory --surface c_headers` records the comment and `bit_width` under `unions`.
 
-Name the remaining bits `Unused` or `Reserved`. Reject `Unused != 0` in the inline validator so an older library catches a request for a flag it cannot honor.
+Name the remaining bits `Unused` or `Reserved` so the widths add up to the full word. Reject `Unused != 0` in the inline validator so an older library catches a request for a flag it cannot honor.
 
-**Inside the library.** With `PerfectHash.h`, use NT types and check the size against the whole word. This example defines one load option.
+**Inside the library.** With `PerfectHash.h`, use NT types and check the size against the whole word. This template uses a pointer to const and a `BOOLEAN` validator. Test the result directly. The older `VALIDATE_FLAGS` macro applies `FAILED` to an `HRESULT`, as returned by `IsValidFileLoadFlags`.
 
 ```c
 typedef union _PH_LOAD_FLAGS {
@@ -148,9 +148,13 @@ IsValidPhLoadFlags(
 
 Bit order depends on the target ABI. In C++ the anonymous struct and reading a different union member rely on compiler extensions. Check the bit values on each target that exchanges the whole word.
 
-**Parameters and fields.** Pass `_In_opt_ PCPH_LOAD_FLAGS Flags` for optional input. The caller can pass `NULL` for all zeros. Validate a supplied pointer with `IsValidPhLoadFlags(Flags)`. Use `_Out_ PPH_LOAD_FLAGS Flags` for output or `_Out_opt_` if the caller can omit it. Embed `PH_LOAD_FLAGS Flags;` directly in a struct. When replacing a four-byte field, verify the size, alignment and field offsets of the enclosing struct.
+**Parameters and fields.** Use `_In_opt_ PCPH_LOAD_FLAGS Flags` for optional input. The API accepts `NULL` for all zeros. The validator requires a pointer. Initialize `LocalFlags.AsULong = 0;` on entry. If `Flags` is present, copy `LocalFlags = *Flags;` only after `IsValidPhLoadFlags(Flags)` succeeds. Reject invalid input. Use `_In_` for required input.
 
-**WebAssembly.** Only three freestanding `PH_WASM_EXPORT` entry points in `PerfectHashWasm.h` may take `_In_ PH_WASM_FLAGS Flags` by value. They are `PhWasmSolveChm01`, `PhWasmBuildChm01FromSeeds` and `PhWasmBuildChm01FromSeedsEx`. JavaScript passes the bits in one `i32`. Test a nonzero flag from JavaScript because a compiler can also use an `i32` as a pointer to a copy of the union. Embed `PH_WASM_FLAGS Flags;` in `PH_WASM_BUNDLE_HEADER` and `PH_WASM_TABLE_DESCRIPTOR` as usual.
+Use `_Out_ PPH_LOAD_FLAGS Flags` for output or `_Out_opt_` if the caller can omit it. Embed `PH_LOAD_FLAGS Flags;` directly in a struct. When replacing a four-byte field, verify the size, alignment and field offsets of the enclosing struct.
+
+**WebAssembly.** When converting integer flags in `PerfectHashWasm.h`, only three freestanding `PH_WASM_EXPORT` entry points may take `_In_ PH_WASM_FLAGS Flags` by value in C. They are `PhWasmSolveChm01`, `PhWasmBuildChm01FromSeeds` and `PhWasmBuildChm01FromSeedsEx`.
+
+The JavaScript ABI must carry the bits in one scalar `i32`. Clang can pass a by-value union indirectly on wasm32. The address also has type `i32`. If that happens, use an export adapter to copy the incoming word into `Flags.AsULong` and validate `&Flags`. Test the effect of a nonzero flag from JavaScript, such as `Bipartite` (bit 0). Embed `PH_WASM_FLAGS Flags;` in `PH_WASM_BUNDLE_HEADER` and `PH_WASM_TABLE_DESCRIPTOR`.
 
 ### A routine in full {#sec-cnf-routine}
 
