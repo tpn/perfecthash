@@ -390,6 +390,9 @@ CheckRejections(
     CHECK(PhAlgebraicBuild(&Build) == PhAlgebraicInvalidArgument);
 
     Build.Family = PhAlgebraicFamilyTwoEq64;
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(!IsValidPhAlgebraicBuildFlags(NULL));
     CHECK(IsValidPhAlgebraicBuildFlags(&Build.Flags));
     Build.Flags.Verify = 1;
