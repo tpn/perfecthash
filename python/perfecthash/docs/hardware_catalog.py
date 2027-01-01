@@ -26,8 +26,8 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "memory_tdp": "12-ch DDR5-6000 · 400W TDP",
         "narrative": (
             "Zen 5's native full-width 512-bit vector execution units and 48 KiB "
-            "L1d make the 5.0 GHz EPYC 9575F the overall single-thread PerfectHash "
-            "leader: 0.417 ns/key (2.40 Gkeys/s) in RawDog SIMD and a record "
+            "L1d make the 5.0 GHz EPYC 9575F the fastest x86-64 CPU in the fleet: "
+            "0.417 ns/key (2.40 Gkeys/s) in RawDog SIMD and a fleet-record "
             "24.18 Gkeys/s (0.041 ns/key) in pure AVX-512 HashKeys."
         ),
     },
@@ -84,7 +84,7 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "short_name": "Ryzen 9 7950X3D",
         "vendor": "AMD",
         "family": "AMD x86-64",
-        "segment": "Desktop",
+        "segment": "Desktop (WSL2 SOTA)",
         "release_year": 2023,
         "msrp_usd": 699,
         "msrp_label": "$699",
@@ -98,8 +98,63 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "memory_tdp": "2-ch DDR5-5200 · 120W TDP",
         "narrative": (
             "The stacked 64 MiB of 3D V-Cache gives one eight-core chiplet "
-            "96 MiB of L3. The other has 32 MiB. The SOTA run pinned one "
-            "worker inside the WSL2 guest. Its physical chiplet is unknown."
+            "96 MiB of L3 while the other has 32 MiB. The SOTA competitor "
+            "sweep pinned one worker inside a WSL2 guest whose physical "
+            "chiplet placement was unverified; see the separate pinned "
+            "Windows Freq CCD and 3D V-Cache profiles for per-chiplet 31K "
+            "measurements."
+        ),
+    },
+    "amd-ryzen-9-7950x3d-freq": {
+        "name": "AMD Ryzen 9 7950X3D (Freq CCD)",
+        "short_name": "7950X3D (Freq)",
+        "vendor": "AMD",
+        "family": "AMD x86-64",
+        "segment": "Desktop (Frequency CCD)",
+        "release_year": 2023,
+        "msrp_usd": 699,
+        "msrp_label": "$699",
+        "msrp_scope": "Desktop CPU launch MSRP",
+        "architecture": "Zen 4 (32 MiB L3 Frequency CCD)",
+        "process_node": "TSMC 5nm (CCD) + 6nm (IOD)",
+        "cores_spec": "8C / 16T Frequency CCD (16C / 32T total)",
+        "clock_spec": "4.20 GHz base · up to 5.70 GHz boost",
+        "cache_spec": "32 KiB L1d · 1 MiB L2/core · 32 MiB L3 slice (128 MiB total)",
+        "isa_spec": "AVX-512, AVX2, BMI2, VAES",
+        "memory_tdp": "2-ch DDR5-6000 tested · 120W TDP",
+        "narrative": (
+            "Pinned to the higher-clocked 32 MiB planar-L3 chiplet (CPU 0:26) "
+            "with DDR5-6000 active, reaching 0.569 ns/key (1.76 Gkeys/s) in 31K "
+            "RawDog SIMD, 18.00 Gkeys/s in AVX2 HashKeys, and 1.182 ns/key in "
+            "CompactPilot 31K—beating the 3D V-Cache chiplet on L1/L2-resident "
+            "tables up to 1 MiB."
+        ),
+    },
+    "amd-ryzen-9-7950x3d-vcache": {
+        "name": "AMD Ryzen 9 7950X3D (3D V-Cache)",
+        "short_name": "7950X3D (V-Cache)",
+        "vendor": "AMD",
+        "family": "AMD x86-64",
+        "segment": "Desktop (3D V-Cache CCD)",
+        "release_year": 2023,
+        "msrp_usd": 699,
+        "msrp_label": "$699",
+        "msrp_scope": "Desktop CPU launch MSRP",
+        "architecture": "Zen 4 with 3D V-Cache (96 MiB L3 CCD)",
+        "process_node": "TSMC 5nm (CCD) + 6nm (IOD)",
+        "cores_spec": "8C / 16T 3D V-Cache CCD (16C / 32T total)",
+        "clock_spec": "4.20 GHz base · up to 5.25 GHz boost",
+        "cache_spec": (
+            "32 KiB L1d · 1 MiB L2/core · 96 MiB 3D V-Cache L3 (128 MiB total)"
+        ),
+        "isa_spec": "AVX-512, AVX2, BMI2, VAES",
+        "memory_tdp": "2-ch DDR5-6000 tested · 120W TDP",
+        "narrative": (
+            "Pinned to the 96 MiB 3D V-Cache chiplet (CPU 0:10, 32 MiB base + "
+            "64 MiB stacked SRAM) on native Windows with DDR5-6000 active. "
+            "Trades ~450 MHz peak boost on 31K L1/L2 tables (0.654 vs. 0.569 "
+            "ns/key on the Frequency CCD) to keep multi-MiB tables up to 80 "
+            "MiB L3-resident."
         ),
     },
     "apple-m1": {
@@ -122,8 +177,80 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "narrative": (
             "The standout price/performance surprise of the fleet: Firestorm's "
             "128 KiB L1d holds the entire 31,016-key (128 KiB) table 100% resident "
-            "in L1 cache, hitting 0.472 ns/key (2.12 Gkeys/s) and the fleet's "
-            "fastest RawDog JIT compile (15.4 us warm) on a 2020 $699 Mac mini."
+            "in L1 cache, hitting 0.472 ns/key (2.12 Gkeys/s) and a 15.4 us warm "
+            "RawDog JIT compile on a 2020 $699 Mac mini."
+        ),
+    },
+    "apple-m3-pro": {
+        "name": "Apple M3 Pro",
+        "short_name": "Apple M3 Pro",
+        "vendor": "Apple",
+        "family": "Apple Silicon",
+        "segment": "Laptop SoC",
+        "release_year": 2023,
+        "msrp_usd": 1999,
+        "msrp_label": "~$1,999",
+        "msrp_scope": "MacBook Pro 14-inch M3 Pro Launch MSRP",
+        "architecture": "Apple M3 Family (5P + 6E)",
+        "process_node": "TSMC 3nm (N3B)",
+        "cores_spec": "11C (5P + 6E)",
+        "clock_spec": "Up to ~4.05 GHz P-core",
+        "cache_spec": "128 KiB L1d (P) · 16 MiB shared L2 (P-cluster)",
+        "isa_spec": "ARMv8.6-A NEON (128-bit) · 16 KiB OS pages",
+        "memory_tdp": "36 GiB LPDDR5 UMA (150 GB/s) · ~25-40W SoC",
+        "narrative": (
+            "Community macOS arm64 submission (captured under moderate host load "
+            "2-4): reaches 0.633 ns/key (1.58 Gkeys/s) in AOT C++17 portable "
+            "scalar, 16.3 us warm RawDog JIT compile, and 10.76 Gkeys/s static "
+            "NEON HashKeys."
+        ),
+    },
+    "apple-m4-pro": {
+        "name": "Apple M4 Pro",
+        "short_name": "Apple M4 Pro",
+        "vendor": "Apple",
+        "family": "Apple Silicon",
+        "segment": "Desktop / Laptop SoC",
+        "release_year": 2024,
+        "msrp_usd": 1399,
+        "msrp_label": "~$1,399",
+        "msrp_scope": "Mac mini M4 Pro Launch System MSRP",
+        "architecture": "Apple M4 Family (8P + 4E)",
+        "process_node": "TSMC 3nm (N3E)",
+        "cores_spec": "12C (8P + 4E)",
+        "clock_spec": "Up to ~4.51 GHz P-core",
+        "cache_spec": "128 KiB L1d (P) · 16 MiB shared L2 (P-cluster)",
+        "isa_spec": "ARMv9.2-A NEON (128-bit) · 16 KiB OS pages",
+        "memory_tdp": "24 GiB UMA (273 GB/s) · ~30-65W SoC",
+        "narrative": (
+            "Community macOS arm64 submission combining M4's wide out-of-order "
+            "front-end with 128 KiB L1d to hold the 31,016-key table L1-resident: "
+            "0.321 ns/key (3.12 Gkeys/s) in AOT C++17 portable scalar, 13.4 us "
+            "warm RawDog JIT compile, and 12.26 Gkeys/s NEON HashKeys."
+        ),
+    },
+    "apple-m5": {
+        "name": "Apple M5",
+        "short_name": "Apple M5",
+        "vendor": "Apple",
+        "family": "Apple Silicon",
+        "segment": "Laptop / Desktop SoC",
+        "release_year": 2025,
+        "msrp_usd": 1599,
+        "msrp_label": "~$1,599",
+        "msrp_scope": "MacBook Pro 14-inch M5 Launch MSRP",
+        "architecture": "Apple M5 Family (4P + 6E)",
+        "process_node": "TSMC 3nm (N3P)",
+        "cores_spec": "10C (4P + 6E)",
+        "clock_spec": "Next-gen Apple Silicon P-core",
+        "cache_spec": "128 KiB L1d (P) · 16 MiB shared L2 (P-cluster)",
+        "isa_spec": "ARMv9.2-A NEON (128-bit) · 16 KiB OS pages",
+        "memory_tdp": "24 GiB LPDDR5X UMA · ~20-40W SoC",
+        "narrative": (
+            "Community macOS arm64 submission (captured under disclosed background "
+            "load): delivers 0.333 ns/key (3.00 Gkeys/s) in AOT C++17 portable "
+            "scalar, 13.0 us warm RawDog JIT compile, and 11.22 Gkeys/s static "
+            "NEON HashKeys."
         ),
     },
     "arm-cortex-x925-n1x": {
@@ -145,10 +272,10 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "memory_tdp": "128 GiB LPDDR5X-9400 UMA · 45-80W laptop SoC",
         "narrative": (
             "10-wide Cortex-X925 cores on native Windows 11 ARM64 reach "
-            "0.492 ns/key (2.03 Gkeys/s, #4 overall), 7.65 Gkeys/s NEON "
-            "HashKeys, and 2.170 ns/key CompactPilot 31K while sharing 128 GiB "
-            "LPDDR5X-9400 unified memory with its integrated 48-SM Blackwell "
-            "RTX GPU."
+            "0.492 ns/key (2.03 Gkeys/s, fastest Windows ARM64 CPU), 7.65 "
+            "Gkeys/s NEON HashKeys, and 2.170 ns/key CompactPilot 31K while "
+            "sharing 128 GiB LPDDR5X-9400 unified memory with its integrated "
+            "48-SM Blackwell RTX GPU."
         ),
     },
     "arm-cortex-x925-gb10": {
@@ -313,7 +440,7 @@ CPU_PROFILES: dict[str, dict[str, Any]] = {
         "memory_tdp": "2-ch DDR5-5600+ · 125W base / 253W MTP",
         "narrative": (
             "6.0 GHz Raptor Cove single-core clock plus 2 MiB private L2 pushes "
-            "the $589 14900K to #2 overall at 0.426 ns/key (2.35 Gkeys/s) in AOT "
+            "the $589 14900K to 0.426 ns/key (2.35 Gkeys/s, #2 x86-64) in AOT "
             "scalar Mulshrolate2RX—within 2% of an $11,725 EPYC 9575F despite "
             "lacking AVX-512."
         ),
@@ -823,6 +950,14 @@ _ALIASES: dict[str, tuple[str, ...]] = {
         "AMD Zen 4",
         "AMD Threadripper PRO 7975WX",
         "AMD Threadripper PRO 7975WX (Zen 4)",
+    ),
+    "amd-ryzen-9-7950x3d-freq": (
+        "AMD Ryzen 9 7950X3D (Frequency CCD)",
+        "Ryzen 9 7950X3D (Freq CCD)",
+    ),
+    "amd-ryzen-9-7950x3d-vcache": (
+        "AMD Ryzen 9 7950X3D (3D V-Cache CCD)",
+        "Ryzen 9 7950X3D (3D V-Cache)",
     ),
     "intel-xeon-platinum-8570": ("xeon", "2x Xeon Platinum 8570"),
     "arm-cortex-x925-gb10": (

@@ -181,6 +181,12 @@ test("hardware links preserve compatible filters and reveal hidden targets", () 
   url.hash = "#tab=hardware&hw=apple-m1";
   window.emit("hashchange");
   assert.match(root.innerHTML, /is-focused" id="hw-card-apple-m1"/);
+  url.hash = "#tab=hardware&hw=amd-ryzen-9-7950x3d-vcache";
+  window.emit("hashchange");
+  assert.match(root.innerHTML, /is-focused" id="hw-card-amd-ryzen-9-7950x3d-vcache"/);
+  url.hash = "#tab=hardware&hw=amd-ryzen-9-7950x3d-freq";
+  window.emit("hashchange");
+  assert.match(root.innerHTML, /is-focused" id="hw-card-amd-ryzen-9-7950x3d-freq"/);
   root.querySelector("[data-hw-kind]").emit("click");
   assert.equal(url.hash, "#tab=hardware");
   assert.doesNotMatch(root.innerHTML, /is-focused" id="hw-card-/);

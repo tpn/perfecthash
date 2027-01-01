@@ -21,7 +21,7 @@ sources. Neither needs another checkout or a live GPU.
 
 ```sh
 uv run ph docs sync-benchmarks --benchmarks-repo ../perfecthash-benchmarks \
-    --git-ref 0749ebba104f2922a55e58bb4c2343fd4377004b
+    --git-ref e613ccfbe55b6716ecced8275ef1261755cdac75
 ```
 
 ## Reading the measurements
