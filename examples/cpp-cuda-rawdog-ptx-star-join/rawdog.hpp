@@ -40,11 +40,11 @@ void stage_index(std::string& code, const std::string& name)
 }
 
 std::string rawdog_ptx(const Table* tables, bool stage,
-                       const CompactPayload* compact)
+                       const CompactPayload* compact, int target)
 {
     static_assert(threads == 256);
     std::ostringstream module, copy, probes;
-    module << ".version 7.0\n.target sm_80\n.address_size 64\n";
+    module << ".version 7.0\n.target sm_" << target << "\n.address_size 64\n";
     for (unsigned i = 0; i < 3; ++i) {
         const auto& d = tables[i].dim;
         const auto name = "dim" + std::to_string(i);
@@ -53,6 +53,8 @@ std::string rawdog_ptx(const Table* tables, bool stage,
         opts.Flags = PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS |
                      PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS |
                      PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP;
+        opts.TargetSmMajor = target / 10;
+        opts.TargetSmMinor = target % 10;
         opts.SymbolPrefix = name.c_str();
         opts.TableDataDeviceVa = uintptr_t(tables[i].index.data);
         opts.OrderedKeysDeviceVa = uintptr_t(d.view.OrderedKeys);

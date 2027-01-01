@@ -36,6 +36,7 @@ using Clock = std::chrono::steady_clock;
 using View = perfecthash::cuda::device_view<unsigned>;
 using Totals = std::array<unsigned long long, 2>;
 constexpr unsigned threads = 256;
+constexpr unsigned small_size = 4096;
 unsigned blocks;
 
 double elapsed(Clock::time_point start)
@@ -99,8 +100,6 @@ struct Dimension {
 
 // Only the first dimension needs a category. Keep the three arrays
 // together and reuse their addresses across module reloads.
-constexpr unsigned small_size = 4096;
-
 struct CompactPayload {
     unsigned first[small_size];
     unsigned short amount[2][small_size];
@@ -193,8 +192,9 @@ struct Module {
                  const CompactPayload* compact)
     {
         const auto start = Clock::now();
-        auto ptx = raw ? rawdog_ptx(tables, stage, compact)
-                       : nvrtc_ptx(tables, stage);
+        const int target = props.major >= 8 ? 80 : (props.minor >= 5 ? 75 : 70);
+        auto ptx = raw ? rawdog_ptx(tables, stage, compact, target)
+                       : nvrtc_ptx(tables, stage, target);
         emit_ms = elapsed(start);
         char log[4096]{};
         CUjit_option options[] = {CU_JIT_ERROR_LOG_BUFFER, CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES};
@@ -246,9 +246,9 @@ struct Event {
 // A deterministic sparse domain. A miss changes just the low two bits.
 unsigned key(unsigned row, unsigned dim) { return 4 * row + dim; }
 
-uint2 payload(unsigned row, unsigned dim)
+uint2 payload(unsigned row, unsigned dim, unsigned categories)
 {
-    return {row % 10, 1 + ((row * 31337u + dim * 127u) % 65535)};
+    return {row % categories, 1 + ((row * 31337u + dim * 127u) % 65535)};
 }
 
 struct Data {
@@ -260,10 +260,11 @@ struct Data {
     Totals expected{};
     bool fits = true;
 
-    Data(unsigned n, unsigned size, const std::string& mode)
+    Data(unsigned n, unsigned size, unsigned categories, unsigned threshold,
+         bool clustered, bool half)
     {
         query.count = n;
-        query.threshold = mode == "filter" ? 1 : 10;
+        query.threshold = threshold;
         query.result = result.data;
         std::vector<unsigned> column(n);
         std::vector<uint2> data(size);
@@ -272,7 +273,7 @@ struct Data {
             host[d].resize(size);
             for (unsigned j = 0; j < size; ++j) {
                 host[d][j] = key(j, d);
-                data[j] = payload(j, d);
+                data[j] = payload(j, d, categories);
                 if (size == small_size && (data[j].x | data[j].y) > USHRT_MAX) {
                     fits = false;
                 }
@@ -284,14 +285,17 @@ struct Data {
                 rng ^= rng >> 17;
                 rng ^= rng << 5;
                 unsigned row = rng % size;
-                // Balance the first category exactly in groups of ten.
+                // Permute each hundred rows or group categories into runs
+                // of 10,000 rows. Keep the original ten-category inputs.
+                const unsigned category = clustered ? (i / 10000) % 100 :
+                    (categories == 100 ? (i * 37) % 100 : i % 10);
                 if (!d) {
-                    unsigned category = i % 10;
-                    row = 10 * (rng % ((size + 9 - category) / 10)) + category;
+                    const unsigned choices = 1 + (size - 1 - category) / categories;
+                    row = categories * (rng % choices) + category;
                 }
-                const bool miss = mode == "half" && (i % 2 == 1);
+                const bool miss = half && (i % 2 == 1);
                 column[i] = key(row, miss && i % 3 == d ? 3 : d);
-                if (!miss && i % 10 < query.threshold) {
+                if (!miss && category < query.threshold) {
                     expected[0] += d == 0;
                     expected[1] += data[row].y;
                 }
@@ -327,20 +331,30 @@ static_assert(crossover(-1, 0) == 1 && crossover(0, 0) == 0 && crossover(1, 0) =
 
 int main(int argc, char** argv) try
 {
-    if (argc < 5 || argc > 6) {
+    if (argc < 5 || argc > 7) {
         throw std::invalid_argument(
-            "star-join FACTS (4096|2097152) (hit|half|filter) REPEATS [warm|profile]");
+            "star-join FACTS (4096|2097152) "
+            "(hit|half|filter|uniformN|clusteredN) REPEATS "
+            "[first|warm|profile] [compare]");
     }
-    const unsigned n = number(argv[1], 50000000);
+    const unsigned n = number(argv[1], 100000000);
     const unsigned size = number(argv[2], 2097152);
     const std::string mode = argv[3];
     const unsigned repeats = number(argv[4], 1000);
-    const std::string option = argc == 6 ? argv[5] : "first";
-    if ((size != 4096 && size != 2097152) ||
-        (mode != "hit" && mode != "half" && mode != "filter") ||
+    const std::string option = argc >= 6 ? argv[5] : "first";
+    const bool compare = argc == 7;
+    const bool clustered = mode.compare(0, 9, "clustered") == 0;
+    const bool uniform = mode.compare(0, 7, "uniform") == 0;
+    if ((compare && std::string(argv[6]) != "compare") ||
+        (size != small_size && size != 2097152) ||
+        (mode != "hit" && mode != "half" && mode != "filter" &&
+         !uniform && !clustered) ||
         (option != "first" && option != "warm" && option != "profile")) {
         throw std::invalid_argument("invalid dimension, mode or option");
     }
+    const unsigned categories = clustered || uniform ? 100 : 10;
+    const unsigned threshold = categories == 100 ?
+        number(mode.substr(clustered ? 9 : 7), 100) : (mode == "filter" ? 1 : 10);
     const char* solver = std::getenv("PERFECT_HASH_PILOT_CUDA");
     if (!solver || std::string(solver) != "1") {
         throw std::runtime_error("set PERFECT_HASH_PILOT_CUDA=1 for GPU construction");
@@ -358,15 +372,17 @@ int main(int argc, char** argv) try
     driver(cuInit(0));
     cudaDeviceProp props{};
     check(cudaGetDeviceProperties(&props, 0));
-    if (props.major < 8) {
+    if (props.major < 7 ||
+        (CUDART_VERSION >= 13000 && props.major == 7 && props.minor < 5)) {
         return 77;
     }
     blocks = 8 * props.multiProcessorCount;
     const bool stage = size == small_size;
-    Data input(n, size, mode);
+    Data input(n, size, categories, threshold, clustered, mode == "half");
     const Query q = input.query;
     auto start = Clock::now();
-    Pipeline pipeline(n);
+    // Reserve one extra pair for the survivor count and tile cursor.
+    Pipeline pipeline(n + compare);
     const double scratch_ms = elapsed(start);
     Event begin, end;
     PH_ONLINE_JIT_CONTEXT* ctx = nullptr;
@@ -460,6 +476,18 @@ int main(int argc, char** argv) try
         compiled.compile(tables, stage, raw, props, q.count, compact.data);
         measure(raw ? "ptx" : "nvrtc", build_ms, 0, compiled.emit_ms,
                 compiled.codegen_ms, [&] { compiled.run(q); });
+    }
+    if (compare) {
+        start = Clock::now();
+        Packed packed(pipeline.rows.data, n, props);
+        const double packed_ms = scratch_ms + elapsed(start);
+        measure("packed", build_ms, packed_ms, 0, 0,
+                [&] { packed.run(q, dims, stage, false); });
+        if (packed.pdl) {
+            measure(packed.steal ? "stream-clc" : "stream-atomic",
+                    build_ms, packed_ms, 0, 0,
+                    [&] { packed.run(q, dims, stage, true); });
+        }
     }
     return 0;
 } catch (const std::exception& error) {
