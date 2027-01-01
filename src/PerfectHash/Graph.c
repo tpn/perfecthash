@@ -428,7 +428,6 @@ GraphInitializeRoutines(
 
         Graph->Vtbl->CalculateAssignedMemoryCoverage =
             GraphCalculateAssignedMemoryCoverage_AVX2;
-        Graph->Flags.UsedAvx2MemoryCoverageFunction = TRUE;
     }
 
 #elif defined(PH_HAS_ARM64_NEON)
@@ -2864,6 +2863,12 @@ Return Value:
         (Graph->NumberOfKeys <= 0x00007fff)
     );
 
+    //
+    // Coverage can be skipped even when the AVX2 routine is selected.
+    //
+
+    Graph->Flags.UsedAvx2MemoryCoverageFunction = FALSE;
+
     // Graph reuse can change the 16-bit vertex width. Reset every
     // routine that interprets graph storage before selecting the implementation.
     if ((IsUsingAssigned16(Graph) != FALSE) != WantAssigned16) {
@@ -2879,7 +2884,6 @@ Return Value:
         Graph->Flags.UsedNeonHashFunction = FALSE;
         Graph->Flags.UsedNeonRawDogKernel = FALSE;
         Graph->Flags.UsedJitHashFunction = FALSE;
-        Graph->Flags.UsedAvx2MemoryCoverageFunction = FALSE;
         Graph->Vtbl->HashKeys = GraphHashKeys;
         Graph->Vtbl->AddKeys = GraphAddKeys;
         Graph->Vtbl->Verify = GraphVerify;

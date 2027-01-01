@@ -32,7 +32,7 @@ SignalHandlerSigInt (
     INT Signal
     )
 {
-    printf("Received Ctrl-C, interrupting...\n");
+    UNREFERENCED_PARAMETER(Signal);
     CtrlCPressed = 1;
     return;
 }

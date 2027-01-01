@@ -2285,6 +2285,7 @@ Return Value:
     BOOL IsRefresh;
     BOOL IsVerbose;
     BOOL IsMoreHelp;
+    BOOL Silent;
     BOOL IsToggleCallback;
     BOOL IsCycleCallbackMode;
     BOOL HasConsoleInput;
@@ -2313,6 +2314,7 @@ Return Value:
 
     InputHandle = Context->InputHandle;
     TableCreateFlags.AsULongLong = Context->Table->TableCreateFlags.AsULongLong;
+    Silent = (TableCreateFlags.Silent || Context->State.TelemetryStdout);
     HasConsoleInput = FALSE;
     ConsoleMode = 0;
 
@@ -2535,9 +2537,9 @@ Return Value:
             }
             break;
 
-        } else if (TableCreateFlags.Silent || Context->State.TelemetryStdout) {
+        } else if (Silent && !IsToggleCallback && !IsCycleCallbackMode) {
             //
-            // Interactive commands must not write into a JSONL stream.
+            // Keep instrumentation controls active without printing to stdout.
             //
 
             continue;
@@ -2630,7 +2632,9 @@ Return Value:
 
             Context->BaselineAttempts = Context->Attempts;
             Context->BaselineFileTime.AsULongLong = FileTime.AsULongLong;
-            PrintCallbackModeChm01(Context);
+            if (!Silent) {
+                PrintCallbackModeChm01(Context);
+            }
 
             continue;
 

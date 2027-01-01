@@ -121,7 +121,7 @@ with tempfile.TemporaryDirectory() as tmp:
             # fixed colliding seeds and no timeout the solver waits for SIGINT.
             interrupted = root / f"{name}-interrupt"
             args = command(exe, source, interrupted, *bad_seeds)
-            with subprocess.Popen(args) as proc:
+            with subprocess.Popen(args, stdout=subprocess.PIPE) as proc:
                 try:
                     deadline = time.monotonic() + 30
                     while not (interrupted / "results.jsonl").exists():
@@ -129,8 +129,10 @@ with tempfile.TemporaryDirectory() as tmp:
                             raise AssertionError(f"{exe} did not open its report")
                         time.sleep(0.01)
                     proc.send_signal(signal.SIGINT)
-                    proc.wait(timeout=15)
+                    stdout, _ = proc.communicate(timeout=15)
                     check_status(proc, PH_E_CTRL_C_PRESSED)
+                    if b"Ctrl-C" in stdout:
+                        raise AssertionError("SIGINT handler wrote to stdout")
                     if (interrupted / "results.jsonl").exists():
                         raise AssertionError(
                             f"{exe} retained a report for its cancelled first input"

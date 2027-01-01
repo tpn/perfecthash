@@ -396,7 +396,7 @@ The hashing flags choose how the keys become vertex pairs.
 | `--DoNotHashAllKeysFirst` | Off | Reproducing the original edge-at-a-time behavior. Turns off the SIMD and JIT hash routines too. |
 | `--TryUseAvx2HashFunction`, `--TryUseAvx512HashFunction` | On | Never needed explicitly. Each is used when the CPU supports it. |
 | `--DoNotTryUseAvx2HashFunction`, `--DoNotTryUseAvx512HashFunction`, `--DoNotTryUseNeonHashFunction` | Off | Measuring scalar solve speed, or isolating a suspected SIMD defect. |
-| `--TryUseJitHashFunction` | Off | Experiments with key hashing routines that the LLVM JIT compiles for the table. Chm01, 32-bit keys, the `And` mask and the curated hashes only. Falls back to the SIMD routines when LLVM is absent. The `used_jit_hash_function` JSONL field reports whether the JIT ran. `--DoNotTryUseJitHashFunction` clears it. |
+| `--TryUseJitHashFunction` | Off | Experiments with key hashing routines that the LLVM JIT compiles for the table. Chm01, 32-bit keys, the `And` mask and the curated hashes only. Falls back to the SIMD routines when LLVM is absent. The `used_jit_hash_function` and SIMD fields describe the winning graph. They are false when the search finds no solution. `--DoNotTryUseJitHashFunction` turns the request off. |
 | `--DoNotTryUseAvx2MemoryCoverageFunction` | Off | Comparing the AVX2 and scalar coverage routines. |
 | `--DoNotTryUseHash16Impl` | Off | Debugging or timing the 32-bit solver on a graph that would use the 16-bit one (Chm01, `--GraphImpl=3`, at most 65,534 vertices). The generated C still uses 16-bit types. |
 | `--UseNonTemporalAvx2Routines` | Off | Experiments with non-temporal page copy and fill on very large graphs. |
@@ -737,16 +737,16 @@ On Windows, `--Compile` builds the generated project in the same step. It runs `
 
 #### Collect JSON Lines {#sec-flags-json-output}
 
-By default neither create tool writes telemetry. Pass `--JsonOutput=<path>` to write one UTF-8 JSON object per completed table, each followed by a newline. The tool truncates the file once at the start of the run. Give concurrent processes different paths. Use `--JsonOutput=-` for standard output without progress markers or best-graph banners.
+By default neither create tool writes telemetry. Pass `--JsonOutput=<path>` to write one UTF-8 JSON object per completed table, each followed by a newline. The tool opens the file once, after loading the first input. Opening an existing report truncates it. Give concurrent processes separate paths outside the table directories they replace. Avoid links to other bulk inputs or CUDA binaries. Use `--JsonOutput=-` for standard output without progress markers or best-graph banners.
 
 ```bash
 PerfectHashBulkCreate ./keys ./out Chm01 XorShiftMultiplyRX And 1 \
     --UseFastRange --NoFileIo --JsonOutput=results.jsonl
 ```
 
-Check `table_create_result` for `"S_OK"` on every line, even when the bulk process exits zero. An informational status such as `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED` produces a record with `solution_found` set to `false` and an empty `seeds` array. A hard error or Ctrl-C skips the interrupted table. Earlier completed tables in the same run keep their records.
+Check `table_create_result` for `"S_OK"` on every line, even when the bulk process exits zero. Only `S_OK` sets `solution_found` and supplies winning `seeds`. An informational status such as `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED` leaves the array empty. A hard error or Ctrl-C skips the interrupted table. Earlier completed tables in the same run keep their records.
 
-Each version 1 `table_result` uses the fields in [the JSON schema](https://github.com/tpn/perfecthash/blob/main/schemas/table-create-result.schema.json). The `command` is `table_create` or `bulk_create`. Use `keys_full_path` to identify the input, `attempts` and `number_of_solutions_found` to compare solve rates, and `seeds` to replay a winner. For `--FindBestGraph`, `best_coverage_value` holds the winning predicate value and `attempt_that_found_best_graph` identifies its attempt. Use [ETW](../../developer-guide/windows-etw/index.qmd) on Windows to trace intermediate solutions.
+Each version 1 `table_result` uses the fields in [the JSON schema](https://github.com/tpn/perfecthash/blob/main/schemas/table-create-result.schema.json). The `command` is `table_create` or `bulk_create`. Use `keys_full_path` to identify the input. The `keys_name` field holds its filename stem, including any hyphens. Compare `attempts` with `number_of_solutions_found` to measure solve rates. To replay a winner, read `seeds`. Choose a JSON reader that preserves 64-bit integers for counters and RNG values. For `--FindBestGraph`, `best_coverage_value` holds the winning predicate value and `attempt_that_found_best_graph` identifies its attempt. Use [ETW](../../developer-guide/windows-etw/index.qmd) on Windows to trace intermediate solutions.
 
 `--Remark="text"` labels the record in `remark`. Commas and line breaks are invalid. The record also includes `command_line`, so check it and the input paths before sharing results.
 
@@ -877,6 +877,8 @@ PerfectHashCreate ./keys/msedge-283263.keys ./out Chm02 MultiplyShiftRX And 4 \
 ```
 
 `--UseFixedSeed1Contraction` requires `Chm02`, `MultiplyShiftRX`, `And` masking, 32-bit (or downsized 32-bit) non-zero keys, and first-winner mode. It rejects `--UseFastRange`, `--UseBipartiteGraph`, `--FindBestGraph`, `--TuneBestGraph`, `--DisableOddSeeds`, `--UseOriginalSeededHashRoutines`, `--Seeds`, `--MaxAttempts`, `--FixedAttempts`, weighted seed masks, and `--CuAttemptShard`.
+
+For contraction, `attempts` counts all candidate slots in completed GPU launches, including slots skipped when a winner stops the search early. The `seeds` array identifies the winner. The GPU search does not return a winning ordinal or RNG position, so `first_attempt_solved`, `attempt_that_found_best_graph` and the `rng_winning_*` fields are zero.
 
 #### Sharding, validation and seeding
 

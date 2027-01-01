@@ -47,6 +47,21 @@ create, source = sys.argv[1:]
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     keys = Path(shutil.copy(source, root))
+    # Equal multipliers force a miss. No graph won, so none of the
+    # winning implementation flags should be set.
+    missed = root / "miss"
+    missed.mkdir()
+    subprocess.run([
+        create, keys, missed, "Chm01", "MultiplyShiftR", "And", "1",
+        "--HashAllKeysFirst", "--TryUseJitHashFunction", "--DoNotTryUseHash16Impl",
+        "--NoFileIo", "--Quiet", "--FixedAttempts=1", "--Seeds=1,1,0x1010",
+        f"--JsonOutput={missed / 'results.jsonl'}",
+    ], check=True, timeout=60)
+    miss = read_single_result(missed)
+    if miss["solution_found"] or any(miss[f"used_{kind}_hash_function"]
+                                     for kind in ("jit", "avx2", "avx512", "neon")):
+        raise AssertionError("An unsuccessful search reported a winning hash engine")
+
     for width in WIDTHS:
         for hash_name, concurrency in (("MultiplyShiftR", 8),
                                        ("Mulshrolate2RX", 4),

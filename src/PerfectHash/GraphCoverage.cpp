@@ -2886,6 +2886,7 @@ Return Value:
 
     ASSERT(!IsUsingAssigned16(Graph));
 
+    Graph->Flags.UsedAvx2MemoryCoverageFunction = TRUE;
     Coverage = &Graph->AssignedMemoryCoverage;
     Coverage->Attempt = (LONGLONG)Graph->Attempt;
     NumberOfCacheLines = Coverage->TotalNumberOfCacheLines;

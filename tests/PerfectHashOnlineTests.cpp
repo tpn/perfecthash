@@ -7219,6 +7219,7 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
       "1",
       "--CuConcurrency=1",
       "--UseFixedSeed1Contraction",
+      "--JsonOutput=" + (out_highbit / "result.jsonl").string(),
       "--BinaryOnly",
       "--Quiet",
   });
@@ -7228,6 +7229,21 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
     GTEST_SKIP() << "No usable CUDA device available for Chm02 contraction test.";
   }
   ASSERT_EQ(highbit_hr, S_OK);
+
+  // The assignment pass has no information about which GPU candidate won.
+  {
+    std::ifstream Report(out_highbit / "result.jsonl");
+    std::string Row;
+    ASSERT_TRUE(std::getline(Report, Row));
+    EXPECT_NE(std::string::npos, Row.find("\"solution_found\":true"));
+    EXPECT_EQ(std::string::npos, Row.find("\"attempts\":0,"));
+    for (const auto *Name : {"first_attempt_solved", "attempt_that_found_best_graph",
+                             "rng_winning_seed", "rng_winning_subsequence",
+                             "rng_winning_offset", "rng_winning_current_offset"}) {
+      EXPECT_NE(std::string::npos, Row.find(std::string("\"") + Name + "\":0,"))
+          << Name;
+    }
+  }
 
   fs::path pht1_path;
   for (const auto &entry : fs::recursive_directory_iterator(out_highbit)) {

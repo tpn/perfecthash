@@ -774,6 +774,8 @@ TEST_F(PerfectHashArgvTests, DirectCreateResults)
         };
 
         SCOPED_TRACE(Miss);
+        Flags.DoNotTryUseHash16Impl = TRUE;
+        Flags.SkipMemoryCoverageInFirstGraphWinsMode = !Miss;
         ASSERT_NO_FATAL_FAILURE(OpenRetryTable(Path));
         if (!retryTable_ || !retryKeys_) {
             FAIL() << "Missing table or keys";
@@ -845,6 +847,7 @@ TEST_F(PerfectHashArgvTests, DirectCreateResults)
         ASSERT_EQ(1u, Capture.Results.size());
         EXPECT_EQ(Path.wstring(), Capture.Paths.front());
         CheckResults(Results, Miss);
+        EXPECT_FALSE(Results.Flags.UsedAvx2MemoryCoverageFunction);
         EXPECT_EQ(0, memcmp(&Results, &Capture.Results.front(), Size));
         Vtbl->Release(retryTable_);
         retryTable_ = nullptr;

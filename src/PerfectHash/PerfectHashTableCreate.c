@@ -664,7 +664,7 @@ CaptureWinningCoverage(
     _Inout_ PPERFECT_HASH_TABLE_CREATE_RESULTS Results
     )
 {
-    BOOLEAN Use16 = Table->State.CoverageUsesAssigned16;
+    BOOLEAN Use16 = (Table->State.CoverageUsesAssigned16 != 0);
 
 #define COVERAGE_VALUE(Name)                                  \
     (Use16 ? Table->Coverage16->Name : Table->Coverage->Name)
@@ -792,9 +792,9 @@ CaptureCreateResults(
         (ULONG)HashRoutineNumberOfSeeds[Table->HashFunctionId];
     if (Context->UserSeeds && Context->UserSeeds->NumberOfValues) {
         Results->NumberOfUserSeeds = Context->UserSeeds->NumberOfValues;
-        CopyMemoryInline(Results->UserSeeds,
-                         Context->UserSeeds->Values,
-                         Results->NumberOfUserSeeds * sizeof(ULONG));
+        memcpy(Results->UserSeeds,
+               Context->UserSeeds->Values,
+               Results->NumberOfUserSeeds * sizeof(ULONG));
     }
 
     Results->FixedAttempts = Context->FixedAttempts;
@@ -803,7 +803,9 @@ CaptureCreateResults(
     Results->Attempts = Context->Attempts;
     Results->FailedAttempts = Context->FailedAttempts;
     Results->NumberOfSolutionsFound = Context->FinishedCount;
-    Results->FirstAttemptSolved = Context->FirstAttemptSolved;
+    if (!IsUsingFixedSeed1Contraction(Table)) {
+        Results->FirstAttemptSolved = Context->FirstAttemptSolved;
+    }
     Results->NewBestGraphCount = Context->NewBestGraphCount;
     Results->EqualBestGraphCount = Context->EqualBestGraphCount;
     Results->BestCoverageAttempts = Context->BestCoverageAttempts;
@@ -835,18 +837,26 @@ CaptureCreateResults(
         Flags->UsedAvx2MemoryCoverageFunction =
             Table->Flags.UsedAvx2MemoryCoverageFunction;
 
-        CopyMemoryInline(Results->Seeds,
-                         &Table->TableInfoOnDisk->FirstSeed,
-                         Results->NumberOfSeeds * sizeof(ULONG));
-        if (!IsSystemRng(Context)) {
-            Results->RngWinningSeed = Table->RngSeed;
-            Results->RngWinningSubsequence = Table->RngSubsequence;
-            Results->RngWinningOffset = Table->RngOffset;
-            Results->RngWinningCurrentOffset = Table->RngCurrentOffset;
-        }
-        Results->AttemptThatFoundBestGraph = Table->WinningGraphAttempt;
-        if (Flags->FirstGraphWins) {
-            Results->FirstAttemptSolved = Table->WinningGraphAttempt;
+        memcpy(Results->Seeds,
+               &Table->TableInfoOnDisk->FirstSeed,
+               Results->NumberOfSeeds * sizeof(ULONG));
+
+        //
+        // The GPU contraction search returns seeds and a count. Its
+        // assignment pass has an unrelated ordinal and RNG position.
+        //
+
+        if (!IsUsingFixedSeed1Contraction(Table)) {
+            if (!IsSystemRng(Context)) {
+                Results->RngWinningSeed = Table->RngSeed;
+                Results->RngWinningSubsequence = Table->RngSubsequence;
+                Results->RngWinningOffset = Table->RngOffset;
+                Results->RngWinningCurrentOffset = Table->RngCurrentOffset;
+            }
+            Results->AttemptThatFoundBestGraph = Table->WinningGraphAttempt;
+            if (Flags->FirstGraphWins) {
+                Results->FirstAttemptSolved = Table->WinningGraphAttempt;
+            }
         }
         Results->PredictedAttempts = Table->PredictedAttempts;
         Results->SolutionsFoundRatio = Table->SolutionsFoundRatio;
