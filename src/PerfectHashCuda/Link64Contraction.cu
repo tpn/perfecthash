@@ -247,8 +247,8 @@ Link64PreparePairs(
     HRESULT Result;
 
     //
-    // The one-shot path releases sort scratch. Reprepare retains it
-    // for the next first bank.
+    // Reprepare keeps both allocations for the next first bank.
+    // The one-shot Prepare path uses the following policy.
     //
     // Reuse the sort input buffer for the compacted pairs once the
     // sort has finished. Keep only this buffer across retries.
@@ -355,6 +355,39 @@ PhCuLink64ContractDestroy(
         (void)Link64ReleaseBuffer(&Contract->Storage);
         free(Contract);
     }
+}
+
+//
+// The worker must report a release failure even after a winning draw.
+// Keep the allocation records available to Destroy during rundown.
+//
+
+EXTERN_C
+HOST
+HRESULT
+GraphCuReleaseLink64V1(
+    _Inout_ PPH_CU_LINK64_RETRY Retry
+    )
+{
+    PLINK64_CONTRACTION Contract = (PLINK64_CONTRACTION)Retry->State;
+    HRESULT Result;
+
+    if (Contract) {
+        Contract->Prepared = FALSE;
+        Result = Link64ReleaseBuffer(&Contract->Temporary);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        Result = Link64ReleaseBuffer(&Contract->Storage);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        free(Contract);
+        Retry->State = nullptr;
+    }
+    Retry->Draws = 0;
+    Retry->Verdict = S_FALSE;
+    return S_OK;
 }
 
 HOST

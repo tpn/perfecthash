@@ -2545,6 +2545,8 @@ GraphCuTryMonotoneBank(
     }
 }
 
+EXTERN_C PH_CU_RELEASE_LINK64 GraphCuReleaseLink64V1;
+
 //
 // A worker prepares at most one bank at a time. Refresh after a bounded
 // number of retries even if the skew screen missed a difficult bank.
@@ -2599,8 +2601,7 @@ GraphCuPrepareLink64V1(
             return S_OK;
         }
         if (Result == E_OUTOFMEMORY || Result == PH_E_CUDA_OUT_OF_MEMORY) {
-            ReleaseChm02Retry(Retry);
-            return S_OK;
+            return GraphCuReleaseLink64V1(Retry);
         }
         if (FAILED(Result)) {
             return Result;

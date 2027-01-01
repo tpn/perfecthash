@@ -155,6 +155,20 @@ EnterChm02SolvingLoop(
         return (IsChm02WorkerError(Graph, Result) ?
                 Result : PH_E_CUDA_DRIVER_API_CALL_FAILED);
     }
+    //
+    // No more draws will use this workspace. Release it with the
+    // primary still current, before an idle pool can stage new keys.
+    // On failure leave the state for rundown, as for a failed solve.
+    //
+
+    if (DeviceContext->Retry.State && Runtime->ReleaseLink64 &&
+        !IsChm02WorkerError(Graph, Result)) {
+        HRESULT Release = Runtime->ReleaseLink64(&DeviceContext->Retry);
+
+        if (FAILED(Release)) {
+            Result = Release;
+        }
+    }
     if (FAILED(PopChm02Context(DeviceContext, &Worker))) {
         RestoreChm02WorkerFrame(&Worker);
         if (!IsChm02WorkerError(Graph, Result)) {

@@ -16,6 +16,7 @@ Abstract:
 --*/
 
 #include <cuda_runtime.h>
+#include <thread>
 #include <cstdio>
 #include <cstring>
 
@@ -173,6 +174,8 @@ CheckReprepare(
     PVOID State = nullptr;
     PVOID Original;
     BOOLEAN Solved;
+    HRESULT Build;
+    HRESULT Prepare;
 
     Changed.NumberOfKeys = 0;
     CHECK(PhCuLink64ContractReprepare(&Changed, &State) == E_INVALIDARG);
@@ -188,8 +191,18 @@ CheckReprepare(
     CHECK(CheckDraw(State, &Request, &Solved) == 0 && Solved);
 
     //
-    // A rejected refresh invalidates even the previously valid request.
+    // A thread without a current context cannot borrow the workspace.
+    // A rejected refresh also invalidates it on the original thread.
     //
+
+    std::thread([&]() {
+        Build = PhCuLink64ContractBuild(State, &Request, &Status);
+        Prepare = PhCuLink64ContractReprepare(&Request, &State);
+    }).join();
+    CHECK(Build == E_INVALIDARG && Prepare == E_INVALIDARG);
+    CHECK(State == Original);
+    CHECK(PhCuLink64ContractBuild(State, &Request, &Status) == E_INVALIDARG);
+    CHECK(PhCuLink64ContractReprepare(&Request, &State) == S_OK);
 
     Changed = Request;
     Changed.NumberOfKeys = Request.NumberOfKeys - 1;

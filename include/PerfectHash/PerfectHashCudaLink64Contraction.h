@@ -44,9 +44,11 @@ PhCuLink64ContractPrepare(
 
 //
 // To solve repeatedly, start with *State = NULL and use Reprepare in
-// place of Prepare. Keep the same current context, stream, immutable
-// partition set, graph shape and hash. Keys and seeds may change between
-// preparations. Finish any queued work before starting another solve.
+// place of Prepare. Bind a CUDA context on the calling thread before
+// Reprepare or Build, e.g. with cudaSetDevice. Keep the same context,
+// stream, immutable partition set, graph shape and hash throughout.
+// Keys and seeds may change between preparations. Finish any queued
+// work before starting another solve.
 //
 // Reprepare retains both the pair and sort allocations until Destroy.
 // Only S_OK permits Build. S_FALSE keeps the scratch for a redraw. An

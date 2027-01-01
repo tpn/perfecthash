@@ -554,6 +554,9 @@ CreateCuRuntimeContext(
     CuRuntimeContext->PrepareLink64 = (PPH_CU_PREPARE_LINK64)(
         GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuPrepareLink64V1")
     );
+    CuRuntimeContext->ReleaseLink64 = (PPH_CU_RELEASE_LINK64)(
+        GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuReleaseLink64V1")
+    );
     CuRuntimeContext->LaunchWideBatch = (PPH_CU_LAUNCH_BATCH)(
         GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuBatchV2")
     );
@@ -575,6 +578,9 @@ CreateCuRuntimeContext(
     CuRuntimeContext->PrepareLink64 = (PPH_CU_PREPARE_LINK64)(
         dlsym(Cu->PerfectHashCudaModule, "GraphCuPrepareLink64V1")
     );
+    CuRuntimeContext->ReleaseLink64 = (PPH_CU_RELEASE_LINK64)(
+        dlsym(Cu->PerfectHashCudaModule, "GraphCuReleaseLink64V1")
+    );
     CuRuntimeContext->LaunchWideBatch = (PPH_CU_LAUNCH_BATCH)(
         dlsym(Cu->PerfectHashCudaModule, "GraphCuBatchV2")
     );
@@ -590,6 +596,7 @@ CreateCuRuntimeContext(
                   "GraphCuSearchFixedSeed1Contraction")
         );
     if (!CuRuntimeContext->GetLocality || !CuRuntimeContext->PrepareLink64 ||
+        !CuRuntimeContext->ReleaseLink64 ||
         !CuRuntimeContext->LaunchWideBatch ||
         !CuRuntimeContext->LaunchShardBatch ||
         !CuRuntimeContext->RankSubset ||
