@@ -26,12 +26,12 @@ $$
 \text{OrderedKeys}[\text{Index}(k)] = k
 $$
 
-At query time, compute `Slot = Index(Query)`, compare `OrderedKeys[Slot] == Query` at the **original** key width, and return `Slot` (or `SlotToRowId[Slot]`) on match and **`UINT32_MAX`** (`0xFFFFFFFFu`) on mismatch.
+At query time, compute `Slot = Index(Query)`. Reject slots outside `[0, N)` before reading a stored key or row. For an in-range slot, compare `OrderedKeys[Slot] == Query` at the **original** key width, and return `Slot` (or `SlotToRowId[Slot]`) on match and **`UINT32_MAX`** (`0xFFFFFFFFu`) on mismatch.
 
 ::: {.callout-warning}
 ## Slot order vs. input order
 - For **sorted CHM** tables (`Chm01`/`Chm02` without re-ordering), `Index(k)` preserves the input array rank (`0..N-1`), so `OrderedKeys` equals your sorted build keys array.
-- For **`CompactPilot`** (`PilotMphf`), slots in `[0, N)` are assigned by bucket-pilot placement and **differ** from input array order! Always populate `OrderedKeys` by scattering each build key `k = InputKeys[row]` into `Slot = Index(k)`:
+- For **`CompactPilot`** (`PilotMphf`), slots in `[0, N)` are assigned by bucket-pilot placement and **differ** from input array order. Always populate `OrderedKeys` by scattering each build key `k = InputKeys[row]` into `Slot = Index(k)`:
   ```c
   OrderedKeys[Slot] = InputKeys[Row];
   SlotToRowId[Slot] = (uint32_t)Row;
@@ -70,12 +70,29 @@ int32_t Hr = PhOnlineJitLookupExact64(
 );
 ```
 
+### Why mixed hits and misses matter
+
+With a random mix of hits and misses, a branch on each tag comparison is hard
+to predict. When filtering by range or tag, `PhOnlineJitLookupExact32` and
+`PhOnlineJitLookupExact64` use a 32-bit selection vector for each block of up
+to 32 probes. Each check sets a bit for a surviving probe without branching
+on the result. Only survivors need full key comparisons. A matching tag
+alone never proves membership. For tagged tables with up to 16,384 slots,
+the lookup skips the extra passes that prefetch tags and verification
+records. Untagged `CompactPilot` skips filtering because every slot is in
+range. Keep the output separate from the probe keys and all verifier arrays.
+
+This approach draws on Ashton Six's [*A Hash Table for Data-Intensive Work*](https://consurgent.net/blog/2026-12-31-a-hash-table-for-data-intensive-work/)
+(IkeaHT, Consurgent, December 2026) and Kenneth A. Ross's
+[*Selection Conditions in Main Memory*](https://www.cs.columbia.edu/~kar/pubsk/selcondsTODS.pdf)
+(2004).
+
 ### Choosing among the three `PH_ONLINE_JIT_VERIFY` layouts
 
 | `PH_ONLINE_JIT_VERIFY` fields populated | What `OutRows[i]` receives on hit | Best memory trade-off |
 |---|---|---|
 | `Keys` only (`Rows = NULL`, `Entries = NULL`) | `Slot` (`0..N-1`) | Lowest memory ($4N$ or $8N$ bytes); ideal when payload arrays are already stored in slot order |
-| `Keys` + `Rows` (`Entries = NULL`) | `Rows[Slot]` (original input ordinal) | Best when **most queries miss**, Especially with `Tags = PH_ONLINE_JIT_TAG8(K)`—`Rows[Slot]` is touched only after `Keys[Slot]` matches |
+| `Keys` + `Rows` (`Entries = NULL`) | `Rows[Slot]` (original input ordinal) | Use an existing slot-to-row map without repacking keys and rows into entries |
 | `Entries` only (`PH_ONLINE_JIT_ENTRY32` / `ENTRY64`) | `Entries[Slot].Row` | Best when **most queries hit**: interleaved `{Key, Row}` occupies a single cache line instead of two separate arrays |
 
 For single 64-bit scalar queries without batch setup, `PhOnlineJitFind64(Table, Key, OrderedKeys, &Index)` performs an immediate checked lookup and writes `UINT32_MAX` on miss.

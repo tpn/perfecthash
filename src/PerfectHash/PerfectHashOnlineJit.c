@@ -5989,6 +5989,8 @@ PhIndex64BatchInternal(
 
 #define PH_LOOKUP_BLOCK_SIZE 32u
 
+C_ASSERT(PH_LOOKUP_BLOCK_SIZE == 32);
+
 typedef struct _PH_LOOKUP_BLOCK {
     SIZE_T Offset;
     SIZE_T Count;
@@ -6000,6 +6002,8 @@ typedef struct _PH_LOOKUP_BLOCK {
         } Chm;
     } Pending;
     uint32_t Slots[PH_LOOKUP_BLOCK_SIZE];
+    uint32_t Selection;
+    uint32_t Reserved;
 } PH_LOOKUP_BLOCK, *PPH_LOOKUP_BLOCK;
 
 static
@@ -6107,6 +6111,26 @@ PhLookupKey(
                   ((const uint32_t *)Keys)[Index];
 }
 
+//
+// For small tagged tables, even 16-byte records plus tags occupy at
+// most 272 KiB. Skip the extra passes over slots for these arrays.
+//
+
+#define PH_LOOKUP_SMALL_TAGGED_SLOTS (16u * 1024u)
+
+//
+// Ashton Six, "A Hash Table for Data-Intensive Work" (IkeaHT, Consurgent,
+// December 2026), describes the cost of unpredictable mixed hits and misses.
+// https://consurgent.net/blog/2026-12-31-a-hash-table-for-data-intensive-work/
+//
+// Apply Kenneth A. Ross's selection technique (Selection Conditions in Main
+// Memory, 2004). A 32-probe window fits its selection vector in one word.
+// Set one bit per candidate without branching on the range or tag test.
+// For a mixed block, preset the disjoint output to misses and visit only
+// set bits in probe order. Full blocks can use sequential probes directly.
+// A matching tag still requires a full key comparison.
+//
+
 FORCEINLINE
 VOID
 PhPrefetchLookupTags(
@@ -6117,28 +6141,98 @@ PhPrefetchLookupTags(
 {
     SIZE_T Index;
 
+    if (Verify->NumberOfSlots <= PH_LOOKUP_SMALL_TAGGED_SLOTS) {
+        return;
+    }
+
     for (Index = 0; Index < Count; Index++) {
         uint32_t Slot = Slots[Index];
+        uint32_t SafeSlot = Slot < Verify->NumberOfSlots ? Slot : 0;
 
-        if (Slot < Verify->NumberOfSlots) {
-            PH_JIT_PREFETCH_L1(&Verify->Tags[Slot]);
-        }
+        PH_JIT_PREFETCH_L1(&Verify->Tags[SafeSlot]);
     }
 }
 
+//
+// Warm and retire only see nonempty blocks. Shift by 0..31, including
+// a zero shift for a full block. CompactPilot always remaps into range,
+// so its untagged windows need no selection pass.
+//
+
+FORCEINLINE
+uint32_t
+PhAllLookupSlots(
+    _In_ SIZE_T Count
+    )
+{
+    return UINT32_MAX >> (PH_LOOKUP_BLOCK_SIZE - Count);
+}
+
 static
-VOID
+uint32_t
 PhWarmLookupSlots(
     _In_ const PH_ONLINE_JIT_VERIFY *Verify,
     _In_ const VOID *Keys,
     _In_ BOOLEAN Wide,
+    _In_ BOOLEAN Pilot,
     _In_ SIZE_T Count,
-    _Inout_updates_(Count) uint32_t *Slots
+    _In_reads_(Count) const uint32_t *Slots
     )
 {
     SIZE_T Index;
     SIZE_T Stride;
+    uint32_t All;
+    uint32_t Mask;
+    uint32_t Pending;
     const BYTE *Base;
+
+    All = PhAllLookupSlots(Count);
+    Mask = 0;
+    if (Verify->Tags && Pilot) {
+        //
+        // The same remap guarantee that lets us skip selection without
+        // tags also makes every tag index valid here.
+        //
+
+        for (Index = 0; Index < Count; Index++) {
+            uint32_t Slot = Slots[Index];
+            uint64_t Key = PhLookupKey(Keys, Index, Wide);
+            uint32_t Keep = Verify->Tags[Slot] == PH_ONLINE_JIT_TAG8(Key);
+
+            Mask |= Keep << Index;
+        }
+    } else if (Verify->Tags) {
+        for (Index = 0; Index < Count; Index++) {
+            uint32_t Slot = Slots[Index];
+            uint32_t Keep = Slot < Verify->NumberOfSlots;
+            uint32_t SafeSlot = Slot & (0u - Keep);
+            uint64_t Key = PhLookupKey(Keys, Index, Wide);
+
+#if defined(__aarch64__) && defined(__GNUC__) && !defined(__clang__)
+            //
+            // GCC 13.3 targeting Neoverse can drop even the arithmetic
+            // clamp when Keep also masks the result. Make the clamped
+            // index opaque before the load. This emits no instruction.
+            //
+
+            __asm__("" : "+r"(SafeSlot));
+#endif
+            Keep &= (uint32_t)(Verify->Tags[SafeSlot] ==
+                               PH_ONLINE_JIT_TAG8(Key));
+            Mask |= Keep << Index;
+        }
+    } else if (Pilot) {
+        Mask = All;
+    } else {
+        for (Index = 0; Index < Count; Index++) {
+            Mask |= (uint32_t)(Slots[Index] < Verify->NumberOfSlots) << Index;
+        }
+    }
+
+    if (Verify->Tags &&
+        Verify->NumberOfSlots <= PH_LOOKUP_SMALL_TAGGED_SLOTS) {
+        return Mask;
+    }
 
     if (Verify->Entries) {
         Base = Verify->Entries;
@@ -6149,28 +6243,59 @@ PhWarmLookupSlots(
         Stride = Wide ? sizeof(uint64_t) : sizeof(uint32_t);
     }
 
-    for (Index = 0; Index < Count; Index++) {
-        uint32_t Slot;
-
-        Slot = Slots[Index];
-        if (Slot >= Verify->NumberOfSlots) {
-            Slots[Index] = UINT32_MAX;
-            continue;
+    if (Mask == All) {
+        for (Index = 0; Index < Count; Index++) {
+            PH_JIT_PREFETCH_L1(Base + Stride * Slots[Index]);
         }
-        if (Verify->Tags) {
-            uint64_t Key;
-
-            Key = PhLookupKey(Keys, Index, Wide);
-            if (Verify->Tags[Slot] != PH_ONLINE_JIT_TAG8(Key)) {
-                Slots[Index] = UINT32_MAX;
-                continue;
+        if (Verify->Rows) {
+            for (Index = 0; Index < Count; Index++) {
+                PH_JIT_PREFETCH_L1(&Verify->Rows[Slots[Index]]);
             }
         }
-        PH_JIT_PREFETCH_L1(Base + Stride * Slot);
-        if (Verify->Rows) {
+    } else if (Verify->Rows) {
+        for (Pending = Mask; Pending; Pending &= Pending - 1u) {
+            uint32_t Slot = Slots[PhTrailingZeros32NonZero(Pending)];
+
+            PH_JIT_PREFETCH_L1(Base + Stride * Slot);
             PH_JIT_PREFETCH_L1(&Verify->Rows[Slot]);
         }
+    } else {
+        for (Pending = Mask; Pending; Pending &= Pending - 1u) {
+            uint32_t Slot = Slots[PhTrailingZeros32NonZero(Pending)];
+
+            PH_JIT_PREFETCH_L1(Base + Stride * Slot);
+        }
     }
+    return Mask;
+}
+
+FORCEINLINE
+uint32_t
+PhVerifyLookupSlot(
+    _In_ const PH_ONLINE_JIT_VERIFY *Verify,
+    _In_ BOOLEAN Wide,
+    _In_ uint32_t Slot,
+    _In_ uint64_t Key
+    )
+{
+    uint32_t Row;
+    uint64_t Stored;
+
+    if (!Verify->Entries) {
+        Stored = PhLookupKey(Verify->Keys, Slot, Wide);
+        Row = Verify->Rows ? Verify->Rows[Slot] : Slot;
+    } else if (Wide) {
+        const PH_ONLINE_JIT_ENTRY64 *Entries = Verify->Entries;
+
+        Stored = Entries[Slot].Key;
+        Row = Entries[Slot].Row;
+    } else {
+        const PH_ONLINE_JIT_ENTRY32 *Entries = Verify->Entries;
+
+        Stored = Entries[Slot].Key;
+        Row = Entries[Slot].Row;
+    }
+    return Row | (0u - (uint32_t)(Stored != Key));
 }
 
 static
@@ -6181,38 +6306,27 @@ PhRetireLookupSlots(
     _In_ BOOLEAN Wide,
     _In_ SIZE_T Count,
     _In_reads_(Count) const uint32_t *Slots,
+    _In_ uint32_t Mask,
     _Out_writes_(Count) uint32_t *Rows
     )
 {
     SIZE_T Index;
 
-    for (Index = 0; Index < Count; Index++) {
-        uint32_t Slot;
-        uint32_t Row;
-        uint64_t Key;
-        uint64_t Stored;
+    if (Mask == PhAllLookupSlots(Count)) {
+        for (Index = 0; Index < Count; Index++) {
+            uint64_t Key = PhLookupKey(Keys, Index, Wide);
 
-        Slot = Slots[Index];
-        if (Slot == UINT32_MAX) {
-            Rows[Index] = UINT32_MAX;
-            continue;
+            Rows[Index] = PhVerifyLookupSlot(Verify, Wide, Slots[Index], Key);
         }
-        Key = PhLookupKey(Keys, Index, Wide);
-        if (!Verify->Entries) {
-            Stored = PhLookupKey(Verify->Keys, Slot, Wide);
-            Row = Verify->Rows ? Verify->Rows[Slot] : Slot;
-        } else if (Wide) {
-            const PH_ONLINE_JIT_ENTRY64 *Entries = Verify->Entries;
+    } else {
+        memset(Rows, 0xff, Count * sizeof(*Rows));
+        while (Mask) {
+            uint32_t Probe = PhTrailingZeros32NonZero(Mask);
+            uint64_t Key = PhLookupKey(Keys, Probe, Wide);
 
-            Stored = Entries[Slot].Key;
-            Row = Entries[Slot].Row;
-        } else {
-            const PH_ONLINE_JIT_ENTRY32 *Entries = Verify->Entries;
-
-            Stored = Entries[Slot].Key;
-            Row = Entries[Slot].Row;
+            Mask &= Mask - 1u;
+            Rows[Probe] = PhVerifyLookupSlot(Verify, Wide, Slots[Probe], Key);
         }
-        Rows[Index] = Row | (0u - (uint32_t)(Stored != Key));
     }
 }
 
@@ -6282,10 +6396,64 @@ PhVerifyPackedPilot(
 }
 
 //
+// The same one-window lookahead works for separate keys and optional
+// rows. The choice of arrays is constant throughout the chunk.
+//
+
+static
+VOID
+PhVerifyPilotKeys(
+    _In_ const VOID *Keys,
+    _In_ BOOLEAN Wide,
+    _In_ const VOID *Ordered,
+    _In_opt_ const uint32_t *SlotRows,
+    _In_reads_(Count) const uint32_t *Slots,
+    _In_ SIZE_T Count,
+    _Out_writes_(Count) uint32_t *Rows
+    )
+{
+    SIZE_T Index;
+    SIZE_T Width;
+    const BYTE *Base;
+
+    Base = Ordered;
+    Width = Wide ? sizeof(uint64_t) : sizeof(uint32_t);
+    for (Index = 0; Index < min(Count, PH_LOOKUP_BLOCK_SIZE); Index++) {
+        PH_JIT_PREFETCH_L1(Base + Width * Slots[Index]);
+        if (SlotRows) {
+            PH_JIT_PREFETCH_L1(&SlotRows[Slots[Index]]);
+        }
+    }
+    for (Index = 0; Index + PH_LOOKUP_BLOCK_SIZE < Count; Index++) {
+        uint32_t Ahead = Slots[Index + PH_LOOKUP_BLOCK_SIZE];
+        uint32_t Slot = Slots[Index];
+        uint32_t Row;
+        uint64_t Key;
+        uint64_t Stored;
+
+        PH_JIT_PREFETCH_L1(Base + Width * Ahead);
+        if (SlotRows) {
+            PH_JIT_PREFETCH_L1(&SlotRows[Ahead]);
+        }
+        Key = PhLookupKey(Keys, Index, Wide);
+        Stored = PhLookupKey(Ordered, Slot, Wide);
+        Row = SlotRows ? SlotRows[Slot] : Slot;
+        Rows[Index] = Row | (0u - (uint32_t)(Stored != Key));
+    }
+    for (; Index < Count; Index++) {
+        uint32_t Slot = Slots[Index];
+        uint64_t Key = PhLookupKey(Keys, Index, Wide);
+        uint64_t Stored = PhLookupKey(Ordered, Slot, Wide);
+        uint32_t Row = SlotRows ? SlotRows[Slot] : Slot;
+
+        Rows[Index] = Row | (0u - (uint32_t)(Stored != Key));
+    }
+}
+
+//
 // Keep the native producer's batch schedule. Each chunk starts with two
-// windows of tags and one window of verifier records in flight. Warm
-// normalizes out-of-range CHM slots and failed tags to the miss sentinel
-// before retire can touch any verifier record.
+// windows of tags and one window of verifier records in flight. Save the
+// next selection before retiring the current window.
 //
 
 static
@@ -6300,6 +6468,7 @@ PhLookupCompiledBatch(
     )
 {
     uint32_t Slots[512];
+    uint32_t Selection;
     SIZE_T Offset;
     BOOLEAN Wide;
 
@@ -6334,13 +6503,18 @@ PhLookupCompiledBatch(
 
         //
         // CompactPilot remaps every overflow slot into range, including
-        // unoccupied ones. Keep its untagged packed loop branch-free
-        // with respect to the slot and the verifier layout.
+        // unoccupied ones. Select the untagged layout once per chunk
+        // and verify every slot without branching on the comparison.
         //
 
-        if (Table->PilotTable && Verify->Entries && !Verify->Tags) {
-            PhVerifyPackedPilot(Input, Wide, Verify->Entries, Slots,
-                                Length, Rows + Offset);
+        if (Table->PilotTable && !Verify->Tags) {
+            if (Verify->Entries) {
+                PhVerifyPackedPilot(Input, Wide, Verify->Entries, Slots,
+                                    Length, Rows + Offset);
+            } else {
+                PhVerifyPilotKeys(Input, Wide, Verify->Keys, Verify->Rows,
+                                  Slots, Length, Rows + Offset);
+            }
         } else {
             const BYTE *Probes = Input;
 
@@ -6349,11 +6523,16 @@ PhLookupCompiledBatch(
                                      Slots,
                                      min(Length, 2 * PH_LOOKUP_BLOCK_SIZE));
             }
-            PhWarmLookupSlots(Verify, Input, Wide,
-                              min(Length, PH_LOOKUP_BLOCK_SIZE), Slots);
+            Selection = PhWarmLookupSlots(Verify,
+                                          Input,
+                                          Wide,
+                                          Table->PilotTable != NULL,
+                                          min(Length, PH_LOOKUP_BLOCK_SIZE),
+                                          Slots);
             for (Index = 0; Index < Length; Index += PH_LOOKUP_BLOCK_SIZE) {
                 SIZE_T Ahead = Index + PH_LOOKUP_BLOCK_SIZE;
                 SIZE_T Tag = Ahead + PH_LOOKUP_BLOCK_SIZE;
+                uint32_t NextSelection = 0;
 
                 if (Verify->Tags && Tag < Length) {
                     PhPrefetchLookupTags(
@@ -6363,10 +6542,11 @@ PhLookupCompiledBatch(
                     );
                 }
                 if (Ahead < Length) {
-                    PhWarmLookupSlots(
+                    NextSelection = PhWarmLookupSlots(
                         Verify,
                         Probes + Ahead * Width,
                         Wide,
+                        Table->PilotTable != NULL,
                         min(Length - Ahead, PH_LOOKUP_BLOCK_SIZE),
                         Slots + Ahead
                     );
@@ -6376,7 +6556,9 @@ PhLookupCompiledBatch(
                                     Wide,
                                     min(Length - Index, PH_LOOKUP_BLOCK_SIZE),
                                     Slots + Index,
+                                    Selection,
                                     Rows + Offset + Index);
+                Selection = NextSelection;
             }
         }
         Offset += Length;
@@ -6403,6 +6585,7 @@ PhLookupBatch(
     SIZE_T Next;
     SIZE_T Done;
     SIZE_T Head;
+    SIZE_T RingMask;
 
     if (!Table || Count > SIZE_MAX / Width ||
         (Count && (!Keys || !Rows || !Verify))) {
@@ -6450,7 +6633,7 @@ PhLookupBatch(
         return S_OK;
     }
     if (Verify->SizeOfStruct < sizeof(*Verify) || Verify->Reserved != 0 ||
-        Verify->NumberOfSlots != NumberOfSlots ||
+        !NumberOfSlots || Verify->NumberOfSlots != NumberOfSlots ||
         (Verify->Keys != NULL) == (Verify->Entries != NULL) ||
         (Verify->Entries && Verify->Rows)) {
         return E_INVALIDARG;
@@ -6465,6 +6648,12 @@ PhLookupBatch(
         Ring[Head].Count = 0;
     }
 
+    //
+    // A single block has nothing to overlap. Map every stage to the
+    // same entry and run them in order without draining the ring.
+    //
+
+    RingMask = Count <= PH_LOOKUP_BLOCK_SIZE ? 0u : 3u;
     Next = Done = Head = 0;
     while (Done < Count) {
         PPH_LOOKUP_BLOCK Input;
@@ -6473,9 +6662,9 @@ PhLookupBatch(
         PPH_LOOKUP_BLOCK Retire;
 
         Input = &Ring[Head];
-        Resolve = &Ring[(Head + 3u) & 3u];
-        Warm = Verify->Tags ? &Ring[(Head + 2u) & 3u] : Resolve;
-        Retire = &Ring[(Head + (Verify->Tags ? 1u : 2u)) & 3u];
+        Resolve = &Ring[(Head + 3u) & RingMask];
+        Warm = Verify->Tags ? &Ring[(Head + 2u) & RingMask] : Resolve;
+        Retire = &Ring[(Head + (Verify->Tags ? 1u : 2u)) & RingMask];
         Head = (Head + 1u) & 3u;
 
         Input->Count = min(Count - Next, PH_LOOKUP_BLOCK_SIZE);
@@ -6514,11 +6703,14 @@ PhLookupBatch(
             }
         }
         if (Warm->Count) {
-            PhWarmLookupSlots(Verify,
-                              (const BYTE *)Keys + Warm->Offset * Width,
-                              Wide,
-                              Warm->Count,
-                              Warm->Slots);
+            Warm->Selection = PhWarmLookupSlots(
+                Verify,
+                (const BYTE *)Keys + Warm->Offset * Width,
+                Wide,
+                Pilot != NULL,
+                Warm->Count,
+                Warm->Slots
+            );
         }
         if (Retire->Count) {
             PhRetireLookupSlots(Verify,
@@ -6526,6 +6718,7 @@ PhLookupBatch(
                                 Wide,
                                 Retire->Count,
                                 Retire->Slots,
+                                Retire->Selection,
                                 Rows + Done);
             Done += Retire->Count;
         }
