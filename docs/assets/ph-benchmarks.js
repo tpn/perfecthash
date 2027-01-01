@@ -1346,8 +1346,15 @@
         .filter((t) => t.llvm_warm_us > 0 && t.rawdog_warm_us > 0)
         .map((t) => t.llvm_warm_us / t.rawdog_warm_us);
       const llvmRatioHtml = llvmRatios.length
-        ? `${Math.round(Math.min(...llvmRatios))}\u00d7\u2013${Math.round(Math.max(...llvmRatios))}\u00d7 faster than LLVM`
+        ? `${Math.round(Math.min(...llvmRatios))}\u00d7\u2013${Math.round(Math.max(...llvmRatios))}\u00d7 faster than LLVM across paired CPUs`
         : "orders of magnitude faster than LLVM";
+      const rawdogSimdVals = data.scalar_jit.tiers
+        .map((t) => t.rawdog_simd_ns)
+        .filter((v) => v != null && v > 0)
+        .sort((a, b) => a - b);
+      const rawdogMinHtml = rawdogSimdVals.length
+        ? `down to <code>${fmtNum(rawdogSimdVals[0], 3)} ns/key</code>`
+        : "sub-nanosecond lookup";
 
       return `
         <div class="phb-section-intro">
@@ -1362,7 +1369,7 @@
             <div class="phb-card-hdr">
               <div>
                 <h3 class="phb-card-title">Compile Time vs. Lookup Latency Pareto (Log-X)</h3>
-                <p class="phb-card-sub">Bottom-left is optimal. <code>RawDog</code> hits AOT-class lookup speed (<code>0.42\u20130.68 ns/key</code>) while compiling ${llvmRatioHtml} and 4,000\u00d7+ faster than <code>cc</code>.</p>
+                <p class="phb-card-sub">Bottom-left is optimal. <code>RawDog</code> hits AOT-class lookup speed (${rawdogMinHtml}) while compiling ${llvmRatioHtml} and 4,000\u00d7+ faster than <code>cc</code>.</p>
               </div>
             </div>
             ${renderScatterChart(paretoPts, {

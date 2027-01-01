@@ -22,7 +22,7 @@
 - Cache-line & GPU-sector graph search: `--FindBestGraph` ([Cache-Locality Search](https://perfecthash.trent.me/user-guide/cache-locality/))
 - Definitions of K* (break-even pass count), bpk, CHM peeling, CompactPilot, RawDog JIT, and SOTA baselines: [Glossary & Notation](https://perfecthash.trent.me/glossary/)
 - 1960-2026 perfect hashing & fast hash function literature, 107 primary PDFs, OpenAlex citation lineage, CMPH/nbperf code autopsies, heat-mapped SOTA benchmarks, 15 novel PerfectHash contributions, and candid SOTA engineering boundaries: [Research, Lineage & Novel Contributions](https://perfecthash.trent.me/research/)
-- Cross-architecture CPU leaderboards (21 platforms), SIMD/HashKeys scaling, multi-core & multi-GPU solving, 15-GPU CUDA CompactPilot vs. cuco::static_map crossovers, head-to-head SOTA matrices, candid engineering boundaries, and 15 workload comparisons including Windows unwind lookup. [Benchmarks & SOTA Performance Explorer](https://perfecthash.trent.me/benchmarks/)
+- Cross-architecture CPU leaderboards (26 platforms), SIMD/HashKeys scaling, multi-core & multi-GPU solving, 15-GPU CUDA CompactPilot vs. cuco::static_map crossovers, head-to-head SOTA matrices, candid engineering boundaries, and 15 workload comparisons including Windows unwind lookup. [Benchmarks & SOTA Performance Explorer](https://perfecthash.trent.me/benchmarks/)
 - Engineering dispatches, deep-dive autopsies, and multi-agent retrospectives: [PerfectHash Engineering Blog](https://perfecthash.trent.me/blog/)
 
 ## Guide Chapters
@@ -755,24 +755,24 @@ FastRange accepts up to 2,000,000,000 distinct keys per table. Power-of-two layo
 
 ## Benchmarks & SOTA Performance Summary (`/benchmarks/`)
 
-Primed from `tpn/perfecthash-benchmarks` (`0749ebba`, 21 CPU platform/OS profiles, 15 NVIDIA GPUs) and the canonical PerfectHash SOTA & Use-Case dataset.
+Primed from `tpn/perfecthash-benchmarks` (`e613ccfb`, 26 CPU platform/OS profiles, 15 NVIDIA GPUs) and the canonical PerfectHash SOTA & Use-Case dataset.
 
 ### Top CPU 31K Lookup Leaderboard (128 KiB Table)
 
 | Rank | CPU / Platform | OS | Best ns/key | Gkeys/s | Winning Tier | HashKeys Gkeys/s | CompactPilot 31K ns |
 |---|---|---|---:|---:|---|---:|---:|
-| 1 | AMD EPYC 9575F | Linux | 0.417 | 2.40 | RawDog_SIMD (MultiplyShiftRX) | 24.18 | 1.322 |
-| 2 | Intel Core i9-14900K | Windows | 0.426 | 2.35 | AOT_CPP_Native_Scalar (Mulshrolate2RX) | 9.87 | 1.524 |
-| 3 | Apple M1 | macOS | 0.472 | 2.12 | RawDog_SIMD (MultiplyShiftRX) | 9.25 | 2.555 |
-| 4 | NVIDIA RTX N1X (ARM Cortex-X925) | Windows | 0.492 | 2.03 | AOT_CPP_Portable_Scalar (MultiplyShiftRX) | 7.65 | 2.170 |
-| 5 | ARM Cortex-X925 (GB10) | Linux | 0.504 | 1.98 | RawDog_SIMD (MultiplyShiftRX) | 12.67 | 2.394 |
-| 6 | Intel Xeon Platinum 8570 | Linux | 0.587 | 1.70 | AOT_Rust_Inline (MultiplyXorShiftMultiplyRX) | 10.91 | 2.165 |
-| 7 | Intel Xeon Platinum 8568CXL | Linux | 0.620 | 1.61 | RawDog_SIMD (MultiplyShiftRX) | 8.48 | 2.155 |
-| 8 | AMD Ryzen Threadripper PRO 7975WX | Windows | 0.622 | 1.61 | RawDog_SIMD (MultiplyXorShiftMultiplyRX) | 17.63 | 1.268 |
-| 9 | Intel Xeon 6980P | Linux | 0.640 | 1.56 | RawDog_SIMD (MultiplyShiftRX) | 7.19 | 2.029 |
-| 10 | NVIDIA Grace (ARM Neoverse-V2) | Linux | 0.664 | 1.51 | RawDog_SIMD (MultiplyShiftRX) | 7.72 | 2.868 |
-| 11 | NVIDIA Grace (ARM Neoverse-V2) | WSL2 | 0.676 | 1.48 | RawDog_SIMD (MultiplyShiftRX) | 6.05 | 3.145 |
-| 12 | NVIDIA Grace (ARM Neoverse-V2) | Windows | 0.676 | 1.48 | RawDog_SIMD (MultiplyShiftRX) | 5.94 | 3.426 |
+| 1 | Apple M4 Pro | macOS | 0.321 | 3.12 | AOT_CPP_Portable_Scalar (MultiplyShiftRX) | 12.26 | 1.568 |
+| 2 | Apple M5 | macOS | 0.333 | 3.00 | AOT_CPP_Portable_Scalar (MultiplyShiftR) | 11.22 | 1.703 |
+| 3 | AMD EPYC 9575F | Linux | 0.417 | 2.40 | RawDog_SIMD (MultiplyShiftRX) | 24.18 | 1.322 |
+| 4 | Intel Core i9-14900K | Windows | 0.426 | 2.35 | AOT_CPP_Native_Scalar (Mulshrolate2RX) | 9.87 | 1.524 |
+| 5 | Apple M1 | macOS | 0.472 | 2.12 | RawDog_SIMD (MultiplyShiftRX) | 9.25 | 2.555 |
+| 6 | NVIDIA RTX N1X (ARM Cortex-X925) | Windows | 0.492 | 2.03 | AOT_CPP_Portable_Scalar (MultiplyShiftRX) | 7.65 | 2.170 |
+| 7 | ARM Cortex-X925 (GB10) | Linux | 0.504 | 1.98 | RawDog_SIMD (MultiplyShiftRX) | 12.67 | 2.394 |
+| 8 | AMD Ryzen 9 7950X3D (Freq CCD) | Windows | 0.569 | 1.76 | RawDog_SIMD (MultiplyXorShiftMultiplyRX) | 18.00 | 1.182 |
+| 9 | Intel Xeon Platinum 8570 | Linux | 0.587 | 1.70 | AOT_Rust_Inline (MultiplyXorShiftMultiplyRX) | 10.91 | 2.165 |
+| 10 | Intel Xeon Platinum 8568CXL | Linux | 0.620 | 1.61 | RawDog_SIMD (MultiplyShiftRX) | 8.48 | 2.155 |
+| 11 | AMD Ryzen Threadripper PRO 7975WX | Windows | 0.622 | 1.61 | RawDog_SIMD (MultiplyXorShiftMultiplyRX) | 17.63 | 1.268 |
+| 12 | Apple M3 Pro | macOS | 0.633 | 1.58 | AOT_CPP_Portable_Scalar (MultiplyShiftRX) | 10.76 | 1.887 |
 
 ### Use Cases (`examples/`) Competitor Matchups (Including Where Others Win)
 

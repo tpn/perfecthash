@@ -22,7 +22,7 @@
 - Cache-line & GPU-sector graph search: `--FindBestGraph` ([Cache-Locality Search](https://perfecthash.trent.me/user-guide/cache-locality/))
 - Definitions of K* (break-even pass count), bpk, CHM peeling, CompactPilot, RawDog JIT, and SOTA baselines: [Glossary & Notation](https://perfecthash.trent.me/glossary/)
 - 1960-2026 perfect hashing & fast hash function literature, 107 primary PDFs, OpenAlex citation lineage, CMPH/nbperf code autopsies, heat-mapped SOTA benchmarks, 15 novel PerfectHash contributions, and candid SOTA engineering boundaries: [Research, Lineage & Novel Contributions](https://perfecthash.trent.me/research/)
-- Cross-architecture CPU leaderboards (21 platforms), SIMD/HashKeys scaling, multi-core & multi-GPU solving, 15-GPU CUDA CompactPilot vs. cuco::static_map crossovers, head-to-head SOTA matrices, candid engineering boundaries, and 15 workload comparisons including Windows unwind lookup. [Benchmarks & SOTA Performance Explorer](https://perfecthash.trent.me/benchmarks/)
+- Cross-architecture CPU leaderboards (26 platforms), SIMD/HashKeys scaling, multi-core & multi-GPU solving, 15-GPU CUDA CompactPilot vs. cuco::static_map crossovers, head-to-head SOTA matrices, candid engineering boundaries, and 15 workload comparisons including Windows unwind lookup. [Benchmarks & SOTA Performance Explorer](https://perfecthash.trent.me/benchmarks/)
 - Engineering dispatches, deep-dive autopsies, and multi-agent retrospectives: [PerfectHash Engineering Blog](https://perfecthash.trent.me/blog/)
 
 ## Guide Chapters
