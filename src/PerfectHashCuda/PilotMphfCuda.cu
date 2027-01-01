@@ -357,6 +357,9 @@ ResolveRemap(
         uint32_t Mask = Word == Boundary ? AllLanes << (Solver.Count & 31) :
                                           AllLanes;
 
+        if ((size_t)(Word + 1) * 32 > Solver.TotalSlots) {
+            Mask &= (1u << (Solver.TotalSlots & 31)) - 1;
+        }
         Bits = ((Solver.Occupied[Word] & Mask) >> Shift) & 15u;
     }
     SCAN(Storage).ExclusiveSum(__popc(Bits), Rank, Total);
@@ -813,6 +816,27 @@ Search(
 }
 
 //
+// Only the immutable group bounds can be read before the predecessor
+// finishes. Let the next grid fetch those while this one processes its
+// buckets. The first proposal follows an ordinary stream-ordered clear.
+//
+
+#if CUDART_VERSION >= 12000 && defined(__NVCC__) && \
+    !defined(__CUDACC_DEBUG__) && !defined(PH_R11_EXPORT)
+#define PH_PILOT_PDL 1
+#endif
+
+__device__ __forceinline__
+void
+BeginRoundPhase()
+{
+#if defined(PH_PILOT_PDL) && __CUDA_ARCH__ == 900
+    cudaGridDependencySynchronize();
+    cudaTriggerProgrammaticLaunchCompletion();
+#endif
+}
+
+//
 // One warp per bucket. All proposals observe the same occupancy and
 // owner snapshot. A smaller claim supersedes earlier rounds without a
 // device-wide clear. Conflicts can only occur within the same part.
@@ -830,9 +854,11 @@ Propose(
     uint32_t Lane = threadIdx.x & 31;
     uint32_t Begin = Solver.Starts[Group];
     uint32_t Count = Solver.Degrees[Group] - Begin;
-    uint32_t End = Count + Solver.Pending[Round];
+    uint32_t End;
     uint32_t Index;
 
+    BeginRoundPhase();
+    End = Count + Solver.Pending[Round];
     for (Index = Block ? blockIdx.x : (uint32_t)(ThreadIndex() >> 5);
          Index < End;
          Index += Block ? gridDim.x : gridDim.x * (blockDim.x >> 5)) {
@@ -920,9 +946,11 @@ Commit(
     )
 {
     uint32_t Count = Solver.Degrees[Group] - Solver.Starts[Group];
-    uint32_t End = Count + Solver.Pending[Round];
+    uint32_t End;
     uint32_t Index;
 
+    BeginRoundPhase();
+    End = Count + Solver.Pending[Round];
     for (Index = (uint32_t)ThreadIndex();
          Index < End;
          Index += gridDim.x * blockDim.x) {
@@ -1258,10 +1286,44 @@ ReadControl(
     return PhPilotCudaSuccess;
 }
 
+template <auto Kernel>
+cudaError_t
+LaunchRoundPhase(
+    _In_ uint32_t Grid,
+    _In_ uint32_t Block,
+    _In_ cudaStream_t Stream,
+    _In_ bool Dependent,
+    _In_ SOLVER Solver,
+    _In_ uint32_t Round,
+    _In_ uint32_t Group
+    )
+{
+#ifdef PH_PILOT_PDL
+    if (Dependent) {
+        cudaLaunchAttribute Attribute = {};
+        cudaLaunchConfig_t Config = {};
+
+        Attribute.id = cudaLaunchAttributeProgrammaticStreamSerialization;
+        Attribute.val.programmaticStreamSerializationAllowed = 1;
+        Config.attrs = &Attribute;
+        Config.numAttrs = 1;
+        Config.stream = Stream;
+        Config.gridDim = dim3(Grid);
+        Config.blockDim = dim3(Block);
+        return cudaLaunchKernelEx(&Config, Kernel, Solver, Round, Group);
+    }
+#else
+    (void)Dependent;
+#endif
+    Kernel<<<Grid, Block, 0, Stream>>>(Solver, Round, Group);
+    return cudaGetLastError();
+}
+
 int32_t
 Solve(
     _In_opt_ DEVICE_BUILD *Device,
     _In_ SOLVER Solver,
+    _In_ bool Dependent,
     _In_ cudaStream_t Stream
     )
 {
@@ -1297,15 +1359,17 @@ Solve(
             Group = 3 - (Round - 14) / 5;
         }
         if (Round > 24 && Pending <= 4096) {
-            Propose<true><<<Pending, Threads, 0, Stream>>>(
-                Solver, Round, Group
-            );
+            CHECK_CUDA(LaunchRoundPhase<Propose<true>>(
+                Pending, Threads, Stream, Dependent, Solver, Round, Group
+            ));
         } else {
-            Propose<false><<<Grid, 128, 0, Stream>>>(Solver, Round, Group);
+            CHECK_CUDA(LaunchRoundPhase<Propose<false>>(
+                Grid, 128, Stream, Dependent && Round, Solver, Round, Group
+            ));
         }
-        CHECK_CUDA(cudaGetLastError());
-        Commit<<<(Grid + 15) / 16, 128, 0, Stream>>>(Solver, Round, Group);
-        CHECK_CUDA(cudaGetLastError());
+        CHECK_CUDA(LaunchRoundPhase<Commit>(
+            (Grid + 15) / 16, 128, Stream, Dependent, Solver, Round, Group
+        ));
         Swap = Solver.Work;
         Solver.Work = Solver.Next;
         Solver.Next = Swap;
@@ -1375,6 +1439,19 @@ Construct(
     uint32_t Status = 0;
     size_t SortBytes = 0;
     void *Scratch = nullptr;
+    bool Dependent = false;
+#ifdef PH_PILOT_PDL
+    cudaFuncAttributes Attributes;
+
+    //
+    // Enable dependent solver launches only for native Hopper code.
+    // A newer GPU may have loaded PTX built for an older architecture
+    // without the device-side dependency instructions.
+    //
+
+    CHECK_CUDA(cudaFuncGetAttributes(&Attributes, Commit));
+    Dependent = Attributes.binaryVersion == 90 && Attributes.ptxVersion == 90;
+#endif
 
     Solver.Count = (uint32_t)Count;
     Solver.Parts = Build.NumParts;
@@ -1482,7 +1559,7 @@ Construct(
             Solver.BeginBucket = First * Solver.Buckets;
             Solver.EndBucket = (std::min)(First + Batch, Solver.Parts) *
                                Solver.Buckets;
-            Status = Solve(Direct, Solver, Stream);
+            Status = Solve(Direct, Solver, Dependent, Stream);
             if (Status != PhPilotCudaSuccess) {
                 break;
             }

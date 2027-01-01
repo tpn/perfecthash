@@ -504,8 +504,8 @@ CheckWide(
 
 //
 // The public builder cannot inject a broken solver bitmap. Exercise the
-// same private kernels directly, with three remap entries and a canary
-// after each output. Bit 31 of the first word is an overflow slot.
+// same private kernels directly. Bit 31 of the first word can hold an
+// overflow. An entirely empty low range forces the dense scatter path.
 //
 
 void
@@ -513,45 +513,60 @@ CheckOccupancy(
     cudaStream_t Stream
     )
 {
+    constexpr uint32_t Dense = 3 * 1024;
     const struct {
+        uint32_t Count;
+        uint32_t Capacity;
         uint32_t First;
         uint32_t Second;
         uint32_t Expected;
     } Cases[] = {
-        {0xfffffffeu, 0, PhPilotCudaSuccess},
-        {0x7ffffffeu, 0, PhPilotCudaInvariantFailed},
-        {0xffffffffu, 3, PhPilotCudaInvariantFailed},
-        {0u, 0, PhPilotCudaInvariantFailed}
+        {31, 3, 0xfffffffeu, 0, PhPilotCudaSuccess},
+        {31, 3, 0x7ffffffeu, 0, PhPilotCudaInvariantFailed},
+        {31, 3, 0x7ffffffeu, 4, PhPilotCudaInvariantFailed},
+        {31, 3, 0xffffffffu, 3, PhPilotCudaInvariantFailed},
+        {31, 3, 0u, 0, PhPilotCudaInvariantFailed},
+        {Dense, Dense, 0, 0, PhPilotCudaSuccess},
+        {Dense, Dense - 1, 0, 0, PhPilotCudaInvariantFailed}
     };
     struct BUFFERS {
         TILE_CONTROL Control[2];
-        TILE_STATE States[2];
-        uint32_t Occupied[2];
+        TILE_STATE States[4];
+        alignas(16) uint32_t Occupied[2 * Dense / 32];
         uint32_t Status;
-        uint32_t Holes[4];
-        uint32_t Remap[4];
+        uint32_t Holes[Dense + 1];
+        uint32_t Remap[Dense + 1];
     };
     BUFFERS *Device;
     SOLVER Solver = {};
 
     CHECK_CUDA(cudaMalloc(&Device, sizeof(*Device)));
-    Solver.Count = 31;
-    Solver.TotalSlots = 34;
     Solver.Status = &Device->Status;
     Solver.Occupied = Device->Occupied;
     for (const auto &Case : Cases) {
         BUFFERS Host = {};
+        uint32_t Tiles = Case.Count == Dense ? 3 : 1;
+        uint32_t Index;
 
+        Solver.Count = Case.Count;
+        Solver.TotalSlots = Case.Count + Case.Capacity;
         Host.Occupied[0] = Case.First;
         Host.Occupied[1] = Case.Second;
-        Host.Holes[3] = Host.Remap[3] = UINT32_MAX;
+        if (Case.Count == Dense) {
+            for (Index = 0; Index < Case.Capacity; Index++) {
+                uint32_t Slot = Dense + Index;
+
+                Host.Occupied[Slot >> 5] |= 1u << (Slot & 31);
+            }
+        }
+        Host.Holes[Case.Capacity] = Host.Remap[Case.Capacity] = UINT32_MAX;
         CHECK_CUDA(cudaMemcpyAsync(Device, &Host, sizeof(Host),
                                    cudaMemcpyHostToDevice, Stream));
         CompactHoles<<<1, Threads, 0, Stream>>>(
             Solver, Device->Control, Device->States, Device->Holes
         );
         CHECK_CUDA(cudaGetLastError());
-        ResolveRemap<<<1, Threads, 0, Stream>>>(
+        ResolveRemap<<<Tiles, Threads, 0, Stream>>>(
             Solver, Device->Control + 1, Device->States + 1,
             &Device->Control[0].Total, Device->Holes, Device->Remap
         );
@@ -560,7 +575,14 @@ CheckOccupancy(
                                    cudaMemcpyDeviceToHost, Stream));
         CHECK_CUDA(cudaStreamSynchronize(Stream));
         REQUIRE(Host.Status == Case.Expected);
-        REQUIRE(Host.Holes[3] == UINT32_MAX && Host.Remap[3] == UINT32_MAX);
+        REQUIRE(Host.Holes[Case.Capacity] == UINT32_MAX);
+        REQUIRE(Host.Remap[Case.Capacity] == UINT32_MAX);
+        if (Case.Count == Dense && Case.Expected == PhPilotCudaSuccess) {
+            for (Index = 0; Index < Dense; Index++) {
+                REQUIRE(Host.Holes[Index] == Index);
+                REQUIRE(Host.Remap[Index] == Index);
+            }
+        }
     }
     CHECK_CUDA(cudaFree(Device));
 }
@@ -648,7 +670,7 @@ main()
     uint32_t Count;
     const uint32_t Boundaries[] = {
         2047, 2048, 2049, 65535, 65536, 65537,
-        262143, 262144, 786432, 786433
+        262143, 262144, 786432, 786433, 2097153
     };
     cudaError_t Result = cudaGetDeviceCount(&Devices);
 
