@@ -8,12 +8,14 @@ For ownership, error handling, and safe concurrent queries, use
 The default build compiles the static `online-rawdog-jit` profile from the
 repository in development or the packaged sources on crates.io. It uses the
 built-in RawDog emitter without LLVM, CUDA or a network source download.
-Install Rust 1.85+, CMake 3.20+ and a C/C++ toolchain. The build accepts
-x86_64 and aarch64 on Linux, macOS and Windows (MSVC). Rust support for
-Windows ARM64 is experimental. On Windows use the matching Developer
-Command Prompt with the Windows SDK and the default dynamic MSVC runtime.
-The x64 build also needs MASM.
-Use a short Cargo target path to avoid Windows path length limits.
+Install Rust 1.85+, CMake 3.20+ and a C/C++ toolchain. The crate supports
+x86_64 and aarch64 on Linux, macOS and Windows (MSVC).
+
+On Windows use the matching Developer Command Prompt with the Windows SDK
+and the default dynamic MSVC runtime. The x64 build also needs MASM.
+For a native ARM64 build, use the ARM64 MSVC tools and set
+`CMAKE_GENERATOR=Ninja` with Ninja on your PATH. Use a short Cargo target
+path to avoid Windows path length limits.
 
 To use an existing compatible SDK, use absolute paths and set either
 
