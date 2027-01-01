@@ -15,7 +15,7 @@ COMPILED_TABLE_DIR = "src/CompiledPerfectHashTable"
 
 FIXED_TEMPLATES: tuple[tuple[str, str, bool], ...] = (
     (
-        "include/PerfectHash/CompiledPerfectHash.props",
+        "include/PerfectHash/CompiledPerfectHash.props.in",
         "CompiledPerfectHash_VCProps",
         False,
     ),

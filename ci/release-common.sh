@@ -225,7 +225,7 @@ ph_smoke_test_archive() (
     "-DTEST_KEYS=$PH_ROOT_DIR/keys/HologramWorld-31016.keys" \
     "-DTEST_OUTPUT=$smoke_dir/output" \
     "-DTEST_ARGS=Chm01|Mulshrolate4RX|And|1" \
-    "-DTEST_FLAGS=--NoFileIo|--DisableCsvOutputFile|--MaxSolveTimeInSeconds=10" \
+    "-DTEST_FLAGS=--NoFileIo|--MaxSolveTimeInSeconds=10" \
     -P "$PH_ROOT_DIR/tests/run_cli_test.cmake"
 )
 

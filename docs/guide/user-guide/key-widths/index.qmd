@@ -46,7 +46,7 @@ The output directory ends in `_Native64`. Use the [generated C interfaces](../of
 
 On a table created in memory from a file, `Index`, `Hash`, `HashEx` and `SeededHash` accept only keys that fit in a `ULONG`. The native hash methods return the two vertex indices, including the second bank’s offset. The standalone `SeededHashEx` and `SeededHash16Ex` functions take no table argument and retain their 32-bit arithmetic.
 
-Post-create verification checks every original key against its expected rank. The runtime benchmark takes 32-bit keys, so native creation skips it. Zero benchmark iterations in the CSV mean that timing is unavailable. Run the generated C benchmark to measure full-width lookups.
+Post-create verification checks every original key against its expected rank. The runtime benchmark takes 32-bit keys, so native creation skips it. Run the generated C benchmark to measure full-width lookups.
 
 ## Full-width 64-bit keys with `CompactPilot`
 

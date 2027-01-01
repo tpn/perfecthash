@@ -1189,7 +1189,11 @@ TestSubsetSectorTies(
             if (Result != PH_S_USE_NEW_GRAPH_FOR_SOLVING ||
                 Context.BestGraph != &Candidate || Next != &Incumbent ||
                 Context.EqualBestGraphCount != 1 ||
-                Context.BestGraphInfo[1].Value != 4) {
+                Context.NewBestGraphCount != 2 ||
+                Context.BestGraph->AssignedMemoryCoverage.
+                    NumberOfUsedGpuSectors != 4 ||
+                Context.BestGraph->AssignedMemoryCoverage.
+                    NumberOfUsedCacheLines != 2) {
                 Status = 109;
             }
         } else if (Result != PH_S_CONTINUE_GRAPH_SOLVING ||
@@ -1653,31 +1657,6 @@ TestGraphRegistrationBoundsAndTargetFound(
 
 #ifdef PH_WINDOWS
 static
-PVOID
-STDAPICALLTYPE
-TestDtoaCalloc(
-    _In_ PALLOCATOR Allocator,
-    _In_ SIZE_T NumberOfElements,
-    _In_ SIZE_T ElementSize
-    )
-{
-    UNREFERENCED_PARAMETER(Allocator);
-    return calloc(NumberOfElements, ElementSize);
-}
-
-static
-VOID
-STDAPICALLTYPE
-TestDtoaFree(
-    _In_ PALLOCATOR Allocator,
-    _Frees_ptr_opt_ PVOID Address
-    )
-{
-    UNREFERENCED_PARAMETER(Allocator);
-    free(Address);
-}
-
-static
 BOOLEAN
 TestDtoaFixedPointLimits(
     VOID
@@ -1722,10 +1701,6 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
     static PERFECT_HASH_KEYS ValKeys;
     static PERFECT_HASH_TABLE_CREATE_PARAMETER Params[6];
     static PERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams;
-#ifdef PH_WINDOWS
-    static ALLOCATOR_VTBL DtoaVtbl;
-    static ALLOCATOR DtoaAllocator;
-#endif
     static const DOUBLE DoubleInputs[4] = { 2.0, -1.0, 20.0, 0.5 };
     CHAR NumberBuf[64];
     PCHAR Cursor;
@@ -1740,14 +1715,7 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
     //
 
 #ifdef PH_WINDOWS
-    memset(&DtoaVtbl, 0, sizeof(DtoaVtbl));
-    memset(&DtoaAllocator, 0, sizeof(DtoaAllocator));
-    DtoaVtbl.Calloc = TestDtoaCalloc;
-    DtoaVtbl.Free = TestDtoaFree;
-    DtoaAllocator.Vtbl = &DtoaVtbl;
-    _dtoa_Allocator = &DtoaAllocator;
     if (!TestDtoaFixedPointLimits()) {
-        _dtoa_Allocator = NULL;
         return 112;
     }
 #endif
@@ -1759,9 +1727,6 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
         if (!Cursor || Cursor <= NumberBuf ||
             Cursor >= NumberBuf + sizeof(NumberBuf) || *Cursor != '\0' ||
             !memchr(NumberBuf, '.', (SIZE_T)(Cursor - NumberBuf))) {
-#ifdef PH_WINDOWS
-            _dtoa_Allocator = NULL;
-#endif
             return 60;
         }
         NumberBuf[ARRAYSIZE(NumberBuf) - 1] = '\0';
@@ -1770,16 +1735,9 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
         if (EndPtr != Cursor ||
             Parsed < DoubleInputs[Index] - 1e-6 ||
             Parsed > DoubleInputs[Index] + 1e-6) {
-#ifdef PH_WINDOWS
-            _dtoa_Allocator = NULL;
-#endif
             return 61;
         }
     }
-
-#ifdef PH_WINDOWS
-    _dtoa_Allocator = NULL;
-#endif
 
     //
     // 2. Legacy C callers passing HighestScore with Param->AsULong = 8 and a

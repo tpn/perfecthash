@@ -1516,7 +1516,7 @@ CopyMemoryInline(
 
     //
     // The input and output can both be unaligned, e.g. strings packed
-    // into a CSV row. Fixed-size copies allow native unaligned moves
+    // into a text buffer. Fixed-size copies allow native unaligned moves
     // without imposing alignment or aliasing requirements on either end.
     //
 

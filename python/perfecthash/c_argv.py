@@ -40,13 +40,8 @@ def _render(
         argv.append("--SkipTestAfterCreate")
     if isinstance(request, BulkCreateRequest) and request.quiet:
         argv.append("--Quiet")
-    if request.disable_csv_output_file:
-        argv.append("--DisableCsvOutputFile")
-    if isinstance(request, BulkCreateRequest):
-        if request.omit_csv_row_if_table_create_failed:
-            argv.append("--OmitCsvRowIfTableCreateFailed")
-        if request.omit_csv_row_if_table_create_succeeded:
-            argv.append("--OmitCsvRowIfTableCreateSucceeded")
+    if request.json_output is not None:
+        argv.append(f"--JsonOutput={request.json_output}")
     if request.do_not_try_use_hash16_impl:
         argv.append("--DoNotTryUseHash16Impl")
     if request.use_fast_range:

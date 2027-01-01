@@ -99,6 +99,8 @@ for (const mode of ["create", "bulk", "tuned"]) {
       await page.getByLabel(bulk ? "Keys directory" : "Keys path")
         .fill(bulk ? "keys/" : "keys/HologramWorld-31016.keys");
       await page.getByLabel("Output directory").fill(output + "/");
+      const report = join(output, "results.jsonl");
+      await page.getByLabel("JSONL output").fill(report);
       await page.getByLabel("Executable path").fill(join(bin, name));
       await page.getByLabel("Max concurrency").fill("1");
       await page.getByLabel("Artifacts").selectOption("--NoFileIo");
@@ -122,6 +124,7 @@ for (const mode of ["create", "bulk", "tuned"]) {
       }
       const preview = page.getByTestId("command-preview");
       await expect(preview).toContainText("Chm01 XorShiftMultiplyRX And 1");
+      await expect(preview).toContainText("--JsonOutput=" + report);
       if (tuned) {
         await expect(preview).toContainText("--FastRangeAsymmetryPreset=Auto --UseCacheSkew");
         await expect(preview).toContainText("--TuneBestGraphOrder=Random --BestGraphShortlistCount=5 --MaxAttempts=128");
@@ -133,19 +136,20 @@ for (const mode of ["create", "bulk", "tuned"]) {
       await page.getByRole("button", { name: "Run locally" }).click();
       await expect(page.getByRole("status")).toContainText("Process exit code 0", { timeout: 15000 });
 
-      const files = await readdir(output);
-      expect(files).toHaveLength(1);
-      const filePrefix = { create: "TableCreate_", bulk: "BulkCreateBest_", tuned: "TableCreateBest_" };
-      expect(files[0]).toContain(filePrefix[mode]);
-      expect(files[0]).toMatch(/\.csv$/);
-      const csv = await readFile(join(output, files[0]), "utf8");
-      expect(csv).toContain(",HologramWorld_31016,31016,");
-      const [header, ...rows] = csv.trim().split(/\r?\n/);
-      const result = header.split(",").indexOf("TableCreateResult");
-      expect(result).toBeGreaterThanOrEqual(0);
-      expect(rows.map((row) => row.split(",")[result])).toEqual(["S_OK"]);
-      if (bulk) expect(csv).toContain(",HighestHardwareLocalityScore,");
-      if (tuned) expect(csv).toContain(",HighestEndpointReadConcentration,");
+      expect(await readdir(output)).toEqual(["results.jsonl"]);
+      const lines = (await readFile(report, "utf8")).split("\n");
+      expect(lines).toEqual([expect.any(String), ""]);
+      const result = JSON.parse(lines[0]);
+      expect(result).toMatchObject({
+        type: "table_result",
+        command: bulk ? "bulk_create" : "table_create",
+        keys_name: "HologramWorld-31016",
+        number_of_keys: 31016,
+        table_create_result: "S_OK",
+        solution_found: true
+      });
+      if (bulk) expect(result.best_coverage_type).toBe("HighestHardwareLocalityScore");
+      if (tuned) expect(result.best_coverage_type).toBe("HighestEndpointReadConcentration");
     } finally {
       await rm(output, { recursive: true, force: true });
     }

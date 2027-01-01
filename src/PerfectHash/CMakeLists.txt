@@ -38,8 +38,6 @@ endif()
 # ###############################################################################
 set(Private_Header_Files
     "BitManipulation.h"
-    "BulkCreateBestCsv.h"
-    "BulkCreateCsv.h"
     "ChmOnline01.h"
     "Chm01.h"
     "Chm01FileWork.h"
@@ -66,6 +64,7 @@ set(Private_Header_Files
     "PerfectHashCompatView.h"
     "PerfectHashConstants.h"
     "PerfectHashContext.h"
+    "PerfectHashTelemetryJson.h"
     "PerfectHashCu.h"
     "PerfectHashDirectory.h"
     "PerfectHashErrorHandling.h"
@@ -94,8 +93,6 @@ set(Private_Header_Files
     "RtlOutput.h"
     "Security.h"
     "stdafx.h"
-    "TableCreateBestCsv.h"
-    "TableCreateCsv.h"
     "targetver.h"
     "VCProjectFileChunks.h"
     "GraphCu.h"
@@ -230,6 +227,7 @@ set(Source_Files
     "PerfectHashAllocator.c"
     "PerfectHashContext.c"
     "PerfectHashContextTableCreate.c"
+    "PerfectHashTelemetryJson.c"
     "PerfectHashKeys.c"
     "PerfectHashKeysLoad.c"
     "PerfectHashOnline.c"
@@ -2927,6 +2925,7 @@ set(ONLINE_SOURCE_FILES ${Source_Files})
 list(FILTER ONLINE_SOURCE_FILES EXCLUDE REGEX "Chm01FileWork.*\\.c$")
 list(FILTER ONLINE_SOURCE_FILES EXCLUDE REGEX "PerfectHash(File|Path|Directory)\\.c$")
 list(FILTER ONLINE_SOURCE_FILES EXCLUDE REGEX "PerfectHashContext(BulkCreate|TableCreate)\\.c$")
+list(FILTER ONLINE_SOURCE_FILES EXCLUDE REGEX "PerfectHashTelemetryJson\\.c$")
 list(FILTER ONLINE_SOURCE_FILES EXCLUDE REGEX "VCProjectFileChunks\\.c$")
 list(APPEND ONLINE_SOURCE_FILES "Chm01FileWorkStub.c")
 list(APPEND ONLINE_SOURCE_FILES "PerfectHashContextCreateStub.c")

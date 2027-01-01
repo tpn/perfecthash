@@ -1883,8 +1883,6 @@ class RepoCodeIndex:
         cleaned = raw_path.strip().lstrip("./").rstrip("/")
         if cleaned == "CMakeLists.txt" and not has_line_ref:
             return None
-        if cleaned == "src/PerfectHash/*Csv*.h":
-            return "src/PerfectHash/BulkCreateBestCsv.h"
         if cleaned in self.tracked_paths:
             return cleaned
         if cleaned in self.example_primary:

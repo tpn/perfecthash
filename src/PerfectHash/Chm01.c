@@ -854,8 +854,7 @@ Return Value:
 
     //
     // Capture the maximum traversal depth, number of empty vertices, and graph
-    // collisions during assignment.  (These are used in the .csv output, hence
-    // the duplication between the table and graph structs.)
+    // collisions during assignment before releasing the winning graph.
     //
 
     Table->MaximumGraphTraversalDepth = Graph->MaximumTraversalDepth;
@@ -2196,12 +2195,6 @@ Return Value:
     }
 
     //
-    // Final step: set the global _dtoa_Allocator.
-    //
-
-    _dtoa_Allocator = Context->Allocator;
-
-    //
     // If this traps, expand the number of pages being used for the buffer.
     // (Grep for 'NumberOfPagesForConsoleBuffer'.)
     //
@@ -2262,8 +2255,6 @@ Return Value:
 
 End:
 
-    _dtoa_Allocator = NULL;
-
     return Result;
 }
 
@@ -2294,6 +2285,7 @@ Return Value:
     BOOL IsRefresh;
     BOOL IsVerbose;
     BOOL IsMoreHelp;
+    BOOL Silent;
     BOOL IsToggleCallback;
     BOOL IsCycleCallbackMode;
     BOOL HasConsoleInput;
@@ -2322,6 +2314,7 @@ Return Value:
 
     InputHandle = Context->InputHandle;
     TableCreateFlags.AsULongLong = Context->Table->TableCreateFlags.AsULongLong;
+    Silent = (TableCreateFlags.Silent || Context->State.TelemetryStdout);
     HasConsoleInput = FALSE;
     ConsoleMode = 0;
 
@@ -2544,6 +2537,13 @@ Return Value:
             }
             break;
 
+        } else if (Silent && !IsToggleCallback && !IsCycleCallbackMode) {
+            //
+            // Keep instrumentation controls active without printing to stdout.
+            //
+
+            continue;
+
         } else if (IsRefresh) {
 
             Result = PrintCurrentContextStatsChm01(Context);
@@ -2632,7 +2632,9 @@ Return Value:
 
             Context->BaselineAttempts = Context->Attempts;
             Context->BaselineFileTime.AsULongLong = FileTime.AsULongLong;
-            PrintCallbackModeChm01(Context);
+            if (!Silent) {
+                PrintCallbackModeChm01(Context);
+            }
 
             continue;
 

@@ -34,7 +34,7 @@ PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
     Chm01 MultiplyShiftR And 0 --UseFastRange
 ```
 
-The positional arguments are the key file, the output directory, the algorithm, the hash function, the mask function and the maximum concurrency. `0` uses every processor. The command writes a generated project under `out/` and appends a row to a CSV file.
+The positional arguments are the key file, the output directory, the algorithm, the hash function, the mask function and the maximum concurrency. `0` uses every processor. The command writes a generated project under `out/` by default. Add `--JsonOutput=results.jsonl` for a [solve summary](../api/cli-flags/index.qmd#sec-flags-json-output).
 
 ## C
 
@@ -167,7 +167,7 @@ When file I/O is enabled, the creation routine uses a second pool for [file work
 
 The save stage writes the `Assigned` array to a `.pht1` file and the table's metadata to its `:Info` stream as a `TABLE_INFO_ON_DISK` structure. It also writes C, C++, Rust, Python, CUDA and SystemVerilog sources, and project files for CMake, Make and Visual Studio. The [codegen chapter](codegen-and-rawdog/index.qmd#sec-codegen-filework) lists them.
 
-`PerfectHashContextTableCreate` then runs `Table->Vtbl->Test` unless `--SkipTestAfterCreate` is set, optionally compiles the generated project, and writes the CSV row.
+`PerfectHashContextTableCreate` then runs `Table->Vtbl->Test` unless `--SkipTestAfterCreate` is set, optionally compiles the generated project, and writes a JSONL record when `--JsonOutput` is set.
 
 ### 8b. Online: emit machine code {#sec-dev-trace-jit}
 
@@ -199,7 +199,7 @@ Select an execution route below to trace the actor handoffs across thread pools,
 
 ## Offline CLI
 
-The offline route interleaves three actors. File preparation starts before solving so that kernel file creation and preamble mapping overlap with seed search.
+The offline route interleaves three actors. File preparation starts before solving so that kernel file creation and preamble mapping overlap with seed search. After post-create checks, the main thread reports the result if you requested `--JsonOutput`.
 
 {{< include ../assets/diagrams/_dev-swimlane-offline.qmd >}}
 

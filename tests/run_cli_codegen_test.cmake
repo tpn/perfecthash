@@ -105,9 +105,10 @@ else()
   include("${CMAKE_CURRENT_LIST_DIR}/copy_cli_test_keys.cmake")
 endif()
 
+file(TO_NATIVE_PATH "${TEST_OUTPUT}/results.jsonl" report)
 execute_process(
   COMMAND ${emu_cmd} "${test_exe_native}" "${test_keys_native}"
-          "${test_output_native}" ${args_list} ${flags_list}
+          "${test_output_native}" ${args_list} ${flags_list} "--JsonOutput=${report}"
   RESULT_VARIABLE result
   OUTPUT_VARIABLE stdout
   ERROR_VARIABLE stderr
@@ -119,56 +120,32 @@ if(NOT result EQUAL 0)
   message(FATAL_ERROR "Command failed with exit code ${result}")
 endif()
 
+set(storage "default")
 if(TEST_EXPECT_FIXED_ELEMENTS)
-  execute_process(
-    COMMAND "${TEST_PYTHON}" -c [=[
-import csv, glob, sys
-paths = glob.glob(sys.argv[1] + '/PerfectHashTableCreate*.csv')
-with open(paths[0], newline='') as stream:
-    row = list(csv.DictReader(stream))[-1]
-assert int(row['NumberOfVertices']) == 131072, row
-assert row['UsedAssigned16'] == 'N', row
-]=] "${TEST_OUTPUT}"
-    RESULT_VARIABLE dimensions_result
-  )
-  if(NOT dimensions_result EQUAL 0)
-    message(FATAL_ERROR "Expected fixed 32-bit graph storage")
-  endif()
+  set(storage "fixed")
+elseif(TEST_EXPECT_ASSIGNED16)
+  set(storage "narrow")
+elseif(TEST_EXPECT_ASSIGNED16_HYBRID)
+  set(storage "hybrid")
 endif()
-
-if(TEST_EXPECT_ASSIGNED16)
-  execute_process(
-    COMMAND "${TEST_PYTHON}" -c [=[
-import csv, glob, sys
-paths = glob.glob(sys.argv[1] + '/PerfectHashTableCreate*.csv')
-with open(paths[0], newline='') as stream:
-    row = list(csv.DictReader(stream))[-1]
-assert row['UsedAssigned16'] == 'Y', row
-assert int(row['NumberOfVertices']) <= 65536, row
-]=] "${TEST_OUTPUT}"
-    RESULT_VARIABLE assigned16_result
-  )
-  if(NOT assigned16_result EQUAL 0)
-    message(FATAL_ERROR "Expected 16-bit Assigned graph (UsedAssigned16 == Y and NumberOfVertices <= 65536)")
-  endif()
-endif()
-
-if(TEST_EXPECT_ASSIGNED16_HYBRID)
-  execute_process(
-    COMMAND "${TEST_PYTHON}" -c [=[
-import csv, glob, sys
-paths = glob.glob(sys.argv[1] + '/PerfectHashTableCreate*.csv')
-with open(paths[0], newline='') as stream:
-    row = list(csv.DictReader(stream))[-1]
-assert row['UsedAssigned16'] == 'Y', row
-assert int(row['NumberOfVertices']) > 65536, row
-]=] "${TEST_OUTPUT}"
-    RESULT_VARIABLE assigned16_hybrid_result
-  )
-  if(NOT assigned16_hybrid_result EQUAL 0)
-    message(FATAL_ERROR "Expected hybrid 16-bit Assigned table (UsedAssigned16 == Y and NumberOfVertices > 65536)")
-  endif()
-endif()
+execute_process(
+  COMMAND "${TEST_PYTHON}" -c [=[
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as stream:
+    row, = map(json.loads, stream)
+assert row["table_create_result"] == "S_OK", row
+vertices = row["number_of_vertices"]
+narrow = row["used_assigned16"]
+assert type(vertices) is int and type(narrow) is bool, row
+if sys.argv[2] == "fixed":
+    assert vertices == 131072 and not narrow, row
+elif sys.argv[2] == "narrow":
+    assert vertices <= 65536 and narrow, row
+elif sys.argv[2] == "hybrid":
+    assert vertices > 65536 and narrow, row
+]=] "${report}" "${storage}"
+  COMMAND_ERROR_IS_FATAL ANY
+)
 
 file(GLOB cmake_lists "${test_output_native}/*/CMakeLists.txt")
 list(LENGTH cmake_lists cmake_lists_count)
@@ -385,8 +362,6 @@ require_file("${test_output_native}/CompiledPerfectHash.h")
 require_file("${test_output_native}/CompiledPerfectHashMacroGlue.h")
 require_file("${test_output_native}/CompiledPerfectHash.props")
 require_file("${test_output_native}/no_sal2.h")
-require_glob("${test_output_native}/PerfectHashTableCreate*.csv"
-             "PerfectHash CSV output")
 
 require_file("${gen_dir}/${table_name}.c")
 require_file("${gen_dir}/${table_name}.h")

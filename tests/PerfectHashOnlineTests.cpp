@@ -6555,7 +6555,6 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
         "And",
         "4",
         "--Quiet",
-        "--DisableCsvOutputFile",
         "--UseFastRange",
     };
     if (key_count == 31016) {
@@ -7012,7 +7011,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FileSaveLoadAndIndexAssigned16And32) {
         "1",
         "--CuConcurrency=1",
         "--Quiet",
-        "--DisableCsvOutputFile",
     };
     args.insert(args.end(), tc.extra_flags.begin(), tc.extra_flags.end());
 
@@ -7221,9 +7219,9 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
       "1",
       "--CuConcurrency=1",
       "--UseFixedSeed1Contraction",
+      "--JsonOutput=" + (out_highbit / "result.jsonl").string(),
       "--BinaryOnly",
       "--Quiet",
-      "--DisableCsvOutputFile",
   });
   if (highbit_hr == PH_E_NVCUDA_DLL_LOAD_LIBRARY_FAILED ||
       highbit_hr == PH_E_CUDA_DRIVER_API_CALL_FAILED ||
@@ -7231,6 +7229,21 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
     GTEST_SKIP() << "No usable CUDA device available for Chm02 contraction test.";
   }
   ASSERT_EQ(highbit_hr, S_OK);
+
+  // The assignment pass has no information about which GPU candidate won.
+  {
+    std::ifstream Report(out_highbit / "result.jsonl");
+    std::string Row;
+    ASSERT_TRUE(std::getline(Report, Row));
+    EXPECT_NE(std::string::npos, Row.find("\"solution_found\":true"));
+    EXPECT_EQ(std::string::npos, Row.find("\"attempts\":0,"));
+    for (const auto *Name : {"first_attempt_solved", "attempt_that_found_best_graph",
+                             "rng_winning_seed", "rng_winning_subsequence",
+                             "rng_winning_offset", "rng_winning_current_offset"}) {
+      EXPECT_NE(std::string::npos, Row.find(std::string("\"") + Name + "\":0,"))
+          << Name;
+    }
+  }
 
   fs::path pht1_path;
   for (const auto &entry : fs::recursive_directory_iterator(out_highbit)) {
@@ -7291,7 +7304,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
                 "--UseFixedSeed1Contraction",
                 "--NoFileIo",
                 "--Quiet",
-                "--DisableCsvOutputFile",
             }),
             PH_E_NOT_IMPLEMENTED);
 
@@ -7308,7 +7320,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
                 "--UseFixedSeed1Contraction",
                 "--NoFileIo",
                 "--Quiet",
-                "--DisableCsvOutputFile",
             }),
             PH_E_INVALID_TABLE_CREATE_FLAGS);
 
@@ -7333,7 +7344,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
                 "--UseFixedSeed1Contraction",
                 "--NoFileIo",
                 "--Quiet",
-                "--DisableCsvOutputFile",
             }),
             PH_E_NOT_IMPLEMENTED);
 
@@ -7352,7 +7362,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
       "--MaxSolveTimeInSeconds=10",
       "--NoFileIo",
       "--Quiet",
-      "--DisableCsvOutputFile",
   });
   ASSERT_EQ(timeout_hr, S_OK);
 
@@ -7372,7 +7381,6 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
       "--MaxSolveAttempts=1",
       "--NoFileIo",
       "--Quiet",
-      "--DisableCsvOutputFile",
   });
   EXPECT_TRUE(budget_hr == S_OK ||
               budget_hr == PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED);

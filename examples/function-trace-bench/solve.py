@@ -5,7 +5,7 @@
 """Train two FastRange graphs on a pass of packed <IH entry events."""
 
 import argparse
-import csv
+import json
 import os
 import struct
 import subprocess
@@ -39,13 +39,13 @@ def train(keys, trace):
 
 def fits_inline(command, windows):
     # PhCreateArgumentsFit reserves one WCHAR for the terminator.
-    # Linux and macOS widen each argv byte and concatenate without spaces.
+    # Linux and macOS save each argv byte and one space between arguments.
     if windows:
         units = len(subprocess.list2cmdline(command).encode("utf-16-le")) // 2
     else:
         if len(command[-1]) >= 65535 // 4:  # ASCII --KeysSubset=... argument
             return False
-        units = sum(len(os.fsencode(arg)) for arg in command)
+        units = len(b" ".join(map(os.fsencode, command)))
     # PerfectHashContextSaveCommandLine and CreateProcessW both reserve
     # the terminator within a 32,767-unit limit.
     return units < 32767
@@ -53,6 +53,7 @@ def fits_inline(command, windows):
 
 def solve(exe, keys, directory, predicate, *flags, probes=()):
     directory.mkdir()
+    report = directory / "results.jsonl"
     command = [
         exe,
         keys,
@@ -62,6 +63,7 @@ def solve(exe, keys, directory, predicate, *flags, probes=()):
         "And",
         "1",
         "--NoFileIo",
+        f"--JsonOutput={report}",
         "--Quiet",
         "--Rng=Philox43210",
         "--RngSeed=50903",
@@ -79,31 +81,36 @@ def solve(exe, keys, directory, predicate, *flags, probes=()):
             path.write_bytes(struct.pack(f"<{len(probes)}I", *probes))
             command[-1] = "--KeysSubset=@" + str(path)
     subprocess.run(command, check=True)
-    (report,) = directory.glob("*.csv")
-    with report.open(newline="", encoding="utf-8", errors="replace") as stream:
-        (row,) = csv.DictReader(stream)
+    with report.open(encoding="utf-8") as stream:
+        (row,) = map(json.loads, stream)
     if (
-        row["TableCreateResult"] != "S_OK"
-        or row["BestCoverageType"] != predicate
-        or int(row["NumberOfSolutionsFound"]) < 1
+        row["table_create_result"] != "S_OK"
+        or row["best_coverage_type"] != predicate
+        or type(row["number_of_solutions_found"]) is not int
+        or row["number_of_solutions_found"] < 1
+        or type(row["number_of_vertices"]) is not int
+        or type(row["number_of_seeds"]) is not int
+        or row["number_of_seeds"] != 3
+        or not isinstance(row["seeds"], list)
+        or len(row["seeds"]) != 3
+        or any(type(seed) is not int for seed in row["seeds"])
     ):
         raise RuntimeError(f"Offline search failed for {predicate}")
-    # Older creators can parse @file as a single zero and report success.
-    count = row.get("NumberOfKeysInSubset")
-    if probes and count != str(len(probes)):
+    count = row["number_of_keys_in_subset"]
+    if type(count) is not int or count != len(probes):
         raise RuntimeError(
             f"Expected {len(probes)} subset keys, creator reported {count}. "
             "Long lists require PerfectHashCreate with --KeysSubset=@file support."
         )
-    graph = [row[field] for field in ("NumberOfVertices", "Seed1", "Seed2", "Seed3")]
+    graph = [row["number_of_vertices"], *row["seeds"]]
     print(
         predicate,
         "solutions",
-        row["NumberOfSolutionsFound"],
+        row["number_of_solutions_found"],
         "vertices and seeds",
         *graph,
     )
-    return " ".join(graph)
+    return " ".join(map(str, graph))
 
 
 def main():

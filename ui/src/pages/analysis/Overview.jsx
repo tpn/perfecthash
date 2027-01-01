@@ -7,17 +7,17 @@ const overviewCards = [
     description:
       "A fixed attempt budget can run out with exit code zero and no solution.",
     steps: [
-      "Match KeysName and NumberOfKeys to your input.",
-      "Look for S_OK in TableCreateResult before comparing timings."
+      "Match keys_name and number_of_keys to your input.",
+      'Check table_create_result === "S_OK" before comparing timings.'
     ]
   },
   {
     title: "Read the timings",
     description:
-      "SolveMicroseconds covers the final size and can include work after the winning attempt.",
+      "solve_microseconds covers the final size and can include work after the winning attempt.",
     steps: [
-      "Compare Attempts and NumberOfVertices to see how much work changed.",
-      "Check UsedAssigned16 for 16-bit assignments."
+      "Compare attempts and number_of_vertices to see how much work changed.",
+      "Check used_assigned16 for 16-bit assignments."
     ]
   },
   {
@@ -25,8 +25,8 @@ const overviewCards = [
     description:
       "With --BinaryOnly, keep the .pht1 file and its :Info metadata together.",
     steps: [
-      "--NoFileIo skips table and source generation but still allows CSV reports.",
-      "--DisableCsvOutputFile suppresses the report."
+      "--NoFileIo skips table and source generation. You can still request JSONL telemetry.",
+      "Use --JsonOutput=- to stream results to standard output."
     ]
   }
 ];
@@ -38,9 +38,9 @@ export default function AnalysisOverview() {
         <p className="eyebrow">Analysis / Overview</p>
         <h2>Collect and interpret results</h2>
         <p>
-          Open <code>PerfectHashTableCreate*.csv</code> or{" "}
-          <code>PerfectHashBulkCreate*.csv</code> in the output directory.
-          For a bulk run, check that every expected input has a row.
+          Set JSONL output in Create or pass <code>--JsonOutput=results.jsonl</code>.
+          Each completed solve writes one JSON object per line.
+          For a bulk run, check that every expected input has a record.
         </p>
       </section>
 

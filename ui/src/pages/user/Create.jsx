@@ -389,7 +389,15 @@ export default function UserCreate() {
                 <option value="--Silent">Silent</option>
               </select>
             </label>
+            <label className="full">
+              JSONL output (optional)
+              <input placeholder="./results.jsonl" {...field("jsonOutput")} />
+            </label>
           </div>
+          <p className="flag-hint">
+            Leave blank to skip telemetry. Enter a file path to replace its contents
+            on each run, or use <code>-</code> for standard output.
+          </p>
           {!form.artifacts && (
             <p className="flag-hint">
               Use a fresh output directory. Even a failed solve can replace existing source files.
@@ -402,7 +410,6 @@ export default function UserCreate() {
             </p>
           )}
           <div className="options">
-            {flag("noCsv", "Disable CSV output")}
             {flag("skipTest", "Skip post-create test and benchmarks")}
             {!form.artifacts && flag("indexOnly", "Generate index only")}
             {form.shell === "powershell" && !form.artifacts && flag(
@@ -538,10 +545,9 @@ export default function UserCreate() {
         <div className="callout">
           <h3>Check the solve</h3>
           <p>
-            A zero exit code can include an unsolved search.{" "}
-            {form.noCsv
-              ? "Enable CSV output to check each result."
-              : "Look for TableCreateResult = S_OK in the CSV, even with --NoFileIo."}
+            A zero exit code can include an unsolved search. Use JSONL output
+            to check <code>table_create_result === "S_OK"</code> for each table,
+            even with <code>--NoFileIo</code>.
           </p>
           <p>Start the local runner and UI with <code>npm run dev:full</code> in <code>ui/</code>.</p>
         </div>

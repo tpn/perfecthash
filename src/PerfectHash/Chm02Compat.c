@@ -715,8 +715,7 @@ Return Value:
 
     //
     // Capture the maximum traversal depth, number of empty vertices, and graph
-    // collisions during assignment.  (These are used in the .csv output, hence
-    // the duplication between the table and graph structs.)
+    // collisions during assignment before releasing the winning graph.
     //
 
     Table->MaximumGraphTraversalDepth = Graph->MaximumTraversalDepth;

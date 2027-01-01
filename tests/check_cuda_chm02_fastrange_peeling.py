@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import csv
 import ctypes
 import os
 import struct
@@ -13,6 +12,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
+
+from telemetry_json_schema import read_results, read_single_result
 
 
 class _Guid(ctypes.Structure):
@@ -250,17 +252,6 @@ def write_keys(path: Path, keys: list[int]) -> None:
     path.write_bytes(struct.pack(f"<{len(keys)}I", *keys))
 
 
-def read_single_csv_row(out_dir: Path) -> dict[str, str]:
-    csv_files = sorted(out_dir.glob("*.csv"))
-    if len(csv_files) != 1:
-        raise AssertionError(f"Expected 1 CSV in {out_dir}, found {csv_files}")
-    with csv_files[0].open(newline="", encoding="utf-8") as handle:
-        rows = list(csv.DictReader(handle))
-    if len(rows) != 1:
-        raise AssertionError(f"Expected 1 CSV row in {csv_files[0]}, found {len(rows)}")
-    return rows[0]
-
-
 def rotr32(val: int, shift: int) -> int:
     shift &= 31
     if shift == 0:
@@ -277,13 +268,13 @@ def fastrange32(word: int, span: int) -> int:
 def verify_fastrange_pht1(
     pht1_path: Path,
     keys: list[int],
-    row: dict[str, str],
+    row: dict[str, Any],
     *,
     assigned16: bool,
     expect_normalized_seeds: bool = True,
 ) -> None:
     raw = pht1_path.read_bytes()
-    num_elements = int(row["NumberOfVertices"])
+    num_elements = row["number_of_vertices"]
     elem_bytes = 2 if assigned16 else 4
     if len(raw) != num_elements * elem_bytes:
         raise AssertionError(
@@ -296,13 +287,13 @@ def verify_fastrange_pht1(
     bank2, bank1 = struct.unpack_from("<I12xI", info, 80)
     if bank1 + bank2 != num_elements or bool(flags & 32) != (bank1 != bank2):
         raise AssertionError(f"Inconsistent FastRange banks {bank1=} {bank2=}")
-    hash_type = row["HashFunction"]
+    hash_type = row["hash_function"]
     is_five_seed = hash_type in ("Mulshrolate4RX", "MultiplyXorShiftMultiplyRX")
-    seed1 = int(row["Seed1"], 0)
-    seed2 = int(row["Seed2"], 0)
-    seed3 = int(row["Seed3"], 0)
-    seed4 = int(row["Seed4"], 0) if is_five_seed else 1
-    seed5 = int(row["Seed5"], 0) if is_five_seed else 1
+    if is_five_seed:
+        seed1, seed2, seed3, seed4, seed5 = row["seeds"]
+    else:
+        seed1, seed2, seed3 = row["seeds"]
+        seed4 = seed5 = 1
     s3_b2 = (seed3 >> 8) & 0x1F
     s3_b3 = (seed3 >> 16) & 0x1F
     if expect_normalized_seeds and (
@@ -362,7 +353,7 @@ def run_chm02(
     require_debug_tokens: bool = True,
     expected_result: str = "S_OK",
     workers: int = 1,
-) -> tuple[dict[str, str], str]:
+) -> tuple[dict[str, Any], str]:
     out_dir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     if require_debug_tokens:
@@ -381,6 +372,7 @@ def run_chm02(
         "And",
         str(workers),
         f"--CuConcurrency={workers}",
+        f"--JsonOutput={out_dir / 'results.jsonl'}",
         *extra_args,
     ]
     res = subprocess.run(
@@ -408,14 +400,14 @@ def run_chm02(
                     f"Missing {token} for {joined_cmd}\n"
                     f"stderr:\n{res.stderr[-3000:]}"
                 )
-    row = read_single_csv_row(out_dir)
-    if row["TableCreateResult"] != expected_result:
+    row = read_single_result(out_dir)
+    if row["table_create_result"] != expected_result:
         raise AssertionError(
-            f"Expected {expected_result}, got {row['TableCreateResult']}\n"
+            f"Expected {expected_result}, got {row['table_create_result']}\n"
             f"cmd: {' '.join(cmd)}\nstderr:\n{res.stderr[-2000:]}"
         )
-    bad_gpu_cpu = row.get("GpuAddKeysSuccessButCpuAddKeysFailures", "0")
-    if int(bad_gpu_cpu) != 0:
+    bad_gpu_cpu = row["gpu_add_keys_success_but_cpu_add_keys_failures"]
+    if bad_gpu_cpu != 0:
         raise AssertionError(
             "GPU and CPU hash functions diverged: "
             f"GpuAddKeysSuccessButCpuAddKeysFailures={bad_gpu_cpu}"
@@ -465,11 +457,12 @@ def check_unbounded_pinned_search(exe: str, root: Path) -> None:
     bounded = root / "bounded"
     bounded.mkdir()
     cmd[2] = str(bounded)
+    cmd.append(f"--JsonOutput={bounded / 'results.jsonl'}")
     subprocess.run([*cmd, "--FixedAttempts=1"], capture_output=True,
                    timeout=30, check=True)
-    row = read_single_csv_row(bounded)
-    if (int(row["Attempts"]) != 1 or
-            row["TableCreateResult"] !=
+    row = read_single_result(bounded)
+    if (row["attempts"] != 1 or
+            row["table_create_result"] !=
             "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"):
         raise AssertionError(f"Unexpected fixed search result: {row}")
 
@@ -495,13 +488,13 @@ def check_unbounded_pinned_search(exe: str, root: Path) -> None:
         cmd = [
             exe, str(path), str(out), "Chm02", "MultiplyShiftRX", "And", "1",
             "--CuConcurrency=1", "--NoFileIo", "--Quiet", "--Seeds=1,1",
-            *flags,
+            f"--JsonOutput={out / 'results.jsonl'}", *flags,
         ]
         result = subprocess.run(cmd, capture_output=True, timeout=30)
         code = expected if sys.platform == "win32" else expected & 0xff
-        row = read_single_csv_row(out)
-        if (result.returncode != code or row["TableCreateResult"] != status or
-                int(row["Attempts"]) != 4096):
+        row = read_single_result(out)
+        if (result.returncode != code or row["table_create_result"] != status or
+                row["attempts"] != 4096):
             raise AssertionError(f"{cmd} returned {result.returncode:#x}: {row}")
 
 
@@ -528,7 +521,7 @@ def check_projected_attempt_cap(exe: str, root: Path) -> None:
             require_debug_tokens=False,
         )
         expected = (cap, vertices)
-        observed = (int(row["Attempts"]), int(row["NumberOfVertices"]))
+        observed = (row["attempts"], row["number_of_vertices"])
         if observed != expected:
             raise AssertionError(f"Cap {cap} expected {expected}, got {observed}")
 
@@ -559,8 +552,7 @@ def check_philox_offset(exe: str, root: Path) -> None:
             require_debug_tokens=debug,
             extra_env=env,
         )
-        fields = ("Attempts", "Seed1", "Seed2", "Seed3")
-        winner = tuple(int(row[field]) for field in fields)
+        winner = (row["attempts"], *row["seeds"])
         if winner != (11, 252922169, 1824124225, 136188928):
             raise AssertionError(f"Unexpected Philox winner {debug=} {winner=}")
         table, = out.glob("*/*.pht1")
@@ -598,10 +590,10 @@ def check_shard_output(exe: str, root: Path) -> None:
         require_debug_tokens=False,
         workers=2,
     )
-    if int(row["GpuAndCpuAddKeysSuccess"]) != 9:
+    if row["gpu_and_cpu_add_keys_success"] != 9:
         raise AssertionError("Expected nine scalar shard comparisons")
-    winner = int(row["RngWinningSubsequence"], 0)
-    if int(row["Attempts"]) != 9 or winner != 1900:
+    winner = row["rng_winning_subsequence"]
+    if row["attempts"] != 9 or winner != 1900:
         raise AssertionError("Shard changed the winning draw")
     table, = out.glob("*/*.pht1")
     verify_loaded_pht1_via_table_index(exe, table, keys)
@@ -620,9 +612,9 @@ def check_high_degree_scalar(exe: str, root: Path) -> None:
         require_debug_tokens=False,
         extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
     )
-    fields = ("Attempts", "NumberOfSolutionsFound", "CyclicGraphFailures",
-              "WarpVertexCollisionFailures")
-    counts = tuple(int(row[field]) for field in fields)
+    fields = ("attempts", "number_of_solutions_found", "cyclic_graph_failures",
+              "warp_vertex_collision_failures")
+    counts = tuple(row[field] for field in fields)
     if counts != (68, 27, 40, 1):
         raise AssertionError(f"Unexpected high-degree results {counts=}")
 
@@ -654,8 +646,6 @@ def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> 
         if table.stem.encode() not in (table.parent / name).read_bytes():
             raise AssertionError(f"Missing published table name in {name}")
 
-    report, = out.glob("*.csv")
-    report.unlink()
     run_chm02(
         exe, path, out, "MultiplyShiftR",
         ["--Seeds=1,1,0x1010", "--FixedAttempts=1"],
@@ -668,15 +658,16 @@ def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> 
         raise AssertionError("Failed rebuild left staged files")
 
     if fault_exe:
-        # A hard error exits before writing a CSV row. Check the CLI
+        # A hard error must leave no telemetry. Check the CLI
         # status and require injection between verification and file I/O.
         result = subprocess.run(
             [fault_exe, path, out, "Chm02", "MultiplyShiftR", "And", "1",
              "--CuConcurrency=1", "--Rng=Philox43210", "--RngSeed=13",
-             "--DisableCsvOutputFile"],
+             f"--JsonOutput={out / 'fault.jsonl'}"],
             capture_output=True, text=True, timeout=30,
         )
-        if (result.returncode != (0xE0040398 & 0xFF)
+        if ((out / "fault.jsonl").exists()
+                or result.returncode != (0xE0040398 & 0xFF)
                 or "0xe0040398" not in result.stderr.lower()
                 or "PH_TEST_RELEASE_AFTER_VERIFY" not in result.stderr):
             raise AssertionError(
@@ -690,7 +681,6 @@ def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> 
         # A successful full rebuild must retain the private directory.
         table.parent.chmod(0o700)
         previous = table.parent.stat()
-        report.unlink()
         run_chm02(
             exe, path, out, "MultiplyShiftR",
             ["--Rng=Philox43210", "--RngSeed=13"],
@@ -715,7 +705,7 @@ def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> 
             flags if index == 0 else [*flags, "--BinaryOnly"],
             require_debug_tokens=False,
         )
-        if int(row["NumberOfVertices"]) != 16384:
+        if row["number_of_vertices"] != 16384:
             raise AssertionError("Incorrect project geometry")
         binary, = named.glob("Rebuild_*/*.pht1")
         verify_loaded_pht1_via_table_index(exe, binary, keys)
@@ -724,7 +714,6 @@ def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> 
             if binary.stem.encode() not in cmake or b"PhStage_" in cmake:
                 raise AssertionError("Missing final project name")
             previous = binary.read_bytes(), Path(f"{binary}:Info").read_bytes()
-            next(named.glob("*.csv")).unlink()
 
             # A failed binary publication retains its recoverable pair.
             # The active project must remain intact through both failures.
@@ -742,7 +731,6 @@ def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> 
                         "And",
                         "1",
                         "--CuConcurrency=1",
-                        "--DisableCsvOutputFile",
                         "--BinaryOnly",
                         *flags,
                     ],
@@ -806,17 +794,17 @@ def check_warp_collisions(exe: str, root: Path) -> None:
                     expected_result=expected,
                 )
                 if (
-                    row["UsedAssigned16"] != ("Y" if width == 16 else "N")
-                    or int(row["WarpVertexCollisionFailures"]) != int(collision)
-                    or int(row["VertexCollisionFailures"]) != 0
-                    or int(row["Attempts"]) != 1
+                    row["used_assigned16"] != (width == 16)
+                    or row["warp_vertex_collision_failures"] != int(collision)
+                    or row["vertex_collision_failures"] != 0
+                    or row["attempts"] != 1
                 ):
                     raise AssertionError(
                         f"{name} failed with {count} keys and Assigned{width}: "
-                        f"warp={row['WarpVertexCollisionFailures']}, "
-                        f"vertex={row['VertexCollisionFailures']}, "
-                        f"attempts={row['Attempts']}, "
-                        f"UsedAssigned16={row['UsedAssigned16']}"
+                        f"warp={row['warp_vertex_collision_failures']}, "
+                        f"vertex={row['vertex_collision_failures']}, "
+                        f"attempts={row['attempts']}, "
+                        f"used_assigned16={row['used_assigned16']}"
                     )
 
 
@@ -840,26 +828,25 @@ def check_bulk_comparison(exe: str, bulk: str, root: Path) -> None:
             "And", "1", "--CuConcurrency=1", "--UseFastRange", "--BinaryOnly",
             "--CompareGpuAndCpuGraphs", "--SkipMemoryCoverageInFirstGraphWinsMode",
             "--Rng=Philox43210", "--RngSeed=4", "--CuRngSeed=4",
+            f"--JsonOutput={output / 'results.jsonl'}",
         ],
         env=env,
         timeout=180,
         check=True,
     )
-    (report,) = output.glob("*.csv")
-    with report.open(newline="", encoding="utf-8") as handle:
-        rows = list(csv.DictReader(handle))
-    if sorted(int(row["NumberOfKeys"]) for row in rows) != sorted(names):
+    rows = read_results(output)
+    if sorted(row["number_of_keys"] for row in rows) != sorted(names):
         raise AssertionError("Expected one bulk result for each input")
     for row in rows:
-        count = int(row["NumberOfKeys"])
-        cyclic = int(row["CyclicGraphFailures"])
+        count = row["number_of_keys"]
+        cyclic = row["cyclic_graph_failures"]
         if (
-            row["TableCreateResult"] != "S_OK"
-            or int(row["GpuAddKeysSuccessButCpuAddKeysFailures"]) != 0
+            row["table_create_result"] != "S_OK"
+            or row["gpu_add_keys_success_but_cpu_add_keys_failures"] != 0
             or cyclic < 1
-            or int(row["GpuAndCpuAddKeysSuccess"]) != cyclic + 1
-            or int(row["GpuAndCpuIsAcyclicSuccess"]) != 1
-            or int(row["GpuIsAcyclicButCpuIsCyclicFailures"]) != 0
+            or row["gpu_and_cpu_add_keys_success"] != cyclic + 1
+            or row["gpu_and_cpu_is_acyclic_success"] != 1
+            or row["gpu_is_acyclic_but_cpu_is_cyclic_failures"] != 0
         ):
             raise AssertionError(f"Unexpected comparison for {count} keys: {row}")
         (table,) = output.rglob(f"{names[count]}*.pht1")
@@ -886,8 +873,7 @@ def check_asymmetric_banks(exe: str, root: Path) -> None:
                            require_debug_tokens=False,
                            extra_env={"PH_VERIFY_CUDA_BATCH": "1"})
         scalar, _ = run_chm02(exe, path, root / f"scalar-{index}", name, flags)
-        for field in ("Attempts", "NumberOfVertices", "Seed1", "Seed2",
-                      "Seed3", "Seed4", "Seed5"):
+        for field in ("attempts", "number_of_vertices", "seeds"):
             if row[field] != scalar[field]:
                 raise AssertionError(f"Scalar and ordered {name} differ in {field}")
         table, = out.glob("*/*.pht1")
@@ -935,10 +921,10 @@ def main() -> int:
                 bip_hash,
                 ["--UseBipartiteGraph"],
             )
-            if row_bip16["UsedAssigned16"] != "Y":
-                got_a16 = row_bip16["UsedAssigned16"]
+            if row_bip16["used_assigned16"] is not True:
+                got_a16 = row_bip16["used_assigned16"]
                 raise AssertionError(
-                    f"Expected UsedAssigned16=Y for 12k Bipartite, got {got_a16}"
+                    f"Expected used_assigned16=true for 12k Bipartite, got {got_a16}"
                 )
             pht1_bip16 = list(out_dir.rglob("*.pht1"))
             if len(pht1_bip16) != 1:
@@ -960,10 +946,10 @@ def main() -> int:
                 hyb_hash,
                 ["--UseFastRange", "--NoFileIo"],
             )
-            if row_fr_hyb_mem["UsedAssigned16"] != "Y":
-                got_a16 = row_fr_hyb_mem["UsedAssigned16"]
+            if row_fr_hyb_mem["used_assigned16"] is not True:
+                got_a16 = row_fr_hyb_mem["used_assigned16"]
                 raise AssertionError(
-                    f"Expected UsedAssigned16=Y for 33k FastRange, got {got_a16}"
+                    f"Expected used_assigned16=true for 33k FastRange, got {got_a16}"
                 )
 
             out_hyb_disk = root / f"out-fr33k-fileio-{hyb_hash}"
@@ -990,11 +976,12 @@ def main() -> int:
                 hyb_hash,
                 ["--UseFastRange", "--TableElements=70016", "--NoFileIo"],
             )
-            if row_fr_fixed["NumberOfVertices"] != row_fr_hyb_disk["NumberOfVertices"]:
+            vertices = row_fr_hyb_disk["number_of_vertices"]
+            if row_fr_fixed["number_of_vertices"] != vertices:
                 raise AssertionError(
                     "Expected fixed FastRange vertex count "
-                    f"{row_fr_hyb_disk['NumberOfVertices']}, got "
-                    f"{row_fr_fixed['NumberOfVertices']}"
+                    f"{vertices}, got "
+                    f"{row_fr_fixed['number_of_vertices']}"
                 )
             run_chm02(
                 exe,
@@ -1022,10 +1009,10 @@ def main() -> int:
                 hash_name,
                 ["--UseFastRange", "--NoFileIo"],
             )
-            if row_fr32["UsedAssigned16"] != "N":
+            if row_fr32["used_assigned16"] is not False:
                 raise AssertionError(
-                    f"Expected UsedAssigned16=N for 70k FastRange ({hash_name}), "
-                    f"got {row_fr32['UsedAssigned16']}"
+                    f"Expected used_assigned16=false for 70k FastRange ({hash_name}), "
+                    f"got {row_fr32['used_assigned16']}"
                 )
 
         # Only explicit diagnostics require CPU replay. Skipping the
@@ -1056,14 +1043,14 @@ def main() -> int:
                 if (token in stderr) != compare:
                     raise AssertionError(f"{mode}: unexpected comparison log: {stderr}")
             for counter, expected in (
-                ("GpuAndCpuAddKeysSuccess", oracle),
-                ("GpuAndCpuIsAcyclicSuccess", oracle),
-                ("GpuIsAcyclicButCpuIsCyclicFailures", False),
+                ("gpu_and_cpu_add_keys_success", oracle),
+                ("gpu_and_cpu_is_acyclic_success", oracle),
+                ("gpu_is_acyclic_but_cpu_is_cyclic_failures", False),
             ):
-                if (int(row[counter]) > 0) != expected:
+                if (row[counter] > 0) != expected:
                     raise AssertionError(f"{mode}: unexpected {counter}={row[counter]}")
             verified = mode not in ("unverified", "check-only")
-            if (int(row["CuVerifyMicroseconds"]) > 0) != verified:
+            if (row["cu_verify_microseconds"] > 0) != verified:
                 raise AssertionError(f"{mode}: unexpected CUDA verification")
             (table,) = out_dir.rglob("*.pht1")
             verify_fastrange_pht1(table, keys_70k_z, row, assigned16=False)
@@ -1086,7 +1073,7 @@ def main() -> int:
                 [*sparse_args, "--RngSeed=2026"],
                 extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": fallback},
             )
-            if int(row["NumberOfVertices"]) < max(1 << 22, 8 * len(keys_70k_z)):
+            if row["number_of_vertices"] < max(1 << 22, 8 * len(keys_70k_z)):
                 raise AssertionError("Expected a sparse FastRange table")
             (table,) = out_dir.rglob("*.pht1")
             verify_fastrange_pht1(
@@ -1098,21 +1085,16 @@ def main() -> int:
         # (key indices 25231 and 31851). Subsequence 3 must solve on that
         # same graph and stay the winner while the spare solves twice more.
         expected_sparse = {
-            "Attempts": 4,
-            "GpuAndCpuAddKeysSuccess": 0,
-            "CyclicGraphFailures": 1,
-            "HighestDeletedEdgesCount": len(keys_70k_z) - 2,
-            "FailedAttempts": 1,
-            "SuccessfulAttempts": 3,
-            "NumberOfSolutionsFound": 3,
-            "FirstAttemptSolved": 2,
-            "AttemptThatFoundBestGraph": 2,
-            "RngWinningSubsequence": 3,
-            "Seed1": 1908011297,
-            "Seed2": 3881241967,
-            "Seed3": 50530304,
-            "Seed4": 282133785,
-            "Seed5": 3212395879,
+            "attempts": 4,
+            "gpu_and_cpu_add_keys_success": 0,
+            "cyclic_graph_failures": 1,
+            "highest_deleted_edges_count": len(keys_70k_z) - 2,
+            "failed_attempts": 1,
+            "number_of_solutions_found": 3,
+            "first_attempt_solved": 2,
+            "attempt_that_found_best_graph": 2,
+            "rng_winning_subsequence": 3,
+            "seeds": [1908011297, 3881241967, 50530304, 282133785, 3212395879],
         }
         for fallback in ("0", "1"):
             out_dir = root / f"out-sparse-reuse-{fallback}"
@@ -1128,15 +1110,15 @@ def main() -> int:
                 },
                 require_debug_tokens=False,
             )
-            vertices = int(row["NumberOfVertices"])
+            vertices = row["number_of_vertices"]
             if (
-                row["UsedAssigned16"] != "N"
+                row["used_assigned16"] is not False
                 or vertices <= (1 << 22)
                 or vertices < 8 * len(keys_70k_z)
             ):
                 raise AssertionError("Expected sparse GRAPH32 outside the batch path")
             for field, expected in expected_sparse.items():
-                if int(row[field], 0) != expected:
+                if row[field] != expected:
                     raise AssertionError(
                         f"Sparse reuse (fallback={fallback}) expected "
                         f"{field}={expected}, got {row[field]}"
@@ -1151,15 +1133,13 @@ def main() -> int:
         bitmap_path = root / "Bitmap-700001.keys"
         write_keys(bitmap_path, list(range(700001)))
         expected_bitmap = {
-            "NumberOfVertices": 4486592,
-            "Attempts": 2,
-            "CyclicGraphFailures": 1,
-            "HighestDeletedEdgesCount": 670261,
-            "GpuAndCpuAddKeysSuccess": 0,
-            "RngWinningSubsequence": 18,
-            "Seed1": 324275595,
-            "Seed2": 1550892261,
-            "Seed3": 420873472,
+            "number_of_vertices": 4486592,
+            "attempts": 2,
+            "cyclic_graph_failures": 1,
+            "highest_deleted_edges_count": 670261,
+            "gpu_and_cpu_add_keys_success": 0,
+            "rng_winning_subsequence": 18,
+            "seeds": [324275595, 1550892261, 420873472],
         }
         for fallback in ("0", "1"):
             row, _ = run_chm02(
@@ -1180,10 +1160,10 @@ def main() -> int:
                 },
                 require_debug_tokens=False,
             )
-            if row["UsedAssigned16"] != "N" or int(row["CuVerifyMicroseconds"]) <= 0:
+            if row["used_assigned16"] or row["cu_verify_microseconds"] <= 0:
                 raise AssertionError("Expected GPU verification of a GRAPH32 table")
             for field, expected in expected_bitmap.items():
-                if int(row[field], 0) != expected:
+                if row[field] != expected:
                     raise AssertionError(
                         f"Bitmap (fallback={fallback}) expected "
                         f"{field}={expected}, got {row[field]}"
@@ -1211,17 +1191,17 @@ def main() -> int:
                 extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
             )
             if (
-                row["UsedAssigned16"] != ("Y" if width == 16 else "N")
-                or int(row["Attempts"]) != 2
-                or int(row["NumberOfSolutionsFound"]) != 2
-                or int(row["AttemptThatFoundBestGraph"]) != 1
+                row["used_assigned16"] != (width == 16)
+                or row["attempts"] != 2
+                or row["number_of_solutions_found"] != 2
+                or row["attempt_that_found_best_graph"] != 1
                 or trace.count("PH_CHM02_CUDA_ASSIGN_OK") != 2
             ):
                 raise AssertionError(
                     f"Assigned{width} should retain the first of two solves: "
-                    f"attempts={row['Attempts']}, "
-                    f"solutions={row['NumberOfSolutionsFound']}, "
-                    f"winner={row['AttemptThatFoundBestGraph']}"
+                    f"attempts={row['attempts']}, "
+                    f"solutions={row['number_of_solutions_found']}, "
+                    f"winner={row['attempt_that_found_best_graph']}"
                 )
 
         # With coverage enabled, resetting the CPU reference graph must
@@ -1237,7 +1217,7 @@ def main() -> int:
                 "--NoFileIo",
             ],
         )
-        if int(row_budget["Attempts"]) != 1:
+        if row_budget["attempts"] != 1:
             raise AssertionError("Known seeds should solve in one GPU attempt")
         row_fixed, _ = run_chm02(
             exe,
@@ -1251,7 +1231,7 @@ def main() -> int:
             ],
         )
 
-        if int(row_fixed["Attempts"]) != 1:
+        if row_fixed["attempts"] != 1:
             raise AssertionError("FixedAttempts=1 should record one GPU attempt")
 
         # 5. Non-cooperative multi-block tail-launch AND host-wave-loop fallbacks
@@ -1291,10 +1271,10 @@ def main() -> int:
                 ["--UseFastRange", "--NoFileIo"],
                 extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
             )
-            if int(row_tail32["NumberOfVertices"]) <= 262144:
+            if row_tail32["number_of_vertices"] <= 262144:
                 raise AssertionError(
                     "Expected V > 262144 for natural multi-block tail-launch test, "
-                    f"got {row_tail32['NumberOfVertices']}"
+                    f"got {row_tail32['number_of_vertices']}"
                 )
             run_chm02(
                 exe,
@@ -1318,7 +1298,7 @@ def main() -> int:
                 ["--Rng=Philox43210", "--RngSeed=12345", "--TableElements=131072",
                  "--MaxSolveAttempts=512", "--NoFileIo", *extra],
             )
-            if int(row["NumberOfVertices"]) != 131072:
+            if row["number_of_vertices"] != 131072:
                 raise AssertionError("Incorrect fixed vertex count")
 
         check_unbounded_pinned_search(exe, root)
@@ -1337,7 +1317,7 @@ def main() -> int:
             require_debug_tokens=False,
             expected_result="PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION",
         )
-        if int(row_fixed_cap["Attempts"]) != 8:
+        if row_fixed_cap["attempts"] != 8:
             raise AssertionError("Expected exactly eight attempts")
 
         # 7. Pure-device solver buffers + FindBestGraph spare-graph swaps +
@@ -1359,10 +1339,10 @@ def main() -> int:
                     "--RngSeed=2026",
                 ],
             )
-            if int(row_best_fr["NumberOfSolutionsFound"]) < 2:
+            if row_best_fr["number_of_solutions_found"] < 2:
                 raise AssertionError(
                     "Expected multiple FastRange solutions under FindBestGraph, "
-                    f"got {row_best_fr['NumberOfSolutionsFound']}"
+                    f"got {row_best_fr['number_of_solutions_found']}"
                 )
             pht1_best = list(out_best.rglob("*.pht1"))
             if len(pht1_best) != 1:
@@ -1389,10 +1369,10 @@ def main() -> int:
                     "--NoFileIo",
                 ],
             )
-            if row_subset_fr["FindBestMemoryCoverageForKeysSubset"] != "Y":
+            if row_subset_fr["find_best_memory_coverage_for_keys_subset"] is not True:
                 raise AssertionError(
-                    "Expected FindBestMemoryCoverageForKeysSubset=Y, got "
-                    f"{row_subset_fr['FindBestMemoryCoverageForKeysSubset']}"
+                    "Expected find_best_memory_coverage_for_keys_subset=true, got "
+                    f"{row_subset_fr['find_best_memory_coverage_for_keys_subset']}"
                 )
 
         # 8. Chm02 MaxSolveTimeInSeconds timeout -> PH_I_SOLVE_TIMEOUT_EXPIRED
@@ -1466,10 +1446,8 @@ def main() -> int:
             assigned16=True,
             expect_normalized_seeds=False,
         )
-        raw_mults = [
-            int(row_raw_fr[col], 0) for col in ("Seed1", "Seed2", "Seed4", "Seed5")
-        ]
-        raw_s3 = int(row_raw_fr["Seed3"], 0)
+        raw_mults = row_raw_fr["seeds"].copy()
+        raw_s3 = raw_mults.pop(2)
         if (
             all((m & 1) == 1 for m in raw_mults)
             and ((raw_s3 >> 8) & 0x1F) != 0
@@ -1516,7 +1494,7 @@ def main() -> int:
             ],
             require_debug_tokens=False,
         )
-        if int(row_prod_fixed["NumberOfVertices"]) != 131072:
+        if row_prod_fixed["number_of_vertices"] != 131072:
             raise AssertionError("Incorrect production vertex count")
 
     return 0

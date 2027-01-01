@@ -4,12 +4,13 @@
 """Verify a retained Chm02 winner after later attempts reuse the other GPU graph."""
 
 import argparse
-import csv
 import os
 import struct
 import subprocess
 import tempfile
 from pathlib import Path
+
+from telemetry_json_schema import read_single_result
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("exe")
@@ -62,81 +63,95 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # Philox selects new seeds each attempt. This prefix produces several
     # successive winners and the best graph predates the final attempt.
-    result = subprocess.run(
-        [args.exe, keys, output, "Chm02", args.hash, "And", workers,
-         "--CuConcurrency=1", "--FindBestGraph",
-         *coverage_flags,
-         f"--FixedAttempts={attempts}", *width_flags,
-         *(["--SkipGraphVerification"] if args.skip_verify else []),
-         "--Rng=Philox43210", "--RngSeed=12345", "--NoFileIo"],
-        env={**os.environ, "PH_DEBUG_CUDA_CHM02": "1"},
-        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=120,
-    )
+    def solve(budget):
+        result = subprocess.run(
+            [args.exe, keys, output, "Chm02", args.hash, "And", workers,
+             "--CuConcurrency=1", "--FindBestGraph", *coverage_flags,
+             f"--FixedAttempts={budget}", *width_flags,
+             *(["--SkipGraphVerification"] if args.skip_verify else []),
+             "--Rng=Philox43210", "--RngSeed=12345", "--NoFileIo",
+             f"--JsonOutput={output / 'results.jsonl'}"],
+            env={**os.environ, "PH_DEBUG_CUDA_CHM02": "1"},
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=120,
+            check=True,
+        )
+        row = read_single_result(output)
+        if row["table_create_result"] != "S_OK":
+            raise AssertionError(f"Creation returned {row['table_create_result']}")
+        if row["used_assigned16"] != (args.width == 16):
+            raise AssertionError(
+                f"Expected {args.width}-bit data, "
+                f"got used_assigned16={row['used_assigned16']}"
+            )
+        return row, result.stderr
+
+    row, stderr = solve(attempts)
     # In a mixed run the winning graph may be verified by the CPU.
-    gpu_verified = b"PH_CHM02_CUDA_VERIFY_OK" in result.stderr
-    if result.returncode or (
-        not args.mixed and not args.skip_verify and not gpu_verified
-    ):
+    gpu_verified = b"PH_CHM02_CUDA_VERIFY_OK" in stderr
+    if not args.mixed and not args.skip_verify and not gpu_verified:
         raise AssertionError(
-            f"Retained graph verification failed (exit {result.returncode:#x})\n"
-            + result.stderr[-3000:].decode(errors="replace")
+            "Retained graph verification failed\n"
+            + stderr[-3000:].decode(errors="replace")
         )
     if args.skip_verify and (
-        gpu_verified or b"Winning CUDA stream synchronized." not in result.stderr
+        gpu_verified or b"Winning CUDA stream synchronized." not in stderr
     ):
         raise AssertionError(
             "Expected a synchronized winning stream with no GPU verification kernel"
         )
 
-    report, = output.glob("*.csv")
-    with report.open(newline="") as stream:
-        row, = csv.DictReader(stream)
-    if row["TableCreateResult"] != "S_OK":
-        raise AssertionError(f"Table creation returned {row['TableCreateResult']}")
-    if row["UsedAssigned16"] != ("Y" if args.width == 16 else "N"):
-        raise AssertionError(
-            f"Expected {args.width}-bit data, "
-            f"got UsedAssigned16={row['UsedAssigned16']}"
-        )
     if args.small_fallback:
         if (
-            row["FindBestMemoryCoverageForKeysSubset"] != "N"
-            or int(row["AttemptThatFoundBestGraph"]) < 1
+            row["find_best_memory_coverage_for_keys_subset"] is not False
+            or row["attempt_that_found_best_graph"] < 1
         ):
             raise AssertionError(
                 "Expected ordinary coverage and a recorded winning attempt "
                 "after fallback"
             )
         raise SystemExit(0)
-    reported = int(row["Attempts"])
-    if int(row["FixedAttempts"]) != attempts or reported != attempts:
+    reported = row["attempts"]
+    if row["fixed_attempts"] != attempts or reported != attempts:
         raise AssertionError(
             f"Expected to reach the {attempts}-attempt limit, got {reported}"
         )
-    winners = int(row["NewBestGraphCount"])
+    winners = row["new_best_graph_count"]
     if winners < 2:
         raise AssertionError(f"Expected multiple best graphs, got {winners}")
-    stored_winner = min(winners, 32)
-    if args.subset and int(row[f"BestGraph{stored_winner}_Value"]) <= int(
-        row["BestGraph1_Value"]
-    ):
-        raise AssertionError("The retained graph did not improve the key-subset score")
-    winning_attempt = int(row["AttemptThatFoundBestGraph"])
-    if (
-        winners == stored_winner
-        and int(row[f"BestGraph{winners}_Attempt"]) != winning_attempt
-    ):
-        raise AssertionError(
-            f"Expected the summary and winner to agree on attempt {winning_attempt}"
-        )
+    winning_attempt = row["attempt_that_found_best_graph"]
     if not 0 < winning_attempt < attempts - 1:
         raise AssertionError(
             f"Expected an earlier retained winner, got attempt {winning_attempt}"
         )
+    if args.subset:
+        # Replay the first solution as a baseline and then stop at the
+        # winner. Later draws must preserve its score, coverage and seeds.
+        first = row["first_attempt_solved"]
+        if (
+            not 0 < first < winning_attempt
+            or not row["find_best_memory_coverage_for_keys_subset"]
+        ):
+            raise AssertionError("Expected an earlier solution to the subset search")
+        baseline, _ = solve(first)
+        if (
+            baseline["new_best_graph_count"] != 1
+            or baseline["attempt_that_found_best_graph"] != first
+            or baseline["best_coverage_value"] >= row["best_coverage_value"]
+        ):
+            raise AssertionError("Expected the winner to improve on the first solution")
+        replay, _ = solve(winning_attempt)
+        for field in (
+            "best_coverage_value", "attempt_that_found_best_graph",
+            "new_best_graph_count", "number_of_used_cache_lines", "seeds",
+        ):
+            if replay[field] != row[field]:
+                raise AssertionError(
+                    f"{field}: expected {replay[field]}, got {row[field]}"
+                )
     if args.mixed:
-        gpu_solutions = int(row["GpuAndCpuIsAcyclicSuccess"])
-        solutions = int(row["NumberOfSolutionsFound"])
-        if gpu_solutions and b"PH_CHM02_CUDA_ASSIGN_OK" not in result.stderr:
+        gpu_solutions = row["gpu_and_cpu_is_acyclic_success"]
+        solutions = row["number_of_solutions_found"]
+        if gpu_solutions and b"PH_CHM02_CUDA_ASSIGN_OK" not in stderr:
             raise AssertionError(
                 "GPU solutions reported without a successful CUDA assignment"
             )

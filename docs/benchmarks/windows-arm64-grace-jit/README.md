@@ -57,8 +57,9 @@ Each comparison uses 45 pairs of fresh `PerfectHashCreate` processes.
 Pairs alternate which implementation runs first. The runner requests one
 worker, the shipped successful seeds for each hash, and a single attempt.
 It checks the winning implementation, assigned-data width, vertex count and
-seeds in each CSV. The hash column uses elapsed QPC ticks divided by the
-measured frequency (10 MHz). The solve column uses `SolveMicroseconds`.
+seeds for each run. The hash column uses elapsed QPC ticks divided by the
+measured frequency (10 MHz). The current runner requests JSONL with
+`--JsonOutput` and reads `solve_microseconds` for the solve column.
 
 The time columns show the median for each implementation. For speedup, divide
 scalar time by NEON time within each adjacent pair, then take the median of the

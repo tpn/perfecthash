@@ -392,7 +392,7 @@ _LEGACY = frozenset(
             dllmain.c stdafx.c stdafx.h targetver.h
         """,
         "src/PerfectHash": """
-            BitManipulation.c BitManipulation.h BulkCreateBestCsv.h BulkCreateCsv.h
+            BitManipulation.c BitManipulation.h
             Chm01.c Chm01.h Chm01Compat.c Chm01FileWork.c Chm01FileWork.h
             Chm01FileWorkBatchBuildSolutionFile.c
             Chm01FileWorkCHeaderCompiledPerfectHashFile.c
@@ -461,7 +461,7 @@ _LEGACY = frozenset(
             PerfectHashTls.h PhAes.h PilotMphf.h PilotMphfHash.h Rng.c Rng.h Rtl.c
             Rtl.h RtlBuffers.c RtlErrorHandling.c RtlLargePages.c RtlMemory.c
             RtlOutput.c RtlOutput.h RtlPrivilege.c RtlRandom.c RtlUuid.c Security.c
-            Security.h SymbolLoader.c TableCreateBestCsv.h TableCreateCsv.h
+            Security.h SymbolLoader.c
             VCProjectFileChunks.c VCProjectFileChunks.h _dtoa.c _pow.c _strtod.c
             bitmap.c bsthreadpool.h dllmain.c mem.c stdafx.c stdafx.h targetver.h
         """,

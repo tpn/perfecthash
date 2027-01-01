@@ -109,7 +109,7 @@ constraints or changing the dimensions before starting a new search.
 
 A full `Chm01` run on the sample writes a C library with tests and benchmarks,
 standalone C, a C++17 header, a Rust crate, a Python module, CUDA source,
-[SystemVerilog](../../examples/net-hft/index.qmd), a `.pht1` table, CSV metrics and
+[SystemVerilog](../../examples/net-hft/index.qmd), a `.pht1` table and
 CMake, Make and Visual Studio projects. Native 64-bit `Chm01` targets compiled
 C and omits the language-specific C++ header, Rust, Python and CUDA outputs.
 That path does not support `--BinaryOnly` or runtime reload.
@@ -118,8 +118,9 @@ That path does not support `--BinaryOnly` or runtime reload.
 | Native option | Effect |
 |---|---|
 | `--IndexOnly` (`ph create --index-only`) | Omit the value array and value operations from the multi-file C library. The standalone file retains exact lookup. |
-| `--BinaryOnly` (`ph create --binary-only`) | Write the table, its `:Info` metadata and CSV metrics. Skip the source and project files. |
-| `--NoFileIo` | Solve in memory without writing a table or source. Add `--DisableCsvOutputFile` to suppress CSV output. |
+| `--BinaryOnly` (`ph create --binary-only`) | Write the table and its `:Info` metadata. Skip the source and project files. |
+| `--NoFileIo` | Solve in memory without writing a table or source. |
+| `--JsonOutput=<path>` (`ph create --json-output <path>`) | Write an optional [JSONL solve summary](../../api/cli-flags/index.qmd#sec-flags-json-output), even with `--NoFileIo`. Use `-` as the path for stdout. |
 :::
 
 Preserve the `:Info` metadata when copying a binary table. On NTFS it is an
@@ -219,11 +220,13 @@ Use a directory with one `.keys` file per table. This example sets the same
 mkdir -p bulk-out
 ph bulk-create "$PWD/keys" "$PWD/bulk-out" \
   --hash-function XorShiftMultiplyRX --fast-range \
-  --maximum-concurrency 1 --max-solve-attempts 128
+  --maximum-concurrency 1 --max-solve-attempts 128 \
+  --json-output "$PWD/bulk-out/results.jsonl"
 ```
 
 To process `.txt` files instead, add `--text-keys` (`--TextKeys` in
-`PerfectHashBulkCreate`). Check each CSV row for `TableCreateResult` equal to
-`S_OK`, even on a successful bulk exit. The native flags
-`--OmitCsvRowIfTableCreateFailed` and `--OmitCsvRowIfTableCreateSucceeded`
-filter rows for large corpus sweeps.
+`PerfectHashBulkCreate`). Check `table_create_result` for `"S_OK"` on each
+line of `results.jsonl`, even on a successful bulk exit. A table that
+exhausts its attempts has `solution_found` set to `false` and an empty
+`seeds` array. See the [Python CI example](../../faqs/index.qmd#faq-bulk-create-exit-code).
+Omit `--json-output` to run without telemetry.

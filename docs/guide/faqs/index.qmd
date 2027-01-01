@@ -560,22 +560,27 @@ A zero in the list leaves that position random. When the budget runs out the res
 
 ::::
 
-:::: {data-ph-filter-item="" data-group="errors" data-search="bulk create exit code zero CSV TableCreateResult unsolved CI"}
+:::: {data-ph-filter-item="" data-group="errors" data-search="bulk create exit code zero JSONL JsonOutput table_create_result unsolved CI"}
 
 ### Why did Bulk Create exit 0 with unsolved tables? {#faq-bulk-create-exit-code}
 
-Because the exit code reports on the run, and each table's outcome is a row in the CSV.
+The exit code covers the whole run. If one key set hits its attempt limit, the tool can move on to the next set.
 
-A bulk run over a thousand key files should not abort because one set hit its attempt limit. In CI, check every row's `TableCreateResult` for `S_OK`:
+In CI, pass `--JsonOutput=results.jsonl` to `PerfectHashBulkCreate`. After checking the process exit code, run this script with `results.jsonl` as its argument. It fails on an empty file or an unsolved table.
 
 ```python
-import csv
+import json
 import sys
 
-with open(sys.argv[1], newline="") as file:
-    bad = [row for row in csv.DictReader(file)
-           if row["TableCreateResult"] != "S_OK"]
-sys.exit(bool(bad))
+count = 0
+with open(sys.argv[1], encoding="utf-8") as file:
+    for line in file:
+        row = json.loads(line)
+        if row["table_create_result"] != "S_OK":
+            sys.exit(f"{row['keys_name']}: {row['table_create_result']}")
+        count += 1
+if not count:
+    sys.exit("No table results")
 ```
 
 See [Offline Codegen](../user-guide/offline-codegen/index.qmd#sec-offline-codegen).

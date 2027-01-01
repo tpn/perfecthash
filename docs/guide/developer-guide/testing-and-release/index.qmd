@@ -64,7 +64,7 @@ Aligns the continuation backslashes of multiline `#define` directives in C, C++ 
 uv run ph dev raw-c-strings [--check] [--format text|json]
 ```
 
-Regenerates or checks all `src/PerfectHash/*_RawCString.h` string-literal headers from their source templates in `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props` and `no_sal2.h`). Pass `--check` to exit `1` on drift without writing files.
+Regenerates or checks all `src/PerfectHash/*_RawCString.h` string-literal headers from their source templates in `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props.in` and `no_sal2.h`). Pass `--check` to exit `1` on drift without writing files.
 
 ### `ph dev cfg-rvas` {#sec-dev-cfg-rvas}
 

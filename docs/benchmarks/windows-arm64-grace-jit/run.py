@@ -4,7 +4,6 @@
 """Run the Grace lookup and solver benchmarks from a native developer shell."""
 
 import argparse
-import csv
 import ctypes
 import json
 import os
@@ -68,36 +67,41 @@ def measure_lookup(exe, bits, backend, lanes):
 def measure_solve(exe, bits, name, neon, frequency):
     seeds = SEEDS[name]
     with tempfile.TemporaryDirectory() as directory:
+        report = Path(directory) / "results.jsonl"
         args = [exe, KEYS, directory, "Chm01", name, "And", "1", "--GraphImpl=3",
                 "--HashAllKeysFirst", "--NoFileIo", "--FixedAttempts=1",
+                f"--JsonOutput={report}",
                 "--Seeds=" + ",".join(map(hex, seeds)), "--Silent"]
         if bits == 32:
             args.append("--DoNotTryUseHash16Impl")
         if not neon:
             args.append("--DoNotTryUseNeonHashFunction")
         subprocess.run(args, cwd=ROOT, check=True, timeout=30)
-        csv_path, = Path(directory).glob("PerfectHashTableCreate_*.csv")
-        with csv_path.open(newline="", encoding="utf-8-sig") as stream:
-            row, = csv.DictReader(stream)
-    ticks = int(row["HashKeysElapsedCycles"])  # This graph counter uses QPC.
-    usec = int(row["HashKeysElapsedMicroseconds"])
-    if (row["TableCreateResult"] != "S_OK" or row["FirstAttemptSolved"] != "1" or
-            row["UsedNeonHashFunction"] != ("Y" if neon else "N") or
-            row["UsedAssigned16"] != ("Y" if bits == 16 else "N") or
-            row["HashFunction"] != name or int(row["NumberOfKeys"]) != 31016 or
-            int(row["NumberOfSeeds"]) != len(seeds) or
-            tuple(int(row[f"Seed{i + 1}"]) for i in range(len(seeds))) != seeds or
-            int(row["NumberOfVertices"]) != 65536 or
-            ticks <= 0 or int(row["SolveMicroseconds"]) <= 0 or
+        with report.open(encoding="utf-8") as stream:
+            row, = map(json.loads, stream)
+    ticks = row["hash_keys_elapsed_cycles"]  # This graph counter uses QPC.
+    usec = row["hash_keys_elapsed_microseconds"]
+    counters = ("first_attempt_solved", "number_of_keys", "number_of_vertices",
+                "number_of_seeds", "hash_keys_elapsed_cycles",
+                "hash_keys_elapsed_microseconds", "solve_microseconds")
+    if (any(type(row[key]) is not int for key in counters) or
+            row["table_create_result"] != "S_OK" or row["first_attempt_solved"] != 1 or
+            row["used_neon_hash_function"] is not neon or
+            row["used_assigned16"] is not (bits == 16) or
+            row["hash_function"] != name or row["number_of_keys"] != 31016 or
+            row["number_of_seeds"] != len(seeds) or row["seeds"] != list(seeds) or
+            any(type(seed) is not int for seed in row["seeds"]) or
+            row["number_of_vertices"] != 65536 or
+            ticks <= 0 or row["solve_microseconds"] <= 0 or
             usec != ticks * 1_000_000 // frequency):
-        raise RuntimeError(f"Unexpected solve or counters in {csv_path}: {row}")
+        raise RuntimeError(f"Unexpected solve or counters in {report}: {row}")
     return {
         "hash": name,
         "bits": bits,
         "neon": neon,
         "hash_qpc_ticks": ticks,
         "hash_us": usec,
-        "solve_us": int(row["SolveMicroseconds"]),
+        "solve_us": row["solve_microseconds"],
     }
 
 

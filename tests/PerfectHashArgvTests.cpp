@@ -13,6 +13,9 @@ SPDX-License-Identifier: Apache-2.0
 
 #include <cerrno>
 #include <climits>
+#include <cstdlib>
+#include <cstring>
+#include <sstream>
 #include <string>
 #include <vector>
 #include <filesystem>
@@ -37,6 +40,92 @@ extern "C" HANDLE TestLowMemoryEvent(PPERFECT_HASH_CONTEXT Context);
 namespace {
 
 struct TableShim { PPERFECT_HASH_TABLE_VTBL Vtbl; };
+
+static
+std::string
+ReadJsonResult(
+    _In_ const std::filesystem::path &Directory
+    )
+{
+    std::ifstream Input(Directory / "result.jsonl", std::ios::binary);
+    std::string Row;
+
+    EXPECT_TRUE(std::getline(Input, Row)) << Directory;
+    EXPECT_FALSE(Input.eof()) << "Missing final newline";
+    EXPECT_EQ(EOF, Input.peek()) << "Extra data after JSONL record";
+    EXPECT_TRUE(!Row.empty() && Row.front() == '{' && Row.back() == '}');
+    return Row;
+}
+
+//
+// Read compact numeric, boolean, symbol and seed-array fields. Check
+// escaped strings separately, including their exact UTF-8 bytes.
+//
+
+static
+std::string
+JsonField(
+    _In_ const std::string &Row,
+    _In_ const std::string &Name
+    )
+{
+    const auto Key = "\"" + Name + "\":";
+    const auto Position = Row.find(Key);
+    size_t Start;
+    size_t End;
+
+    if (Position == std::string::npos) {
+        ADD_FAILURE() << "Missing JSON field " << Name;
+        return {};
+    }
+    Start = Position + Key.size();
+    End = Row.find_first_of(Row.at(Start) == '[' ? "]" : ",}", Start);
+    if (End == std::string::npos) {
+        ADD_FAILURE() << "Unterminated JSON field " << Name;
+        return {};
+    }
+    return Row.substr(Start, End - Start + (Row[End] == ']'));
+}
+
+static
+std::vector<ULONG>
+JsonSeeds(
+    _In_ const std::string &Row
+    )
+{
+    std::istringstream Input(JsonField(Row, "seeds"));
+    std::vector<ULONG> Seeds;
+    ULONG Seed;
+
+    EXPECT_EQ('[', Input.get());
+    while (Input >> Seed) {
+        Seeds.push_back(Seed);
+        if (Input.peek() != ',') {
+            break;
+        }
+        Input.get();
+    }
+    EXPECT_EQ(']', Input.get());
+    EXPECT_EQ(std::to_string(Seeds.size()), JsonField(Row, "number_of_seeds"));
+    return Seeds;
+}
+
+static
+ULONG
+JsonHashShift(
+    _In_ const std::string &Row
+    )
+{
+    const auto Vertices = std::stoull(JsonField(Row, "number_of_vertices"));
+    ULONG Shift = 32;
+
+    EXPECT_GT(Vertices, 1u);
+    EXPECT_LE(Vertices, 1ULL << 32);
+    while (Shift && (1ULL << (32 - Shift)) < Vertices) {
+        --Shift;
+    }
+    return Shift;
+}
 
 class PerfectHashArgvTests : public ::testing::Test {
 protected:
@@ -92,46 +181,80 @@ protected:
     }
   }
 
-  HRESULT RunTableCreate(const std::vector<std::string> &args) {
+    HRESULT
+    RunArgv(
+        _In_ PPERFECT_HASH_CONTEXT Context,
+        _In_ bool Bulk,
+        _In_ const std::vector<std::string> &Args
+        )
+    {
 #ifdef PH_WINDOWS
-    std::vector<std::wstring> wide_args;
-    wide_args.reserve(args.size());
-    for (const auto &arg : args) {
-      wide_args.emplace_back(arg.begin(), arg.end());
-    }
+        std::vector<std::wstring> WideArgs;
+        std::vector<PWSTR> Argv;
+        std::wstring Command;
 
-    std::wstring command_line;
-    for (size_t i = 0; i < wide_args.size(); ++i) {
-      if (i > 0) {
-        command_line.push_back(L' ');
-      }
-      command_line.append(wide_args[i]);
-    }
-
-    std::vector<PWSTR> argvw;
-    argvw.reserve(wide_args.size());
-    for (auto &arg : wide_args) {
-      argvw.push_back(const_cast<PWSTR>(arg.c_str()));
-    }
-
-    return TestCreateArgvW(
-        context_, false,
-        static_cast<ULONG>(argvw.size()),
-        argvw.data(),
-        const_cast<PWSTR>(command_line.c_str()));
+        for (const auto &Arg : Args) {
+            WideArgs.emplace_back(Arg.begin(), Arg.end());
+            if (!Command.empty()) {
+                Command.push_back(L' ');
+            }
+            Command.append(WideArgs.back());
+        }
+        for (auto &Arg : WideArgs) {
+            Argv.push_back(Arg.data());
+        }
+        return TestCreateArgvW(Context, Bulk, static_cast<ULONG>(Argv.size()),
+                               Argv.data(), Command.data());
 #else
-    std::vector<char *> argva;
-    argva.reserve(args.size());
-    for (const auto &arg : args) {
-      argva.push_back(const_cast<char *>(arg.c_str()));
+        std::vector<char *> Argv;
+        ULONG Count = static_cast<ULONG>(Args.size());
+
+        for (const auto &Arg : Args) {
+            Argv.push_back(const_cast<char *>(Arg.c_str()));
+        }
+        if (Bulk) {
+            return Context->Vtbl->BulkCreateArgvA(Context, Count, Argv.data());
+        }
+        return Context->Vtbl->TableCreateArgvA(Context, Count, Argv.data());
+#endif
     }
 
-    return context_->Vtbl->TableCreateArgvA(
-        context_,
-        static_cast<ULONG>(argva.size()),
-        argva.data());
+    HRESULT
+    RunTableCreate(
+        _In_ const std::vector<std::string> &Args
+        )
+    {
+        return RunArgv(context_, false, Args);
+    }
+
+    HRESULT
+    RunJsonCreate(
+        _In_ bool Bulk,
+        _In_ std::vector<std::string> Args
+        )
+    {
+        PPERFECT_HASH_CONTEXT Context = nullptr;
+        const auto Path = std::filesystem::path(Args.at(2)) / "result.jsonl";
+        HRESULT Result;
+
+        Args.push_back("--JsonOutput=" + Path.string());
+        Result = classFactory_->Vtbl->CreateInstance(
+            classFactory_, nullptr,
+#ifdef PH_WINDOWS
+            IID_PERFECT_HASH_CONTEXT,
+#else
+            &IID_PERFECT_HASH_CONTEXT,
 #endif
-  }
+            reinterpret_cast<void **>(&Context));
+        if (Result == S_OK) {
+            if (!Context) {
+                return E_UNEXPECTED;
+            }
+            Result = RunArgv(Context, Bulk, Args);
+            Context->Vtbl->Release(Context);
+        }
+        return Result;
+    }
 
   void OpenRetryTable(const std::filesystem::path &keysPath,
                       ULONG keySize = sizeof(ULONG),
@@ -190,7 +313,7 @@ protected:
                   (retryDirectory_ / "Projected.8.keys").string(),
                   (retryDirectory_ / "out").string(), "Chm01",
                   "MultiplyShiftRX", "And", "1", "--NoFileIo", "--Quiet",
-                  "--DisableCsvOutputFile", "--KeySizeInBytes=8",
+                  "--KeySizeInBytes=8",
                   "--TuneBestGraph", First, Second}));
   }
 
@@ -215,7 +338,6 @@ protected:
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
     Flags.NoFileIo = TRUE;
     Flags.Quiet = TRUE;
-    Flags.DisableCsvOutputFile = TRUE;
     PERFECT_HASH_TABLE_CREATE_PARAMETER KeySize = {};
     KeySize.Id = TableCreateParameterKeySizeInBytesId;
     KeySize.AsULong = sizeof(ULONGLONG);
@@ -263,7 +385,7 @@ protected:
     std::vector<std::string> args = {
         "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
         (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
-        "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+        "1", "--NoFileIo", "--Quiet",
         "--KeySizeInBytes=8", seeds};
     if (weightedByte) {
       args.push_back(SeedByteWeights(weightedByte));
@@ -292,22 +414,10 @@ protected:
     ASSERT_EQ(S_OK, RunTableCreate({
         "PerfectHashCreate", File.string(), (Root / "out").string(),
         "Chm01", Hash, "And", "1", "--NoFileIo", "--Quiet",
-        "--DisableCsvOutputFile", "--UseFastRange", "--FindBestGraph",
+        "--UseFastRange", "--FindBestGraph",
         "--BestCoverageAttempts=1",
         "--BestCoverageType=HighestNumberOfEmptyCacheLines", Option}));
     EXPECT_EQ(Expected, TestMaxSolveAttempts(context_));
-  }
-
-  // A run writes its .csv report to the output directory, --NoFileIo or not.
-  static bool HasCsvReport(const std::filesystem::path &outputDirectory) {
-    std::error_code error;
-    for (const auto &entry :
-         std::filesystem::directory_iterator(outputDirectory, error)) {
-      if (entry.path().extension() == ".csv") {
-        return true;
-      }
-    }
-    return false;
   }
 
   std::filesystem::path retryDirectory_;
@@ -355,6 +465,636 @@ TEST_F(PerfectHashArgvTests, InvalidNumArgs) {
 
   EXPECT_EQ(PH_E_CONTEXT_TABLE_CREATE_INVALID_NUM_ARGS, RunTableCreate(args));
 }
+
+TEST_F(PerfectHashArgvTests, RejectsRetiredFlagsAndInvalidTelemetry)
+{
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+
+    for (const auto *Option : {"--DisableCsvOutputFile",
+                               "--OmitCsvRowIfTableCreateFailed",
+                               "--OmitCsvRowIfTableCreateSucceeded",
+                               "--ResultsCallback=1"}) {
+        EXPECT_EQ(PH_E_INVALID_COMMANDLINE_ARG, RunTableCreate({
+            "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR",
+            "And", "1", Option})) << Option;
+    }
+    for (const auto *Path : {"", "one\rtwo", "one\ntwo"}) {
+        EXPECT_EQ(E_INVALIDARG, RunTableCreate({
+            "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR",
+            "And", "1", std::string("--JsonOutput=") + Path}));
+    }
+
+    EXPECT_EQ(sizeof(ULONGLONG), sizeof(Flags));
+    Flags.ReservedOmitCsvRowIfTableCreateFailed = TRUE;
+    EXPECT_EQ(1ULL << 14, Flags.AsULongLong);
+    EXPECT_EQ(PH_E_INVALID_TABLE_CREATE_FLAGS, IsValidTableCreateFlags(&Flags));
+    Flags.AsULongLong = 0;
+    Flags.ReservedOmitCsvRowIfTableCreateSucceeded = TRUE;
+    EXPECT_EQ(1ULL << 15, Flags.AsULongLong);
+    EXPECT_EQ(PH_E_INVALID_TABLE_CREATE_FLAGS, IsValidTableCreateFlags(&Flags));
+    Flags.AsULongLong = 0;
+    Flags.ReservedDisableCsvOutputFile = TRUE;
+    EXPECT_EQ(1ULL << 19, Flags.AsULongLong);
+    EXPECT_EQ(PH_E_INVALID_TABLE_CREATE_FLAGS, IsValidTableCreateFlags(&Flags));
+
+    //
+    // Verify --JsonOutput cannot truncate an input keys file, match the bulk
+    // input wildcard inside KeysDirectory, or overwrite a pre-existing report
+    // when input loading fails early.
+    //
+
+    ASSERT_NO_FATAL_FAILURE(CreateRetryDirectory());
+    const auto BulkDir = retryDirectory_ / "collision-bulk";
+    const auto OutDir = retryDirectory_ / "collision-out";
+    ASSERT_TRUE(std::filesystem::create_directories(BulkDir));
+    ASSERT_TRUE(std::filesystem::create_directories(OutDir));
+    const ULONG ValidKeys[] = { 1, 3, 5, 7 };
+    const ULONG DupKeys[] = { 7, 7 };
+    const auto KeysFile = BulkDir / "Input.keys";
+    const auto DupFile = retryDirectory_ / "Dup.keys";
+    const auto ExistingReport = OutDir / "existing.jsonl";
+    {
+        std::ofstream(KeysFile, std::ios::binary).write(
+            reinterpret_cast<const char *>(ValidKeys), sizeof(ValidKeys));
+        std::ofstream(DupFile, std::ios::binary).write(
+            reinterpret_cast<const char *>(DupKeys), sizeof(DupKeys));
+        std::ofstream(ExistingReport, std::ios::binary) << "KEEP\n";
+    }
+    auto RunFresh = [&](bool Bulk, const std::vector<std::string> &Args) {
+        PPERFECT_HASH_CONTEXT Context = nullptr;
+        HRESULT Result = classFactory_->Vtbl->CreateInstance(
+            classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_CONTEXT),
+            reinterpret_cast<void **>(&Context));
+        if (Result == S_OK) {
+            if (!Context) {
+                return E_UNEXPECTED;
+            }
+            Result = RunArgv(Context, Bulk, Args);
+            Context->Vtbl->Release(Context);
+        }
+        return Result;
+    };
+
+    EXPECT_EQ(E_INVALIDARG, RunFresh(false, {
+        "PerfectHashCreate", KeysFile.string(), OutDir.string(), "Chm01",
+        "MultiplyShiftR", "And", "1", "--NoFileIo", "--Quiet",
+        "--JsonOutput=" + KeysFile.string()}));
+    EXPECT_EQ(sizeof(ValidKeys), std::filesystem::file_size(KeysFile));
+
+    EXPECT_EQ(E_INVALIDARG, RunFresh(true, {
+        "PerfectHashBulkCreate", BulkDir.string(), OutDir.string(), "Chm01",
+        "MultiplyShiftR", "And", "1", "--NoFileIo", "--Quiet",
+        "--JsonOutput=" + (BulkDir / "NewReport.keys").string()}));
+    EXPECT_FALSE(std::filesystem::exists(BulkDir / "NewReport.keys"));
+    EXPECT_EQ(sizeof(ValidKeys), std::filesystem::file_size(KeysFile));
+
+    EXPECT_EQ(PH_E_DUPLICATE_KEYS_DETECTED, RunFresh(false, {
+        "PerfectHashCreate", DupFile.string(), OutDir.string(), "Chm01",
+        "MultiplyShiftR", "And", "1", "--NoFileIo", "--Quiet",
+        "--JsonOutput=" + ExistingReport.string()}));
+    {
+        std::ifstream In(ExistingReport, std::ios::binary);
+        std::string Content((std::istreambuf_iterator<char>(In)),
+                            std::istreambuf_iterator<char>());
+        EXPECT_EQ("KEEP\n", Content);
+    }
+
+    //
+    // Verify BulkCreate duplicate-key failure also preserves a pre-existing
+    // report, exact ".keys" basename collision is rejected, KeysSubsetFile /
+    // @subset collisions are rejected, and generated-file collision is caught.
+    //
+
+    const auto DupBulkDir = retryDirectory_ / "dup-bulk";
+    ASSERT_TRUE(std::filesystem::create_directories(DupBulkDir));
+    std::ofstream(DupBulkDir / "Dup.keys", std::ios::binary).write(
+        reinterpret_cast<const char *>(DupKeys), sizeof(DupKeys));
+    EXPECT_EQ(PH_E_DUPLICATE_KEYS_DETECTED, RunFresh(true, {
+        "PerfectHashBulkCreate", DupBulkDir.string(), OutDir.string(), "Chm01",
+        "MultiplyShiftR", "And", "1", "--NoFileIo", "--Quiet",
+        "--JsonOutput=" + ExistingReport.string()}));
+    {
+        std::ifstream In(ExistingReport, std::ios::binary);
+        std::string Content((std::istreambuf_iterator<char>(In)),
+                            std::istreambuf_iterator<char>());
+        EXPECT_EQ("KEEP\n", Content);
+    }
+
+    EXPECT_EQ(E_INVALIDARG, RunFresh(true, {
+        "PerfectHashBulkCreate", BulkDir.string(), OutDir.string(), "Chm01",
+        "MultiplyShiftR", "And", "1", "--NoFileIo", "--Quiet",
+        "--JsonOutput=" + (BulkDir / ".keys").string()}));
+    EXPECT_FALSE(std::filesystem::exists(BulkDir / ".keys"));
+
+    const auto SubsetFile = retryDirectory_ / "hot.keys";
+    std::ofstream(SubsetFile, std::ios::binary).write(
+        reinterpret_cast<const char *>(ValidKeys), sizeof(ULONG) * 2);
+    for (const auto &Opt : {"--KeysSubsetFile=" + SubsetFile.string(),
+                            "--KeysSubset=@" + SubsetFile.string()}) {
+        EXPECT_EQ(E_INVALIDARG, RunFresh(false, {
+            "PerfectHashCreate", KeysFile.string(), OutDir.string(), "Chm01",
+            "MultiplyShiftR", "And", "1", "--NoFileIo", "--Quiet",
+            "--FindBestGraph", "--FixedAttempts=2",
+            "--BestCoverageType=LowestNumberOfCacheLinesUsedByKeysSubset",
+            "--MinNumberOfKeysForFindBestGraph=1", Opt,
+            "--JsonOutput=" + SubsetFile.string()}));
+        EXPECT_EQ(sizeof(ULONG) * 2, std::filesystem::file_size(SubsetFile));
+    }
+
+#ifndef PH_WINDOWS
+    const auto GenOut = retryDirectory_ / "gen-out";
+    ASSERT_TRUE(std::filesystem::create_directories(GenOut));
+    EXPECT_EQ(E_INVALIDARG, RunFresh(false, {
+        "PerfectHashCreate", KeysFile.string(), GenOut.string(), "Chm01",
+        "MultiplyShiftR", "And", "1", "--Quiet",
+        "--JsonOutput=" + (GenOut / "CompiledPerfectHash.h").string()}));
+    EXPECT_GT(std::filesystem::file_size(GenOut / "CompiledPerfectHash.h"), 64u);
+
+    //
+    // Verify a native embedding caller with default SIGPIPE disposition
+    // receives PH_E_SYSTEM_CALL_FAILED instead of terminating on SIGPIPE
+    // when writing --JsonOutput=- to a closed pipe.
+    //
+
+    int PipeFds[2] = { -1, -1 };
+    ASSERT_EQ(0, pipe(PipeFds));
+    close(PipeFds[0]);
+    const int SavedStdout = dup(STDOUT_FILENO);
+    ASSERT_GE(SavedStdout, 0);
+    ASSERT_EQ(STDOUT_FILENO, dup2(PipeFds[1], STDOUT_FILENO));
+    close(PipeFds[1]);
+    struct sigaction DefaultPipe = {};
+    struct sigaction SavedPipe = {};
+    DefaultPipe.sa_handler = SIG_DFL;
+    ASSERT_EQ(0, sigaction(SIGPIPE, &DefaultPipe, &SavedPipe));
+    const HRESULT PipeResult = RunFresh(false, {
+        "PerfectHashCreate", KeysFile.string(), OutDir.string(), "Chm01",
+        "MultiplyShiftR", "And", "1", "--NoFileIo", "--JsonOutput=-"});
+    (void)sigaction(SIGPIPE, &SavedPipe, nullptr);
+    (void)dup2(SavedStdout, STDOUT_FILENO);
+    close(SavedStdout);
+    EXPECT_EQ(PH_E_SYSTEM_CALL_FAILED, PipeResult);
+#endif
+}
+
+typedef struct _CAPTURED_RESULTS {
+    std::vector<std::wstring> Paths;
+    std::vector<PERFECT_HASH_TABLE_CREATE_RESULTS> Results;
+} CAPTURED_RESULTS, *PCAPTURED_RESULTS;
+
+static
+VOID
+STDAPICALLTYPE
+CaptureResults(
+    _In_opt_ PVOID CallbackContext,
+    _In_opt_ PCUNICODE_STRING KeysPath,
+    _In_ PCPERFECT_HASH_TABLE_CREATE_RESULTS Results
+    )
+{
+    auto Capture = static_cast<PCAPTURED_RESULTS>(CallbackContext);
+
+    if (!Capture || !KeysPath || !KeysPath->Buffer || !Results) {
+        FAIL() << "Missing result callback data";
+    }
+    EXPECT_EQ(sizeof(*Results), Results->SizeOfStruct);
+    Capture->Paths.emplace_back(KeysPath->Buffer,
+                                KeysPath->Length / sizeof(WCHAR));
+    Capture->Results.push_back(*Results);
+}
+
+static
+UNICODE_STRING
+TestString(
+    _In_ std::wstring &Text
+    )
+{
+    UNICODE_STRING String = {};
+
+    String.Buffer = Text.data();
+    String.Length = static_cast<USHORT>(Text.size() * sizeof(WCHAR));
+    String.MaximumLength = String.Length + sizeof(WCHAR);
+    return String;
+}
+
+//
+// Equal multipliers with equal shifts force every draw to fail. Limit
+// attempts so a fixed-budget CLI run still returns success, even though
+// the solve itself reports an informational status.
+//
+
+static
+VOID
+ForceMiss(
+    _Out_writes_(2) PPERFECT_HASH_TABLE_CREATE_PARAMETER Params
+    )
+{
+    static ULONG Seeds[] = { 1, 1, 0x1010 };
+
+    Params[0].Id = TableCreateParameterSeedsId;
+    Params[0].AsValueArray.Values = Seeds;
+    Params[0].AsValueArray.ValueSizeInBytes = sizeof(Seeds[0]);
+    Params[0].AsValueArray.NumberOfValues = ARRAYSIZE(Seeds);
+    Params[1].Id = TableCreateParameterFixedAttemptsId;
+    Params[1].AsULong = 4;
+}
+
+static
+VOID
+CheckResults(
+    _In_ const PERFECT_HASH_TABLE_CREATE_RESULTS &Results,
+    _In_ bool Miss
+    )
+{
+    EXPECT_EQ(sizeof(Results), Results.SizeOfStruct);
+    EXPECT_TRUE(IsValidTableCreateResultsFlags(&Results.Flags));
+    EXPECT_EQ(PerfectHashChm01AlgorithmId, Results.AlgorithmId);
+    EXPECT_EQ(PerfectHashHashMultiplyShiftRFunctionId, Results.HashFunctionId);
+    EXPECT_EQ(PerfectHashAndMaskFunctionId, Results.MaskFunctionId);
+    EXPECT_EQ(1u, Results.MaximumConcurrency);
+    EXPECT_EQ(4u, Results.KeySizeInBytes);
+    EXPECT_EQ(4u, Results.OriginalKeySizeInBytes);
+    EXPECT_EQ(4u, Results.NumberOfKeys);
+    EXPECT_GE(Results.NumberOfVertices, Results.NumberOfKeys);
+    EXPECT_GT(Results.Attempts, 0u);
+    EXPECT_EQ(3u, Results.NumberOfSeeds);
+    if (Miss) {
+        EXPECT_EQ(PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION,
+                  Results.TableCreateResult);
+        EXPECT_FALSE(Results.Flags.SolutionFound);
+        EXPECT_EQ(4u, Results.FixedAttempts);
+        EXPECT_EQ(4u, Results.Attempts);
+        EXPECT_EQ(4u, Results.FailedAttempts);
+        EXPECT_EQ(0u, Results.NumberOfSolutionsFound);
+        EXPECT_EQ(0u, Results.Score);
+        EXPECT_EQ(0.0, Results.Rank);
+        EXPECT_EQ(0u, Results.TotalNumberOfAssigned);
+        EXPECT_EQ(3u, Results.NumberOfUserSeeds);
+        EXPECT_EQ(0x1010u, Results.UserSeeds[2]);
+        for (auto Seed : Results.Seeds) {
+            EXPECT_EQ(0u, Seed);
+        }
+    } else {
+        EXPECT_EQ(S_OK, Results.TableCreateResult);
+        EXPECT_TRUE(Results.Flags.SolutionFound);
+        EXPECT_TRUE(Results.Flags.FirstGraphWins);
+        EXPECT_EQ(0u, Results.NumberOfUserSeeds);
+        EXPECT_EQ(1u, Results.NumberOfSolutionsFound);
+        EXPECT_NE(0u, Results.Seeds[0] | Results.Seeds[1]);
+    }
+}
+
+TEST_F(PerfectHashArgvTests, DirectCreateResults)
+{
+    PERFECT_HASH_TABLE_CREATE_RESULTS Results = {};
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters = {};
+    PPERFECT_HASH_TABLE_VTBL Vtbl;
+    const ULONG Size = sizeof(Results);
+    const ULONG Keys[] = { 1, 3, 5, 7 };
+    std::filesystem::path Path;
+
+    ASSERT_NO_FATAL_FAILURE(CreateRetryDirectory());
+    Path = retryDirectory_ / "Direct.keys";
+    std::ofstream(Path, std::ios::binary).write(
+        reinterpret_cast<const char *>(Keys), sizeof(Keys));
+    ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
+    Flags.NoFileIo = TRUE;
+    Flags.Quiet = TRUE;
+    Flags.HashAllKeysFirst = TRUE;
+    Parameters.SizeOfStruct = sizeof(Parameters);
+    for (bool Miss : {false, true}) {
+        CAPTURED_RESULTS Capture;
+        PERFECT_HASH_TABLE_CREATE_PARAMETER Params[3] = {};
+        auto Create = [&]() {
+            return Vtbl->Create(retryTable_, context_,
+                                PerfectHashChm01AlgorithmId,
+                                PerfectHashHashMultiplyShiftRFunctionId,
+                                PerfectHashAndMaskFunctionId, retryKeys_,
+                                &Flags, &Parameters);
+        };
+
+        SCOPED_TRACE(Miss);
+        Flags.DoNotTryUseHash16Impl = TRUE;
+        Flags.SkipMemoryCoverageInFirstGraphWinsMode = !Miss;
+        ASSERT_NO_FATAL_FAILURE(OpenRetryTable(Path));
+        if (!retryTable_ || !retryKeys_) {
+            FAIL() << "Missing table or keys";
+        }
+        Vtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+        // Deliberately violate the required pointer contracts.
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
+        EXPECT_EQ(E_POINTER, Vtbl->GetCreateResults(nullptr, Size, &Results));
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
+        EXPECT_EQ(E_POINTER, Vtbl->GetCreateResults(retryTable_, Size, nullptr));
+        EXPECT_EQ(E_INVALIDARG,
+                  Vtbl->GetCreateResults(retryTable_, Size - 1, &Results));
+        Results.Flags.Unused = 1;
+        EXPECT_FALSE(IsValidTableCreateResultsFlags(&Results.Flags));
+        EXPECT_EQ(PH_E_TABLE_NOT_CREATED,
+                  Vtbl->GetCreateResults(retryTable_, Size, &Results));
+        const PERFECT_HASH_TABLE_CREATE_RESULTS Empty = {};
+        EXPECT_EQ(0, std::memcmp(&Empty, &Results, Size));
+
+        Parameters.Params = Params;
+        Parameters.NumberOfElements = 1;
+        Params[0].Id = TableCreateParameterJsonOutputId;
+        EXPECT_EQ(E_INVALIDARG, Create());
+        std::wstring DirectReport = (retryDirectory_ / "direct.jsonl").wstring();
+        Params[0].AsUnicodeString.Buffer = DirectReport.data();
+        Params[0].AsUnicodeString.Length =
+            static_cast<USHORT>(DirectReport.size() * sizeof(WCHAR));
+        Params[0].AsUnicodeString.MaximumLength =
+            static_cast<USHORT>((DirectReport.size() + 1) * sizeof(WCHAR));
+        EXPECT_EQ(E_INVALIDARG, Create());
+        EXPECT_FALSE(std::filesystem::exists(retryDirectory_ / "direct.jsonl"));
+        Params[0] = {};
+        Params[0].Id = TableCreateParameterResultsCallbackId;
+        EXPECT_EQ(E_INVALIDARG, Create());
+        EXPECT_EQ(PH_E_TABLE_NOT_CREATED,
+                  Vtbl->GetCreateResults(retryTable_, Size, &Results));
+
+        Params[0].AsResultsCallback.Callback = CaptureResults;
+        Params[0].AsResultsCallback.CallbackContext = &Capture;
+        if (Miss) {
+            ForceMiss(&Params[1]);
+            Parameters.NumberOfElements = 3;
+        }
+        ASSERT_EQ(Miss ? PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION :
+                         S_OK, Create());
+        if (!Miss) {
+            PERFECT_HASH_TABLE_CREATE_PARAMETER ZeroBudget = {};
+            PERFECT_HASH_TABLE_CREATE_PARAMETERS BadRetry = {};
+            ULONG Indexed = ~0u;
+
+            ZeroBudget.Id = TableCreateParameterMaxSolveAttemptsId;
+            ZeroBudget.AsULong = 0;
+            BadRetry.SizeOfStruct = sizeof(BadRetry);
+            BadRetry.NumberOfElements = 1;
+            BadRetry.Params = &ZeroBudget;
+            EXPECT_EQ(PH_E_TABLE_ALREADY_CREATED,
+                      Vtbl->Create(retryTable_, context_,
+                                   PerfectHashChm01AlgorithmId,
+                                   PerfectHashHashMultiplyShiftRFunctionId,
+                                   PerfectHashAndMaskFunctionId, retryKeys_,
+                                   &Flags, &BadRetry));
+            EXPECT_EQ(S_OK, Vtbl->Index(retryTable_, Keys[0], &Indexed));
+        }
+        ASSERT_EQ(S_OK, Vtbl->GetCreateResults(retryTable_, Size, &Results));
+        ASSERT_EQ(1u, Capture.Results.size());
+        EXPECT_EQ(Path.wstring(), Capture.Paths.front());
+        CheckResults(Results, Miss);
+        EXPECT_FALSE(Results.Flags.UsedAvx2MemoryCoverageFunction);
+        EXPECT_EQ(0, memcmp(&Results, &Capture.Results.front(), Size));
+        Vtbl->Release(retryTable_);
+        retryTable_ = nullptr;
+        retryKeys_->Vtbl->Release(retryKeys_);
+        retryKeys_ = nullptr;
+    }
+}
+
+TEST_F(PerfectHashArgvTests, ContextResultsMatchCommittedRows)
+{
+    const enum _OUTCOME { Solved, FixedMiss, CompileFailure } Cases[] = {
+        Solved,
+        FixedMiss,
+#ifndef PH_WINDOWS
+        CompileFailure,
+#endif
+    };
+    const ULONG Keys[] = { 1, 3, 5, 7 };
+    std::filesystem::path Input;
+    std::filesystem::path First;
+    std::filesystem::path Second;
+    std::wstring Target;
+    std::wstring Report;
+    std::wstring Remark = L"\"\\\b\f\n\r\t\1";
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+
+    ASSERT_NO_FATAL_FAILURE(CreateRetryDirectory());
+    Input = retryDirectory_ / "input";
+    ASSERT_TRUE(std::filesystem::create_directory(Input));
+    First = Input / "First.keys";
+    Second = Input / "Second.keys";
+    Target = (retryDirectory_ / "out").wstring();
+    Report = (retryDirectory_ / "result.jsonl").wstring();
+    Flags.NoFileIo = TRUE;
+    Flags.Quiet = TRUE;
+    Flags.HashAllKeysFirst = TRUE;
+    for (const auto &Path : {First, Second}) {
+        std::ofstream(Path, std::ios::binary).write(
+            reinterpret_cast<const char *>(Keys), sizeof(Keys));
+    }
+    for (bool Bulk : {false, true}) {
+        for (auto Outcome : Cases) {
+            const bool Miss = (Outcome == FixedMiss);
+            CAPTURED_RESULTS Capture;
+            PERFECT_HASH_CONTEXT_TABLE_CREATE_FLAGS SingleFlags = {};
+            PERFECT_HASH_CONTEXT_BULK_CREATE_FLAGS BulkFlags = {};
+            PERFECT_HASH_TABLE_CREATE_PARAMETER Params[5] = {};
+            PERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters = {};
+            PPERFECT_HASH_CONTEXT Context = nullptr;
+            auto Source = (Bulk ? Input : First).wstring();
+            auto From = TestString(Source);
+            auto To = TestString(Target);
+            const auto Algorithm = PerfectHashChm01AlgorithmId;
+            const auto Hash = PerfectHashHashMultiplyShiftRFunctionId;
+            const auto Mask = PerfectHashAndMaskFunctionId;
+            std::ifstream Stream;
+            std::string Row;
+            size_t Index;
+            HRESULT Result;
+
+            SCOPED_TRACE(Bulk);
+            SCOPED_TRACE(Outcome);
+            Params[0].Id = TableCreateParameterResultsCallbackId;
+            Params[0].AsResultsCallback.Callback = CaptureResults;
+            Params[0].AsResultsCallback.CallbackContext = &Capture;
+            Params[1].Id = TableCreateParameterJsonOutputId;
+            Params[1].AsUnicodeString = TestString(Report);
+            Params[2].Id = TableCreateParameterRemarkId;
+            Params[2].AsUnicodeString = TestString(Remark);
+            Parameters.SizeOfStruct = sizeof(Parameters);
+            Parameters.Params = Params;
+            Parameters.NumberOfElements = 3;
+            if (Miss) {
+                ForceMiss(&Params[3]);
+                Parameters.NumberOfElements = 5;
+            } else if (Outcome == CompileFailure) {
+                //
+                // POSIX non-JIT compilation fails after a successful solve
+                // and test. Neither result consumer should see that table.
+                //
+
+                ASSERT_TRUE(std::filesystem::remove(Report));
+                SingleFlags.Compile = TRUE;
+                BulkFlags.Compile = TRUE;
+            }
+            ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
+                classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_CONTEXT),
+                reinterpret_cast<void **>(&Context)));
+            if (!Context) {
+                FAIL() << "CreateInstance returned no context";
+            }
+            Result = Context->Vtbl->SetMaximumConcurrency(Context, 1);
+            if (Result == S_OK) {
+                Result = Bulk ?
+                    Context->Vtbl->BulkCreate(
+                        Context, &From, &To, Algorithm, Hash, Mask,
+                        &BulkFlags, nullptr, &Flags, nullptr, &Parameters) :
+                    Context->Vtbl->TableCreate(
+                        Context, &From, &To, Algorithm, Hash, Mask,
+                        &SingleFlags, nullptr, &Flags, nullptr, &Parameters);
+            }
+            Context->Vtbl->Release(Context);
+            if (Outcome == CompileFailure) {
+                EXPECT_EQ(PH_E_NOT_IMPLEMENTED, Result);
+                EXPECT_TRUE(Capture.Results.empty());
+                EXPECT_FALSE(std::filesystem::exists(Report));
+                continue;
+            }
+            ASSERT_EQ(S_OK, Result);
+            ASSERT_EQ(Bulk ? 2u : 1u, Capture.Results.size());
+            if (Bulk) {
+                EXPECT_NE(Capture.Paths.front(), Capture.Paths.back());
+            }
+            Stream.open(retryDirectory_ / "result.jsonl", std::ios::binary);
+            for (Index = 0; Index < Capture.Results.size(); Index++) {
+                const auto &Snapshot = Capture.Results[Index];
+                const auto &Path = Capture.Paths[Index];
+                const auto Stem = std::filesystem::path(Path).stem().string();
+
+                CheckResults(Snapshot, Miss);
+                EXPECT_TRUE(Path == First.wstring() ||
+                            (Bulk && Path == Second.wstring()));
+                ASSERT_TRUE(std::getline(Stream, Row));
+                EXPECT_FALSE(Stream.eof());
+                EXPECT_EQ("\"" + Stem + "\"", JsonField(Row, "keys_name"));
+                EXPECT_EQ(std::to_string(Snapshot.Attempts),
+                          JsonField(Row, "attempts"));
+                EXPECT_EQ(Miss ? "false" : "true",
+                          JsonField(Row, "solution_found"));
+                EXPECT_NE(std::string::npos, Row.find(
+                    R"("remark":"\"\\\b\f\n\r\t\u0001")"));
+                if (Miss) {
+                    EXPECT_EQ("[]", JsonField(Row, "seeds"));
+                } else {
+                    EXPECT_EQ(std::vector<ULONG>(
+                                  Snapshot.Seeds,
+                                  Snapshot.Seeds + Snapshot.NumberOfSeeds),
+                              JsonSeeds(Row));
+                }
+            }
+            EXPECT_EQ(EOF, Stream.peek());
+        }
+    }
+}
+
+TEST_F(PerfectHashArgvTests, JsonOutputDoesNotLeaveAnEmptyFileOnFailure)
+{
+    std::filesystem::path File;
+    std::filesystem::path Output;
+
+    ASSERT_NO_FATAL_FAILURE(CreateRetryDirectory());
+    File = retryDirectory_ / "Duplicate.txt";
+    std::ofstream(File) << "1\n1\n";
+    Output = retryDirectory_ / "out";
+    ASSERT_TRUE(std::filesystem::create_directory(Output));
+    for (bool Existing : {false, true}) {
+        const auto Path = Output / "result.jsonl";
+
+        if (Existing) {
+            std::ofstream(Path) << "old contents";
+        }
+        EXPECT_EQ(PH_E_DUPLICATE_KEYS_DETECTED, RunJsonCreate(false, {
+            "PerfectHashCreate", File.string(), Output.string(), "Chm01",
+            "MultiplyShiftR", "And", "1", "--NoFileIo", "--Quiet"}));
+        EXPECT_EQ(Existing, std::filesystem::exists(Path));
+        if (Existing) {
+            std::ifstream In(Path);
+            std::string Content((std::istreambuf_iterator<char>(In)),
+                                std::istreambuf_iterator<char>());
+            EXPECT_EQ("old contents", Content);
+        }
+    }
+}
+
+TEST_F(PerfectHashArgvTests, JsonOutputEscapesLongStrings)
+{
+    std::wstring Command(32766, L'"');
+    std::wstring Remark = L"--Remark=" + std::wstring(16360, L'"');
+    std::string Escaped;
+    std::string Row;
+    std::vector<std::wstring> Args;
+    std::vector<PWSTR> Argv;
+    size_t Index;
+
+    ASSERT_NO_FATAL_FAILURE(CreateRetryDirectory());
+    std::ofstream(retryDirectory_ / "Large.txt") << "1\n3\n5\n7\n";
+    Args = {
+        L"PerfectHashCreate", (retryDirectory_ / "Large.txt").wstring(),
+        retryDirectory_.wstring(), L"Chm01", L"MultiplyShiftR", L"And", L"1",
+        L"--Quiet", L"--NoFileIo",
+        L"--JsonOutput=" + (retryDirectory_ / "result.jsonl").wstring(),
+        Remark
+    };
+    for (auto &Arg : Args) {
+        Argv.push_back(Arg.data());
+    }
+    ASSERT_EQ(S_OK, TestCreateArgvW(context_, false, (ULONG)Argv.size(),
+                                    Argv.data(), Command.data()));
+    Row = ReadJsonResult(retryDirectory_);
+    for (Index = 0; Index < Command.size(); Index++) {
+        Escaped += "\\\"";
+    }
+    EXPECT_EQ("\"" + Escaped + "\"", JsonField(Row, "command_line"));
+    EXPECT_EQ("\"" + Escaped.substr(0, 2 * 16360) + "\"",
+              JsonField(Row, "remark"));
+}
+
+#if defined(PERFECTHASH_TEST_CREATE_EXE) && \
+    defined(PERFECTHASH_TEST_BULK_CREATE_EXE)
+TEST_F(PerfectHashArgvTests, JsonStdoutContainsOnlyRecords)
+{
+    const ULONG Keys[] = { 1, 3, 5, 7 };
+    std::filesystem::path File;
+
+    ASSERT_NO_FATAL_FAILURE(CreateRetryDirectory());
+    File = retryDirectory_ / "Stdout.keys";
+    std::ofstream(File, std::ios::binary).write(
+        reinterpret_cast<const char *>(Keys), sizeof(Keys));
+
+    for (bool Bulk : {false, true}) {
+        const auto *Exe = Bulk ? PERFECTHASH_TEST_BULK_CREATE_EXE :
+                                 PERFECTHASH_TEST_CREATE_EXE;
+        const auto Input = Bulk ? retryDirectory_ : File;
+        const auto Output = retryDirectory_ / (Bulk ? "bulk" : "single");
+        const auto Report = Output / "result.jsonl";
+        std::string Row;
+        std::string Command = std::string("\"") + Exe + "\" \"" +
+            Input.string() + "\" \"" + Output.string() +
+            "\" Chm01 MultiplyShiftR And 1 --JsonOutput=- --NoFileIo "
+            "--FindBestGraph --MinNumberOfKeysForFindBestGraph=1 "
+            "--BestCoverageType=HighestScore --BestCoverageAttempts=1 "
+            "> \"" + Report.string() + "\"";
+
+        ASSERT_TRUE(std::filesystem::create_directory(Output));
+#ifdef PH_WINDOWS
+        Command = "\"" + Command + "\"";
+#endif
+        ASSERT_EQ(0, std::system(Command.c_str()));
+        Row = ReadJsonResult(Output);
+        EXPECT_EQ("\"table_result\"", JsonField(Row, "type"));
+        EXPECT_EQ("\"S_OK\"", JsonField(Row, "table_create_result"));
+        EXPECT_EQ("\"0x00000000\"", JsonField(Row, "table_create_hresult"));
+        EXPECT_EQ(Bulk ? "\"bulk_create\"" : "\"table_create\"",
+                  JsonField(Row, "command"));
+    }
+}
+#endif
 
 TEST_F(PerfectHashArgvTests, WideProjectedFixedReservation) {
   // A fixed budget is independent of first-winner admission.
@@ -600,7 +1340,7 @@ TEST_F(PerfectHashArgvTests, BinaryPublicationCountsUtf8Bytes) {
       L"PerfectHashCreate", File.wstring(),
       Parent.wstring() + L"/\u0141" + std::wstring(Fill, L'z'),
       L"Chm01", L"MultiplyShiftR", L"And", L"1", L"--Quiet",
-      L"--BinaryOnly", L"--DisableCsvOutputFile"};
+      L"--BinaryOnly"};
   std::vector<PWSTR> Argv;
   for (auto &Arg : Args) {
     Argv.push_back(Arg.data());
@@ -766,8 +1506,9 @@ TEST_F(PerfectHashArgvTests, GeneratedFilesIgnoreColonInOutputDirectory) {
   }
   ASSERT_EQ(S_OK, RunTableCreate({
       "PerfectHashCreate", File.string(), Output.string(), "Chm01",
-      "MultiplyShiftR", "And", "1", "--Quiet"}));
-  EXPECT_TRUE(HasCsvReport(Output));
+      "MultiplyShiftR", "And", "1", "--Quiet",
+      "--JsonOutput=" + (Output / "result.jsonl").string()}));
+  EXPECT_EQ("4", JsonField(ReadJsonResult(Output), "number_of_keys"));
   const std::string Table = "Example_Chm01_MultiplyShiftR_And";
   EXPECT_TRUE(std::filesystem::is_regular_file(
       Output / Table / "CMakeLists.txt"));
@@ -856,10 +1597,11 @@ TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
   Directory->Vtbl->Release(Directory);
 }
 
-TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
+TEST_F(PerfectHashArgvTests, WideJsonFieldsUseUtf8) {
   std::random_device Entropy;
   const auto Root = std::filesystem::temp_directory_path() /
-      ("ph-csv-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
+      ("ph-json-" + std::to_string(Entropy()) + "-" +
+       std::to_string(Entropy()));
   ASSERT_TRUE(std::filesystem::create_directory(Root));
   retryDirectory_ = Root;
   auto Directory = Root;
@@ -916,14 +1658,22 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
   const auto Comment =
       "// [probe --Remark=" + std::string(Value.size(), '?') + "]";
   const std::string Utf8 = "\xc3\xa9\xc4\x80\xf0\x9f\x9a\x80";
-  const auto Suffix = "," + Utf8 + ",\"probe --Remark=" + Utf8 + "\"";
+  auto EscapedPath = File.u8string();
+#ifdef PH_WINDOWS
+  for (auto Index = EscapedPath.size(); Index > 0; --Index) {
+    if (EscapedPath[Index - 1] == '\\') {
+      EscapedPath.insert(Index, "\\");
+    }
+  }
+#endif
   for (bool Bulk : {false, true}) {
     SCOPED_TRACE(Bulk ? "BulkCreateArgvW" : "TableCreateArgvW");
     const auto Output = Root / (Bulk ? "bulk" : "single");
     std::vector<std::wstring> Args = {
         Bulk ? L"PerfectHashBulkCreate" : L"PerfectHashCreate",
         Bulk ? DirectoryName : FileName, Output.wstring(), L"Chm01",
-        L"MultiplyShiftRX", L"And", L"1", L"--Quiet", Remark};
+        L"MultiplyShiftRX", L"And", L"1", L"--Quiet",
+        L"--JsonOutput=" + (Output / "result.jsonl").wstring(), Remark};
     const auto RemarkIndex = Args.size() - 1;
     if (Bulk) {
       Args.emplace_back(L"--TextKeys");
@@ -938,6 +1688,9 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
           classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_CONTEXT),
           reinterpret_cast<void **>(&Context));
       if (Result == S_OK) {
+        if (!Context) {
+          return E_UNEXPECTED;
+        }
         Result = TestCreateArgvW(Context, Bulk, static_cast<ULONG>(Argv.size()),
                                  Argv.data(), Command.data());
         Context->Vtbl->Release(Context);
@@ -967,17 +1720,12 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
       EXPECT_EQ(Line, Comment) << Extension;
     }
 
-    ASSERT_TRUE(HasCsvReport(Output));
-    for (const auto &Entry : std::filesystem::directory_iterator(Output)) {
-      if (Entry.path().extension() == ".csv") {
-        std::ifstream Stream(Entry.path(), std::ios::binary);
-        std::string Header, Row;
-        ASSERT_TRUE(std::getline(Stream, Header) && std::getline(Stream, Row));
-        EXPECT_NE(Row.find(File.u8string()), std::string::npos);
-        ASSERT_GE(Row.size(), Suffix.size());
-        EXPECT_EQ(Row.substr(Row.size() - Suffix.size()), Suffix);
-      }
-    }
+    const auto Row = ReadJsonResult(Output);
+    EXPECT_NE(Row.find("\"keys_full_path\":\"" + EscapedPath + "\""),
+              std::string::npos);
+    EXPECT_NE(Row.find("\"remark\":\"" + Utf8 + "\""), std::string::npos);
+    EXPECT_NE(Row.find("\"command_line\":\"probe --Remark=" + Utf8 + "\""),
+              std::string::npos);
   }
 }
 
@@ -1004,7 +1752,7 @@ TEST_F(PerfectHashArgvTests, WideProjectedAndWithoutParameters) {
   ASSERT_EQ(S_OK, RunTableCreate({
       "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
       (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
-      "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "1", "--NoFileIo", "--Quiet",
       "--KeySizeInBytes=8", "--MonitorLowMemory"}));
   HANDLE event = TestLowMemoryEvent(context_);
   ASSERT_NE(nullptr, event);
@@ -1067,7 +1815,9 @@ TEST_F(PerfectHashArgvTests, StableParameterIds) {
   EXPECT_EQ(TableCreateParameterFunctionHookCallbackDllPathId, 28);
   EXPECT_EQ(TableCreateParameterBestGraphShortlistCountId, 53);
   EXPECT_EQ(TableCreateParameterTableElementsId, 55);
-  EXPECT_EQ(TableCreateParameterInvalidId, 56);
+  EXPECT_EQ(TableCreateParameterJsonOutputId, 56);
+  EXPECT_EQ(TableCreateParameterResultsCallbackId, 57);
+  EXPECT_EQ(TableCreateParameterInvalidId, 58);
   for (int Id : {1, 2, 3, 27}) {
     EXPECT_FALSE(IsValidPerfectHashTableCreateParameterId(
         static_cast<PERFECT_HASH_TABLE_CREATE_PARAMETER_ID>(Id)));
@@ -1339,7 +2089,7 @@ TEST_F(PerfectHashArgvTests, FileBackedKeysSubset) {
   EXPECT_EQ(S_OK, RunTableCreate({
       "PerfectHashCreate", Input.string(), (retryDirectory_ / "out").string(),
       "Chm01", "MultiplyShiftR", "And", "1", "--NoFileIo", "--Silent",
-      "--DisableCsvOutputFile", "--TuneBestGraph", "--BestCoverageAttempts=1",
+      "--TuneBestGraph", "--BestCoverageAttempts=1",
       "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines",
       "--KeysSubsetFile=" + Text.string()}));
 }
@@ -1356,7 +2106,7 @@ TEST_F(PerfectHashArgvTests, KeysSubsetRejectsInvalidFilesAndDuplicates) {
     std::vector<std::string> Args = {
         "PerfectHashCreate", Input.string(), Output.string(), "Chm01",
         "MultiplyShiftR", "And", "1", "--NoFileIo", "--Silent",
-        "--DisableCsvOutputFile", "--FindBestGraph",
+        "--FindBestGraph",
         "--BestCoverageType=LowestNumberOfCacheLinesUsedByKeysSubset",
         "--BestCoverageAttempts=1", First};
     if (!Second.empty()) {
@@ -1517,7 +2267,7 @@ TEST_F(PerfectHashArgvTests, RejectedCudaOrdinalsCanBeCorrectedOnSameContext) {
   auto rejected = RunTableCreate({
       "PerfectHashCreate", keysPath.string(), candidate.string(), "Chm02",
       "Mulshrolate2RX", "And", "1", "--CuConcurrency=1", "--CuDevices=0,0",
-      "--Quiet", "--NoFileIo", "--DisableCsvOutputFile"});
+      "--Quiet", "--NoFileIo"});
   ASSERT_EQ(PH_E_CU_DEVICES_COUNT_MUST_MATCH_CU_CONCONCURRENCY, rejected);
 
   ASSERT_NO_FATAL_FAILURE(OpenRetryTable(keysPath));
@@ -1578,7 +2328,7 @@ TEST_F(PerfectHashArgvTests, CreatesMissingParentsOfTheOutputDirectory) {
   ASSERT_EQ(S_OK, RunTableCreate({
       "PerfectHashCreate", keysPath.string(), outputPath.string(), "Chm01",
       "MultiplyShiftR", "And", "1", "--Quiet", "--NoFileIo"}));
-  EXPECT_TRUE(HasCsvReport(outputPath));
+  EXPECT_TRUE(std::filesystem::is_empty(outputPath));
 }
 
 #ifndef PH_WINDOWS
@@ -1606,7 +2356,7 @@ TEST_F(PerfectHashArgvTests, CreatesMissingParentsOfARelativeOutputDirectory) {
   std::filesystem::current_path(previous);
 
   ASSERT_EQ(S_OK, result);
-  EXPECT_TRUE(HasCsvReport(retryDirectory_ / "a" / "b" / "out"));
+  EXPECT_TRUE(std::filesystem::is_empty(retryDirectory_ / "a" / "b" / "out"));
 }
 #endif
 
@@ -1713,6 +2463,7 @@ TEST_F(PerfectHashArgvTests, InvalidMaskFunctionId) {
 }
 
 void PerfectHashArgvTests::CheckLoadMasks(TableShape Shape) {
+  PERFECT_HASH_TABLE_CREATE_RESULTS Results = {};
   std::random_device Entropy;
   const auto Directory = std::filesystem::temp_directory_path() /
       ("ph-mask-" + std::to_string(Entropy()) + "-" +
@@ -1895,6 +2646,8 @@ void PerfectHashArgvTests::CheckLoadMasks(TableShape Shape) {
         Seed3Offset, 0x01010101u, PH_E_INVARIANT_CHECK_FAILED));
   }
   ASSERT_EQ(S_OK, Table->Load(retryTable_, nullptr, &Path, retryKeys_));
+  EXPECT_EQ(PH_E_TABLE_NOT_CREATED,
+            Table->GetCreateResults(retryTable_, sizeof(Results), &Results));
   EXPECT_EQ(S_OK, Table->Test(retryTable_, retryKeys_, FALSE));
 }
 
@@ -2014,7 +2767,7 @@ TEST_F(PerfectHashArgvTests, OrderRequiresTuneBestGraph) {
   EXPECT_EQ(E_INVALIDARG, RunTableCreate({
       "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
       (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
-      "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "1", "--NoFileIo", "--Quiet",
       "--KeySizeInBytes=8", "--TuneBestGraphOrder=Auto"}));
 }
 
@@ -2023,7 +2776,7 @@ TEST_F(PerfectHashArgvTests, TuneBestGraphRequiresChm01) {
   EXPECT_EQ(PH_E_NOT_IMPLEMENTED, RunTableCreate({
       "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
       (retryDirectory_ / "out").string(), "Chm02", "MultiplyShiftRX", "And",
-      "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "1", "--NoFileIo", "--Quiet",
       "--KeySizeInBytes=8", "--TuneBestGraph", "--TuneBestGraphOrder=Random"}));
 }
 
@@ -2032,7 +2785,7 @@ TEST_F(PerfectHashArgvTests, TuneBestGraphWithDefaultBudgetAndPrimary) {
   EXPECT_EQ(S_OK, RunTableCreate({
       "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
       (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
-      "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "1", "--NoFileIo", "--Quiet",
       "--KeySizeInBytes=8", "--TuneBestGraphOrder=Sorted",
       "--TuneBestGraph", "--BestGraphShortlistCount=5"}));
 }
@@ -2042,7 +2795,7 @@ TEST_F(PerfectHashArgvTests, TuneBestGraphWithScore) {
   EXPECT_EQ(S_OK, RunTableCreate({
       "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
       (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
-      "2", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "2", "--NoFileIo", "--Quiet",
       "--KeySizeInBytes=8", "--TuneBestGraphOrder=Sorted",
       "--BestCoverageType=LowestWindowedEndpointCacheLines",
       "--BestGraphShortlistCount=3", "--TuneBestGraphWithScore"}));
@@ -2053,7 +2806,7 @@ TEST_F(PerfectHashArgvTests, RejectTuneBestGraphWithScoreFiveSlots) {
   EXPECT_EQ(E_INVALIDARG, RunTableCreate({
       "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
       (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
-      "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "1", "--NoFileIo", "--Quiet",
       "--KeySizeInBytes=8", "--TuneBestGraphWithScore",
       "--BestGraphShortlistCount=5"}));
 }
@@ -2063,7 +2816,7 @@ TEST_F(PerfectHashArgvTests, RejectTuneBestGraphWithScoreOtherPrimary) {
   EXPECT_EQ(E_INVALIDARG, RunTableCreate({
       "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
       (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
-      "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "1", "--NoFileIo", "--Quiet",
       "--KeySizeInBytes=8", "--BestCoverageType=HighestScore",
       "--TuneBestGraphWithScore"}));
 }
@@ -2179,7 +2932,7 @@ TEST_F(PerfectHashArgvTests, InvalidCommandLineArg) {
   EXPECT_EQ(PH_E_INVALID_COMMANDLINE_ARG, RunTableCreate(args));
 }
 
-TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
+TEST_F(PerfectHashArgvTests, GpuBestCoverageJsonAnd64BitTarget) {
   std::random_device entropy;
   const auto candidate = std::filesystem::temp_directory_path() /
       ("perfecthash-gpu-best-" + std::to_string(entropy()) + "-" +
@@ -2208,55 +2961,10 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     ASSERT_TRUE(file.good());
   }
 
-  auto runFreshContext = [&](bool bulk,
-                             const std::vector<std::string> &args) -> HRESULT {
-    PPERFECT_HASH_CONTEXT fresh = nullptr;
-    HRESULT hr = classFactory_->Vtbl->CreateInstance(
-        classFactory_,
-        nullptr,
-#ifdef PH_WINDOWS
-        IID_PERFECT_HASH_CONTEXT,
-#else
-        &IID_PERFECT_HASH_CONTEXT,
-#endif
-        reinterpret_cast<void **>(&fresh));
-    if (hr < 0 || fresh == nullptr) {
-      return hr;
-    }
-#ifdef PH_WINDOWS
-    std::vector<std::wstring> wideArgs;
-    std::wstring cmd;
-    for (size_t i = 0; i < args.size(); ++i) {
-      wideArgs.emplace_back(args[i].begin(), args[i].end());
-      if (i > 0) {
-        cmd.push_back(L' ');
-      }
-      cmd.append(wideArgs.back());
-    }
-    std::vector<PWSTR> argvw;
-    for (auto &w : wideArgs) {
-      argvw.push_back(const_cast<PWSTR>(w.c_str()));
-    }
-    hr = TestCreateArgvW(fresh, bulk, static_cast<ULONG>(argvw.size()),
-                         argvw.data(), cmd.data());
-#else
-    std::vector<char *> argva;
-    for (const auto &a : args) {
-      argva.push_back(const_cast<char *>(a.c_str()));
-    }
-    hr = bulk ? fresh->Vtbl->BulkCreateArgvA(
-                    fresh, static_cast<ULONG>(argva.size()), argva.data())
-              : fresh->Vtbl->TableCreateArgvA(
-                    fresh, static_cast<ULONG>(argva.size()), argva.data());
-#endif
-    fresh->Vtbl->Release(fresh);
-    return hr;
-  };
-
   // Negative and >64-bit integer targets must be rejected.
   EXPECT_EQ(
       PH_E_INVALID_BEST_COVERAGE_TARGET_VALUE,
-      runFreshContext(
+      RunJsonCreate(
           false,
           {"PerfectHashCreate", keysPath.string(), tableOut.string(), "Chm01",
            "MultiplyShiftR", "And", "1", "--FindBestGraph",
@@ -2264,7 +2972,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
            "--BestCoverageTargetValue=-1"}));
   EXPECT_EQ(
       PH_E_INVALID_BEST_COVERAGE_TARGET_VALUE,
-      runFreshContext(
+      RunJsonCreate(
           false,
           {"PerfectHashCreate", keysPath.string(), tableOut.string(), "Chm01",
            "MultiplyShiftR", "And", "1", "--FindBestGraph",
@@ -2274,45 +2982,12 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
   // 32-bit count predicates must reject >32-bit targets.
   EXPECT_EQ(
       PH_E_INVALID_BEST_COVERAGE_TARGET_VALUE,
-      runFreshContext(
+      RunJsonCreate(
           false,
           {"PerfectHashCreate", keysPath.string(), tableOut.string(), "Chm01",
            "MultiplyShiftR", "And", "1", "--FindBestGraph",
            "--BestCoverageType=LowestNumberOfUsedGpuSectors",
            "--BestCoverageTargetValue=4294967296"}));
-
-  auto parseFirstCsv = [](const std::filesystem::path &dir) {
-    std::filesystem::path csvPath;
-    for (const auto &entry : std::filesystem::directory_iterator(dir)) {
-      if (entry.path().extension() == ".csv") {
-        csvPath = entry.path();
-        break;
-      }
-    }
-    std::ifstream in(csvPath);
-    std::string headerLine;
-    std::string rowLine;
-    std::getline(in, headerLine);
-    std::getline(in, rowLine);
-
-    auto splitCsv = [](const std::string &line) {
-      std::vector<std::string> cols;
-      size_t start = 0;
-      bool inQuotes = false;
-      for (size_t i = 0; i < line.size(); ++i) {
-        if (line[i] == '"') {
-          inQuotes = !inQuotes;
-        } else if (line[i] == ',' && !inQuotes) {
-          cols.push_back(line.substr(start, i - start));
-          start = i + 1;
-        }
-      }
-      cols.push_back(line.substr(start));
-      return cols;
-    };
-
-    return std::make_pair(splitCsv(headerLine), splitCsv(rowLine));
-  };
 
   // For MultiplyShiftR, zero always touches one line. The maximum
   // objective ties on the next solution. The minimum hits its floor on
@@ -2322,7 +2997,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     const bool Tie = Budget == 0;
     const auto Output = retryDirectory_ / ("tune-" + std::to_string(Budget));
     ASSERT_TRUE(std::filesystem::create_directory(Output));
-    ASSERT_EQ(S_OK, runFreshContext(false, {
+    ASSERT_EQ(S_OK, RunJsonCreate(false, {
         "PerfectHashCreate", keysPath.string(), Output.string(), "Chm01",
         "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
         "--SkipTestAfterCreate", "--TuneBestGraph", "--KeysSubset=0",
@@ -2331,22 +3006,12 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
         Tie ? "--MaxNumberOfEqualBestGraphs=1"
             : Budget == 1 ? "--MaxSolveTimeInSeconds=30"
                           : "--BestCoverageAttempts=1"}));
-    const auto Row = parseFirstCsv(Output);
-    const auto &Columns = Row.first;
-    const auto &Values = Row.second;
-    ASSERT_EQ(Columns.size(), Values.size());
-    auto Field = [&](const std::string &Name) -> std::string {
-      for (size_t Index = 0; Index < Columns.size(); ++Index) {
-        if (Columns[Index] == Name) {
-          return Values[Index];
-        }
-      }
-      return {};
-    };
-    EXPECT_EQ("0", Field("FixedAttempts"));
-    EXPECT_EQ(Budget == 2 ? "1" : "0", Field("BestCoverageAttempts"));
-    EXPECT_EQ(Tie ? "2" : "1", Field("SuccessfulAttempts"));
-    EXPECT_EQ(Tie ? "1" : "0", Field("EqualBestGraphCount"));
+    const auto Row = ReadJsonResult(Output);
+    EXPECT_EQ("0", JsonField(Row, "fixed_attempts"));
+    EXPECT_EQ(Budget == 2 ? "1" : "0",
+              JsonField(Row, "best_coverage_attempts"));
+    EXPECT_EQ(Tie ? "2" : "1", JsonField(Row, "number_of_solutions_found"));
+    EXPECT_EQ(Tie ? "1" : "0", JsonField(Row, "equal_best_graph_count"));
   }
 
   // Equal multipliers and shifts force a collision on every draw.
@@ -2362,78 +3027,68 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
       Args.push_back("--FixedAttempts=4");
     }
     EXPECT_EQ(Fixed ? S_OK : PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION,
-              runFreshContext(false, Args));
+              RunJsonCreate(false, Args));
+    const auto Row = ReadJsonResult(Output);
+    EXPECT_EQ("\"PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION\"",
+              JsonField(Row, "table_create_result"));
+    EXPECT_EQ("\"0x60040081\"", JsonField(Row, "table_create_hresult"));
+    EXPECT_EQ("false", JsonField(Row, "solution_found"));
+    EXPECT_EQ("3", JsonField(Row, "number_of_seeds"));
+    EXPECT_EQ("[]", JsonField(Row, "seeds"));
+    EXPECT_EQ("3", JsonField(Row, "number_of_user_seeds"));
+    EXPECT_EQ("[1,1,4112]", JsonField(Row, "user_seeds"));
+    EXPECT_EQ(0.0, std::stod(JsonField(Row, "best_coverage_value")));
     for (const auto &File : std::filesystem::recursive_directory_iterator(Output)) {
       EXPECT_NE(".pht1", File.path().extension());
     }
   }
 
-  // Single-table CSV with native Assigned16 + HighestGpuSectorRank.
+  auto CheckGpuRank = [](const std::filesystem::path &Output, bool Bulk) {
+    const auto Row = ReadJsonResult(Output);
+    const auto Best = std::stod(JsonField(Row, "best_coverage_value"));
+    const auto Rank = std::stod(JsonField(Row, "rank"));
+
+    EXPECT_EQ(Bulk ? "\"bulk_create\"" : "\"table_create\"",
+              JsonField(Row, "command"));
+    EXPECT_EQ("\"HighestGpuSectorRank\"", JsonField(Row, "best_coverage_type"));
+    EXPECT_EQ("true", JsonField(Row, "used_assigned16"));
+    EXPECT_GT(Best, 0.01);
+    EXPECT_LT(Best, 1.0);
+    EXPECT_GT(std::stoull(JsonField(Row, "score")), 0ULL);
+    EXPECT_GT(Rank, 0.01);
+    EXPECT_LT(Rank, 1.0);
+  };
+
   ASSERT_EQ(
       S_OK,
-      runFreshContext(
+      RunJsonCreate(
           false,
           {"PerfectHashCreate", keysPath.string(), tableOut.string(), "Chm01",
            "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
            "--SkipTestAfterCreate", "--FindBestGraph",
            "--BestCoverageType=HighestGpuSectorRank",
            "--BestCoverageAttempts=1"}));
-  {
-    const auto Csv = parseFirstCsv(tableOut);
-    const auto &headers = Csv.first;
-    const auto &row = Csv.second;
-    ASSERT_EQ(headers.size(), row.size());
-    auto colVal = [&](const std::string &name) -> std::string {
-      for (size_t i = 0; i < headers.size(); ++i) {
-        if (headers[i] == name) {
-          return row[i];
-        }
-      }
-      return {};
-    };
-    const std::string bestStr = colVal("BestGraph1_Value");
-    const double bestVal = std::stod(bestStr);
-    const unsigned long long score = std::stoull(colVal("Score"));
-    const double rank = std::stod(colVal("Rank"));
-    EXPECT_GT(bestVal, 0.01);
-    EXPECT_LT(bestVal, 1.0);
-    const auto dotPos = bestStr.find('.');
-    ASSERT_NE(std::string::npos, dotPos);
-#ifndef _WIN32
-    EXPECT_EQ(6u, bestStr.size() - dotPos - 1u);
-#else
-    EXPECT_GE(bestStr.size() - dotPos - 1u, 6u);
-#endif
-    EXPECT_GT(score, 0ULL);
-    EXPECT_GT(rank, 0.01);
-    EXPECT_LT(rank, 1.0);
-  }
+  CheckGpuRank(tableOut, false);
 
-  // Endpoint-true HardwareLocalityScore CLI parsing + double CSV formatting,
-  // integer endpoint selection + disjoint-bank early exit, validation
-  // rejections, and rejected-request context reuse.
+  //
+  // Check endpoint ranking for both floating-point and integer predicates,
+  // including early exit and context reuse after a rejected request.
+  //
+
   {
     const auto hwOut = tableOut.parent_path() / "single_hw_locality";
     std::filesystem::create_directories(hwOut);
     ASSERT_EQ(
         S_OK,
-        runFreshContext(
+        RunJsonCreate(
             false,
             {"PerfectHashCreate", keysPath.string(), hwOut.string(), "Chm01",
              "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
              "--SkipTestAfterCreate", "--FindBestGraph",
              "--BestCoverageType=HighestHardwareLocalityScore",
              "--BestCoverageAttempts=1"}));
-    const auto [headers, row] = parseFirstCsv(hwOut);
-    ASSERT_EQ(headers.size(), row.size());
-    std::string bestStr;
-    for (size_t i = 0; i < headers.size(); ++i) {
-      if (headers[i] == "BestGraph1_Value") {
-        bestStr = row[i];
-      }
-    }
-    ASSERT_NE(std::string::npos, bestStr.find('.'));
-    EXPECT_GT(std::stod(bestStr), 0.0);
+    const auto Row = ReadJsonResult(hwOut);
+    EXPECT_GT(std::stod(JsonField(Row, "best_coverage_value")), 0.0);
 
     // Integer endpoint predicate + disjoint-bank early exit: on aligned
     // Bipartite/FastRange, SameCacheLine is provably 0, so
@@ -2444,7 +3099,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     std::filesystem::create_directories(sameLineOut);
     ASSERT_EQ(
         S_OK,
-        runFreshContext(
+        RunJsonCreate(
             false,
             {"PerfectHashCreate", keysPath.string(), sameLineOut.string(),
              "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
@@ -2452,25 +3107,15 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
              "--BestCoverageType="
              "HighestNumberOfKeysWithVerticesMappingToSameCacheLine",
              "--BestCoverageAttempts=2"}));
-    const auto [sameHeaders, sameRow] = parseFirstCsv(sameLineOut);
-    ASSERT_EQ(sameHeaders.size(), sameRow.size());
-    std::string sameBest1;
-    std::string newBestCount;
-    for (size_t i = 0; i < sameHeaders.size(); ++i) {
-      if (sameHeaders[i] == "BestGraph1_Value") {
-        sameBest1 = sameRow[i];
-      } else if (sameHeaders[i] == "NewBestGraphCount") {
-        newBestCount = sameRow[i];
-      }
-    }
-    EXPECT_EQ("0", sameBest1);
-    EXPECT_EQ("1", newBestCount);
+    const auto SameLine = ReadJsonResult(sameLineOut);
+    EXPECT_EQ("0", JsonField(SameLine, "best_coverage_value"));
+    EXPECT_EQ("1", JsonField(SameLine, "new_best_graph_count"));
 
     // The input keys are multiples of 17. A subset can also contain probes
     // outside the construction set.
     EXPECT_EQ(
         S_OK,
-        runFreshContext(
+        RunJsonCreate(
             false,
             {"PerfectHashCreate", keysPath.string(), hwOut.string(), "Chm01",
              "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
@@ -2509,38 +3154,29 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
       } else {
         Args.push_back("--BestCoverageAttempts=1");
       }
-      ASSERT_EQ(S_OK, runFreshContext(false, Args));
-      const auto Row = parseFirstCsv(Output);
-      const auto &Columns = Row.first;
-      const auto &Values = Row.second;
-      ASSERT_EQ(Columns.size(), Values.size());
-      auto Field = [&](const std::string &Name) -> std::string {
-        for (size_t Index = 0; Index < Columns.size(); ++Index) {
-          if (Columns[Index] == Name) {
-            return Values[Index];
-          }
-        }
-        return {};
-      };
-      EXPECT_EQ(Predicate, Field("BestCoverageType"));
-      EXPECT_EQ("2", Field("NumberOfKeysInSubset"));
-      EXPECT_EQ("Y", Field("FindBestMemoryCoverageForKeysSubset"));
-      EXPECT_EQ("N", Field("FindBestMemoryCoverage"));
-      EXPECT_EQ("1", Field("SuccessfulAttempts"));
-      const auto Value = Field("BestGraph1_Value");
+      ASSERT_EQ(S_OK, RunJsonCreate(false, Args));
+      const auto Subset = ReadJsonResult(Output);
+      EXPECT_EQ("\"" + Predicate + "\"",
+                JsonField(Subset, "best_coverage_type"));
+      EXPECT_EQ("2", JsonField(Subset, "number_of_keys_in_subset"));
+      EXPECT_EQ("true",
+                JsonField(Subset, "find_best_memory_coverage_for_keys_subset"));
+      EXPECT_EQ("true", JsonField(Subset, "find_best_graph"));
+      EXPECT_EQ("1", JsonField(Subset, "number_of_solutions_found"));
+      const auto Value = JsonField(Subset, "best_coverage_value");
       ASSERT_FALSE(Value.empty());
       if (Dtlb) {
         EXPECT_EQ("0", Value);
-        EXPECT_EQ(Value, Field("SimulatedDtlbMisses"));
+        EXPECT_EQ(Value, JsonField(Subset, "simulated_dtlb_misses"));
       } else if (Predicate.find("Pages") != std::string::npos) {
         EXPECT_NE(std::string::npos, Value.find('.'));
         EXPECT_GE(std::stod(Value), 1.0);
         EXPECT_LE(std::stod(Value), 4.0);
-        EXPECT_EQ(Value, Field("WindowedEndpointPages"));
+        EXPECT_EQ(Value, JsonField(Subset, "windowed_endpoint_pages"));
       } else {
         EXPECT_GE(std::stoull(Value), 4ULL);
         EXPECT_LE(std::stoull(Value), 16ULL);
-        EXPECT_EQ(Value, Field("EndpointReadConcentration"));
+        EXPECT_EQ(Value, JsonField(Subset, "endpoint_read_concentration"));
       }
     }
 
@@ -2548,7 +3184,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     for (const char *impl : {"--GraphImpl=1", "--GraphImpl=2"}) {
       EXPECT_EQ(
           PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH,
-          runFreshContext(
+          RunJsonCreate(
               false,
               {"PerfectHashCreate", keysPath.string(), hwOut.string(), "Chm01",
                "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo", impl,
@@ -2561,7 +3197,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
       std::filesystem::create_directories(belowOut);
       EXPECT_EQ(
           S_OK,
-          runFreshContext(
+          RunJsonCreate(
               false,
               {"PerfectHashCreate", keysPath.string(), belowOut.string(),
                "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
@@ -2576,7 +3212,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     std::filesystem::create_directories(noFbgOut);
     EXPECT_EQ(
         S_OK,
-        runFreshContext(
+        RunJsonCreate(
             false,
             {"PerfectHashCreate", keysPath.string(), noFbgOut.string(),
              "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
@@ -2590,7 +3226,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
       std::filesystem::create_directories(noFbgTargetOut);
       EXPECT_EQ(
           S_OK,
-          runFreshContext(
+          RunJsonCreate(
               false,
               {"PerfectHashCreate", keysPath.string(), noFbgTargetOut.string(),
                "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
@@ -2606,18 +3242,11 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     auto expectSolvedCountBetween = [&](const std::filesystem::path &dir,
                                         unsigned long long minSolved,
                                         unsigned long long maxSolved) {
-      const auto [hdrs, vals] = parseFirstCsv(dir);
-      ASSERT_EQ(hdrs.size(), vals.size());
-      bool sawSolved = false;
-      for (size_t i = 0; i < hdrs.size(); ++i) {
-        if (hdrs[i] == "SuccessfulAttempts") {
-          sawSolved = true;
-          const auto solved = std::stoull(vals[i]);
-          EXPECT_GE(solved, minSolved);
-          EXPECT_LE(solved, maxSolved);
-        }
-      }
-      EXPECT_TRUE(sawSolved);
+      const auto Row = ReadJsonResult(dir);
+      const auto Solved =
+          std::stoull(JsonField(Row, "number_of_solutions_found"));
+      EXPECT_GE(Solved, minSolved);
+      EXPECT_LE(Solved, maxSolved);
     };
     const auto tinyKeysPath = tableOut.parent_path() / "Tiny4.keys";
     {
@@ -2638,7 +3267,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
       std::filesystem::create_directories(tinyOutDir);
       ASSERT_EQ(
           S_OK,
-          runFreshContext(
+          RunJsonCreate(
               false,
               {"PerfectHashCreate", tinyKeysPath.string(), tinyOutDir.string(),
                "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
@@ -2666,7 +3295,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
       std::filesystem::create_directories(tiny2LineOutDir);
       ASSERT_EQ(
           S_OK,
-          runFreshContext(
+          RunJsonCreate(
               false,
               {"PerfectHashCreate", tiny3KeysPath.string(),
                tiny2LineOutDir.string(), "Chm01", "MultiplyShiftR", "And", "1",
@@ -2697,7 +3326,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
       std::filesystem::create_directories(out32Dir);
       ASSERT_EQ(
           S_OK,
-          runFreshContext(
+          RunJsonCreate(
               false,
               {"PerfectHashCreate", keys32Path.string(), out32Dir.string(),
                "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
@@ -2720,7 +3349,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     std::filesystem::create_directories(out512Dir);
     ASSERT_EQ(
         S_OK,
-        runFreshContext(
+        RunJsonCreate(
             false,
             {"PerfectHashCreate", keys512Path.string(), out512Dir.string(),
              "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
@@ -2736,7 +3365,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     std::filesystem::create_directories(wide32Out);
     ASSERT_EQ(
         S_OK,
-        runFreshContext(
+        RunJsonCreate(
             false,
             {"PerfectHashCreate", keysPath.string(), wide32Out.string(),
              "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
@@ -2760,7 +3389,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     std::filesystem::create_directories(mixedOut);
     ASSERT_EQ(
         S_OK,
-        runFreshContext(
+        RunJsonCreate(
             false,
             {"PerfectHashCreate", mixedKeysPath.string(), mixedOut.string(),
              "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
@@ -2770,7 +3399,7 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
 
     ASSERT_EQ(
         S_OK,
-        runFreshContext(
+        RunJsonCreate(
             false,
             {"PerfectHashCreate", mixedKeysPath.string(), mixedOut.string(),
              "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
@@ -2805,7 +3434,6 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     retryFlags.Quiet = TRUE;
     retryFlags.HashAllKeysFirst = TRUE;
     retryFlags.FindBestGraph = TRUE;
-    retryFlags.DisableCsvOutputFile = TRUE;
     EXPECT_EQ(
         PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH,
         retryVtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
@@ -2829,53 +3457,23 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     EXPECT_EQ(S_OK, retryVtbl->Test(retryTable_, retryKeys_, FALSE));
   }
 
-  // Bulk-create CSV with native Assigned16 + HighestGpuSectorRank.
   ASSERT_EQ(
       S_OK,
-      runFreshContext(
+      RunJsonCreate(
           true,
           {"PerfectHashBulkCreate", keysDir.string(), bulkOut.string(), "Chm01",
            "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
            "--SkipTestAfterCreate", "--FindBestGraph",
            "--BestCoverageType=HighestGpuSectorRank",
            "--BestCoverageAttempts=1"}));
-  {
-    const auto Csv = parseFirstCsv(bulkOut);
-    const auto &headers = Csv.first;
-    const auto &row = Csv.second;
-    ASSERT_EQ(headers.size(), row.size());
-    auto colVal = [&](const std::string &name) -> std::string {
-      for (size_t i = 0; i < headers.size(); ++i) {
-        if (headers[i] == name) {
-          return row[i];
-        }
-      }
-      return {};
-    };
-    const std::string bestStr = colVal("BestGraph1_Value");
-    const double bestVal = std::stod(bestStr);
-    const unsigned long long score = std::stoull(colVal("Score"));
-    const double rank = std::stod(colVal("Rank"));
-    EXPECT_GT(bestVal, 0.01);
-    EXPECT_LT(bestVal, 1.0);
-    const auto dotPos = bestStr.find('.');
-    ASSERT_NE(std::string::npos, dotPos);
-#ifndef _WIN32
-    EXPECT_EQ(6u, bestStr.size() - dotPos - 1u);
-#else
-    EXPECT_GE(bestStr.size() - dotPos - 1u, 6u);
-#endif
-    EXPECT_GT(score, 0ULL);
-    EXPECT_GT(rank, 0.01);
-    EXPECT_LT(rank, 1.0);
-  }
+  CheckGpuRank(bulkOut, true);
 
   // 64-bit GpuSectorScore target 4294967296 (2^32) must parse as 2^32, not 0,
   // so solving runs all FixedAttempts=8 attempts rather than stopping on the
   // first solved graph.
   ASSERT_EQ(
       S_OK,
-      runFreshContext(
+      RunJsonCreate(
           false,
           {"PerfectHashCreate", keysPath.string(), targetOut.string(), "Chm01",
            "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
@@ -2884,50 +3482,31 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
            "--BestCoverageTargetValue=4294967296",
            "--FixedAttempts=8"}));
   {
-    const auto [headers, row] = parseFirstCsv(targetOut);
-    ASSERT_EQ(headers.size(), row.size());
-    bool foundAttempts = false;
-    bool foundSuccessful = false;
-    for (size_t i = 0; i < headers.size(); ++i) {
-      if (headers[i] == "Attempts") {
-        foundAttempts = true;
-        EXPECT_GE(std::stoull(row[i]), 8ULL);
-      } else if (headers[i] == "SuccessfulAttempts") {
-        foundSuccessful = true;
-        EXPECT_GE(std::stoull(row[i]), 2ULL);
-      }
-    }
-    EXPECT_TRUE(foundAttempts);
-    EXPECT_TRUE(foundSuccessful);
+    const auto Row = ReadJsonResult(targetOut);
+    EXPECT_GE(std::stoull(JsonField(Row, "attempts")), 8ULL);
+    EXPECT_GE(std::stoull(JsonField(Row, "number_of_solutions_found")), 2ULL);
   }
 
-  // Ordinary (non-FindBestGraph) FixedAttempts CSV with native Assigned16
-  // must also read Score and Rank from Table->Coverage16 offsets.
+  //
+  // FixedAttempts without FindBestGraph must also read Score and Rank from
+  // Table->Coverage16 when the solver uses 16-bit assignments.
+  //
+
   const auto ordinaryOut = retryDirectory_ / "ordinary-out";
   ASSERT_TRUE(std::filesystem::create_directory(ordinaryOut));
   ASSERT_EQ(
       S_OK,
-      runFreshContext(
+      RunJsonCreate(
           false,
           {"PerfectHashCreate", keysPath.string(), ordinaryOut.string(),
            "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
            "--SkipTestAfterCreate", "--FixedAttempts=5"}));
   {
-    const auto Csv = parseFirstCsv(ordinaryOut);
-    const auto &headers = Csv.first;
-    const auto &row = Csv.second;
-    ASSERT_EQ(headers.size(), row.size());
-    auto colVal = [&](const std::string &name) -> std::string {
-      for (size_t i = 0; i < headers.size(); ++i) {
-        if (headers[i] == name) {
-          return row[i];
-        }
-      }
-      return {};
-    };
-    if (std::stoull(colVal("SuccessfulAttempts")) > 0ULL) {
-      EXPECT_GT(std::stoull(colVal("Score")), 0ULL);
-      EXPECT_GT(std::stod(colVal("Rank")), 0.01);
+    const auto Row = ReadJsonResult(ordinaryOut);
+    EXPECT_EQ("\"N/A\"", JsonField(Row, "best_coverage_type"));
+    if (std::stoull(JsonField(Row, "number_of_solutions_found")) > 0ULL) {
+      EXPECT_GT(std::stoull(JsonField(Row, "score")), 0ULL);
+      EXPECT_GT(std::stod(JsonField(Row, "rank")), 0.01);
     }
   }
 
@@ -2935,13 +3514,13 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
   // specifically with PH_E_INVALID_HASH_FUNCTION_ID.
   EXPECT_EQ(
       PH_E_INVALID_HASH_FUNCTION_ID,
-      runFreshContext(
+      RunJsonCreate(
           false,
           {"PerfectHashCreate", keysPath.string(), ordinaryOut.string(),
            "Chm01", "Mulshrolate3RX", "And", "1", "--Silent", "--NoFileIo"}));
   EXPECT_EQ(
       PH_E_INVALID_HASH_FUNCTION_ID,
-      runFreshContext(
+      RunJsonCreate(
           false,
           {"PerfectHashCreate", keysPath.string(), ordinaryOut.string(),
            "Chm01", "23", "And", "1", "--Silent", "--NoFileIo"}));
@@ -2995,163 +3574,53 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
     ASSERT_TRUE(file.good());
   }
 
-  auto runCreate = [&](const std::vector<std::string> &args) -> HRESULT {
-    PPERFECT_HASH_CONTEXT fresh = nullptr;
-#ifdef PH_WINDOWS
-    HRESULT hr = classFactory_->Vtbl->CreateInstance(
-        classFactory_,
-        nullptr,
-        IID_PERFECT_HASH_CONTEXT,
-        reinterpret_cast<void **>(&fresh));
-#else
-    HRESULT hr = classFactory_->Vtbl->CreateInstance(
-        classFactory_,
-        nullptr,
-        &IID_PERFECT_HASH_CONTEXT,
-        reinterpret_cast<void **>(&fresh));
-#endif
-    if (hr < 0 || fresh == nullptr) {
-      return hr;
-    }
-#ifdef PH_WINDOWS
-    std::vector<std::wstring> wideArgs;
-    std::wstring cmd;
-    for (size_t i = 0; i < args.size(); ++i) {
-      wideArgs.emplace_back(args[i].begin(), args[i].end());
-      if (i > 0) {
-        cmd.push_back(L' ');
-      }
-      cmd.append(wideArgs.back());
-    }
-    std::vector<PWSTR> argvw;
-    for (auto &w : wideArgs) {
-      argvw.push_back(const_cast<PWSTR>(w.c_str()));
-    }
-    hr = TestCreateArgvW(fresh, false, static_cast<ULONG>(argvw.size()),
-                         argvw.data(), cmd.data());
-#else
-    std::vector<char *> argva;
-    for (const auto &a : args) {
-      argva.push_back(const_cast<char *>(a.c_str()));
-    }
-    hr = fresh->Vtbl->TableCreateArgvA(
-        fresh, static_cast<ULONG>(argva.size()), argva.data());
-#endif
-    fresh->Vtbl->Release(fresh);
-    return hr;
-  };
-
-  auto parseFirstCsv = [](const std::filesystem::path &dir) {
-    std::filesystem::path csvPath;
-    for (const auto &entry : std::filesystem::directory_iterator(dir)) {
-      if (entry.path().extension() == ".csv") {
-        csvPath = entry.path();
-        break;
-      }
-    }
-    std::ifstream in(csvPath);
-    std::string headerLine;
-    std::string rowLine;
-    std::getline(in, headerLine);
-    std::getline(in, rowLine);
-
-    auto splitCsv = [](const std::string &line) {
-      std::vector<std::string> cols;
-      size_t start = 0;
-      bool inQuotes = false;
-      for (size_t i = 0; i < line.size(); ++i) {
-        if (line[i] == '"') {
-          inQuotes = !inQuotes;
-        } else if (line[i] == ',' && !inQuotes) {
-          cols.push_back(line.substr(start, i - start));
-          start = i + 1;
-        }
-      }
-      cols.push_back(line.substr(start));
-      return cols;
-    };
-
-    return std::make_pair(splitCsv(headerLine), splitCsv(rowLine));
-  };
-
-  auto getCol = [](const std::vector<std::string> &h,
-                   const std::vector<std::string> &r,
-                   const std::string &name) -> std::string {
-    for (size_t i = 0; i < h.size() && i < r.size(); ++i) {
-      if (h[i] == name) {
-        return r[i];
-      }
-    }
-    return {};
-  };
-
   ASSERT_EQ(
       S_OK,
-      runCreate({"PerfectHashCreate", keysPath.string(), oddOut.string(),
+      RunJsonCreate(false,
+                {"PerfectHashCreate", keysPath.string(), oddOut.string(),
                  "Chm01", "Mulshrolate4RX", "And", "1", "--Silent",
                  "--NoFileIo", "--Rng=Philox43210", "--RngSeed=0x20261212"}));
   ASSERT_EQ(
       S_OK,
-      runCreate({"PerfectHashCreate", keysPath.string(), rawOut1.string(),
+      RunJsonCreate(false,
+                {"PerfectHashCreate", keysPath.string(), rawOut1.string(),
                  "Chm01", "Mulshrolate4RX", "And", "1", "--Silent",
                  "--NoFileIo", "--DisableOddSeeds", "--Rng=Philox43210",
                  "--RngSeed=0x20261212"}));
   ASSERT_EQ(
       S_OK,
-      runCreate({"PerfectHashCreate", keysPath.string(), rawOut2.string(),
+      RunJsonCreate(false,
+                {"PerfectHashCreate", keysPath.string(), rawOut2.string(),
                  "Chm01", "Mulshrolate4RX", "And", "1", "--Silent",
                  "--NoFileIo", "--UseRawSeeds", "--Rng=Philox43210",
                  "--RngSeed=0x20261212"}));
 
   {
-    const auto [oddH, oddR] = parseFirstCsv(oddOut);
-    const auto [rawH1, rawR1] = parseFirstCsv(rawOut1);
-    const auto [rawH2, rawR2] = parseFirstCsv(rawOut2);
-    ASSERT_FALSE(oddH.empty());
-    ASSERT_EQ(oddH.size(), oddR.size());
-    ASSERT_FALSE(rawH1.empty());
-    ASSERT_EQ(rawH1.size(), rawR1.size());
-    ASSERT_FALSE(rawH2.empty());
-    ASSERT_EQ(rawH2.size(), rawR2.size());
+    const auto Odd = ReadJsonResult(oddOut);
+    const auto First = ReadJsonResult(rawOut1);
+    const auto Second = ReadJsonResult(rawOut2);
+    const auto Seeds = JsonSeeds(Odd);
+    const auto Raw = JsonSeeds(First);
 
-    for (const char *col :
-         {"Seed1", "Seed2", "Seed3", "Seed4", "Seed5", "Attempts"}) {
-      ASSERT_FALSE(getCol(oddH, oddR, col).empty()) << col;
-      ASSERT_FALSE(getCol(rawH1, rawR1, col).empty()) << col;
-      ASSERT_FALSE(getCol(rawH2, rawR2, col).empty()) << col;
-    }
+    ASSERT_EQ(5u, Seeds.size());
+    ASSERT_EQ(5u, Raw.size());
+    EXPECT_LE(std::stoull(JsonField(Odd, "attempts")), 64ULL);
+    EXPECT_EQ(1u, Seeds[0] & 1u);
+    EXPECT_EQ(1u, Seeds[1] & 1u);
+    EXPECT_EQ(1u, Seeds[3] & 1u);
+    EXPECT_EQ(1u, Seeds[4] & 1u);
+    EXPECT_NE(0u, (Seeds[2] >> 8u) & 31u);
+    EXPECT_NE(0u, (Seeds[2] >> 16u) & 31u);
 
-    const uint32_t oddS1 =
-        static_cast<uint32_t>(std::stoul(getCol(oddH, oddR, "Seed1"), 0, 0));
-    const uint32_t oddS2 =
-        static_cast<uint32_t>(std::stoul(getCol(oddH, oddR, "Seed2"), 0, 0));
-    const uint32_t oddS3 =
-        static_cast<uint32_t>(std::stoul(getCol(oddH, oddR, "Seed3"), 0, 0));
-    const uint32_t oddS4 =
-        static_cast<uint32_t>(std::stoul(getCol(oddH, oddR, "Seed4"), 0, 0));
-    const uint32_t oddS5 =
-        static_cast<uint32_t>(std::stoul(getCol(oddH, oddR, "Seed5"), 0, 0));
-    const uint64_t oddAttempts =
-        std::stoull(getCol(oddH, oddR, "Attempts"), 0, 0);
-    EXPECT_LE(oddAttempts, 64ULL);
-    EXPECT_EQ(1u, oddS1 & 1u);
-    EXPECT_EQ(1u, oddS2 & 1u);
-    EXPECT_EQ(1u, oddS4 & 1u);
-    EXPECT_EQ(1u, oddS5 & 1u);
-    EXPECT_NE(0u, (oddS3 >> 8u) & 31u);
-    EXPECT_NE(0u, (oddS3 >> 16u) & 31u);
+    //
+    // Raw opt-out yields an even Seed5. Both aliases must produce the
+    // same winning seeds and attempt count.
+    //
 
-    // Raw opt-out on this deterministic seed draw yields an even Seed5
-    // (0x6e187bdc vs normalized 0x6e187bdd), proving normalization is off,
-    // and both alias spellings must produce bit-identical CSV outputs.
-    const uint32_t rawS5 = static_cast<uint32_t>(
-        std::stoul(getCol(rawH1, rawR1, "Seed5"), 0, 0));
-    EXPECT_EQ(0u, rawS5 & 1u);
-    EXPECT_NE(oddS5, rawS5);
-    for (const char *col :
-         {"Seed1", "Seed2", "Seed3", "Seed4", "Seed5", "Attempts"}) {
-      EXPECT_EQ(getCol(rawH1, rawR1, col), getCol(rawH2, rawR2, col));
-    }
+    EXPECT_EQ(0u, Raw[4] & 1u);
+    EXPECT_NE(Seeds[4], Raw[4]);
+    EXPECT_EQ(Raw, JsonSeeds(Second));
+    EXPECT_EQ(JsonField(First, "attempts"), JsonField(Second, "attempts"));
   }
 
   // Bounded Classic non-bipartite regression tests with key 0x80000000
@@ -3159,26 +3628,19 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
   // or equal shift/rotate bytes across both legs.
   ASSERT_EQ(
       S_OK,
-      runCreate({"PerfectHashCreate", msbKeysPath.string(), msbOut.string(),
+      RunJsonCreate(false,
+                {"PerfectHashCreate", msbKeysPath.string(), msbOut.string(),
                  "Chm01", "MultiplyShiftRX", "And", "1", "--Silent",
                  "--NoFileIo",
                  "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
                  "--Rng=Philox43210", "--RngSeed=0x20261212"}));
   {
-    const auto [msbH, msbR] = parseFirstCsv(msbOut);
-    ASSERT_EQ(msbH.size(), msbR.size());
-    ASSERT_FALSE(getCol(msbH, msbR, "Seed1").empty());
-    ASSERT_FALSE(getCol(msbH, msbR, "Seed2").empty());
-    ASSERT_FALSE(getCol(msbH, msbR, "Attempts").empty());
-    const uint32_t s1 =
-        static_cast<uint32_t>(std::stoul(getCol(msbH, msbR, "Seed1"), 0, 0));
-    const uint32_t s2 =
-        static_cast<uint32_t>(std::stoul(getCol(msbH, msbR, "Seed2"), 0, 0));
-    const uint64_t msbAttempts =
-        std::stoull(getCol(msbH, msbR, "Attempts"), 0, 0);
-    EXPECT_LE(msbAttempts, 64ULL);
-    EXPECT_EQ(1u, s1 & 1u);
-    EXPECT_EQ(2u, s2 & 3u);
+    const auto Row = ReadJsonResult(msbOut);
+    const auto Seeds = JsonSeeds(Row);
+    ASSERT_EQ(3u, Seeds.size());
+    EXPECT_LE(std::stoull(JsonField(Row, "attempts")), 64ULL);
+    EXPECT_EQ(1u, Seeds[0] & 1u);
+    EXPECT_EQ(2u, Seeds[1] & 3u);
   }
 
   const auto msbPartial1 = retryDirectory_ / "msb-partial-s2-pinned";
@@ -3190,32 +3652,27 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
 
   ASSERT_EQ(
       S_OK,
-      runCreate({"PerfectHashCreate", msbKeysPath.string(),
+      RunJsonCreate(false,
+                {"PerfectHashCreate", msbKeysPath.string(),
                  msbPartial1.string(), "Chm01", "MultiplyShiftRX", "And", "1",
                  "--Silent", "--NoFileIo",
                  "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
                  "--Seeds=0,1", "--Rng=Philox43210",
                  "--RngSeed=0x20261212"}));
   {
-    const auto [pH, pR] = parseFirstCsv(msbPartial1);
-    ASSERT_EQ(pH.size(), pR.size());
-    ASSERT_FALSE(getCol(pH, pR, "Seed1").empty());
-    ASSERT_FALSE(getCol(pH, pR, "Seed2").empty());
-    ASSERT_FALSE(getCol(pH, pR, "Attempts").empty());
-    const uint32_t s1 =
-        static_cast<uint32_t>(std::stoul(getCol(pH, pR, "Seed1"), 0, 0));
-    const uint32_t s2 =
-        static_cast<uint32_t>(std::stoul(getCol(pH, pR, "Seed2"), 0, 0));
-    const uint64_t pAttempts =
-        std::stoull(getCol(pH, pR, "Attempts"), 0, 0);
-    EXPECT_LE(pAttempts, 64ULL);
-    EXPECT_EQ(2u, s1 & 3u);
-    EXPECT_EQ(1u, s2);
+    const auto Row = ReadJsonResult(msbPartial1);
+    const auto Seeds = JsonSeeds(Row);
+    ASSERT_EQ(3u, Seeds.size());
+    EXPECT_LE(std::stoull(JsonField(Row, "attempts")), 64ULL);
+    EXPECT_EQ(2u, Seeds[0] & 3u);
+    EXPECT_EQ(1u, Seeds[1]);
+    EXPECT_EQ("[0,1]", JsonField(Row, "user_seeds"));
   }
 
   ASSERT_EQ(
       S_OK,
-      runCreate({"PerfectHashCreate", msbKeysPath.string(),
+      RunJsonCreate(false,
+                {"PerfectHashCreate", msbKeysPath.string(),
                  msbPartial2.string(), "Chm01", "MultiplyShiftR", "And", "1",
                  "--Silent", "--NoFileIo",
                  "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
@@ -3223,7 +3680,8 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
                  "--RngSeed=0x20261212"}));
   ASSERT_EQ(
       S_OK,
-      runCreate({"PerfectHashCreate", msbKeysPath.string(),
+      RunJsonCreate(false,
+                {"PerfectHashCreate", msbKeysPath.string(),
                  msbPartial3.string(), "Chm01", "Mulshrolate2RX", "And", "1",
                  "--Silent", "--NoFileIo",
                  "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
@@ -3235,7 +3693,8 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
   // bounded normalized attempt window.
   ASSERT_EQ(
       S_OK,
-      runCreate({"PerfectHashCreate", msbKeysPath.string(), maskOut.string(),
+      RunJsonCreate(false,
+                {"PerfectHashCreate", msbKeysPath.string(), maskOut.string(),
                  "Chm01", "MultiplyShiftR", "And", "1", "--Silent",
                  "--NoFileIo",
                  "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
@@ -3243,26 +3702,14 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
                  "--Seed3Byte1MaskCounts=0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,"
                  "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"}));
   {
-    const auto [mH, mR] = parseFirstCsv(maskOut);
-    ASSERT_EQ(mH.size(), mR.size());
-    ASSERT_FALSE(getCol(mH, mR, "Seed3").empty());
-    ASSERT_FALSE(getCol(mH, mR, "NumberOfVertices").empty());
-    ASSERT_FALSE(getCol(mH, mR, "Attempts").empty());
-    const uint32_t s3 =
-        static_cast<uint32_t>(std::stoul(getCol(mH, mR, "Seed3"), 0, 0));
-    const uint32_t numVerts = static_cast<uint32_t>(
-        std::stoul(getCol(mH, mR, "NumberOfVertices"), 0, 0));
-    const uint64_t mAttempts =
-        std::stoull(getCol(mH, mR, "Attempts"), 0, 0);
-    EXPECT_LE(mAttempts, 64ULL);
-    uint32_t log2v = 0u;
-    while ((1u << log2v) < numVerts) {
-      ++log2v;
-    }
-    const uint32_t hashShift = 32u - log2v;
-    EXPECT_EQ(8u, s3 & 0xFFu);
-    EXPECT_LE((s3 >> 8u) & 0xFFu, hashShift);
-    EXPECT_LT((s3 >> 8u) & 0xFFu, 32u);
+    const auto Row = ReadJsonResult(maskOut);
+    const auto Seeds = JsonSeeds(Row);
+    const auto Shift = JsonHashShift(Row);
+    ASSERT_GE(Seeds.size(), 3u);
+    EXPECT_LE(std::stoull(JsonField(Row, "attempts")), 64ULL);
+    EXPECT_EQ(8u, Seeds[2] & 0xFFu);
+    EXPECT_LE((Seeds[2] >> 8u) & 0xFFu, Shift);
+    EXPECT_LT((Seeds[2] >> 8u) & 0xFFu, 32u);
   }
 
   // Explicit --Seeds supplying an under-shifted Seed3.Byte1 (0x08 < HashShift)
@@ -3270,26 +3717,19 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
   // explicit rotate bytes (0x01, 0x02).
   ASSERT_EQ(
       S_OK,
-      runCreate({"PerfectHashCreate", msbKeysPath.string(), rxClampOut.string(),
+      RunJsonCreate(false,
+                {"PerfectHashCreate", msbKeysPath.string(), rxClampOut.string(),
                  "Chm01", "Mulshrolate2RX", "And", "1", "--Silent",
                  "--NoFileIo", "--Seeds=0,0,0x00020108",
                  "--Rng=Philox43210", "--RngSeed=0x20261212"}));
   {
-    const auto [rxH, rxR] = parseFirstCsv(rxClampOut);
-    ASSERT_EQ(rxH.size(), rxR.size());
-    ASSERT_FALSE(getCol(rxH, rxR, "Seed3").empty());
-    ASSERT_FALSE(getCol(rxH, rxR, "NumberOfVertices").empty());
-    const uint32_t s3 =
-        static_cast<uint32_t>(std::stoul(getCol(rxH, rxR, "Seed3"), 0, 0));
-    const uint32_t numVerts = static_cast<uint32_t>(
-        std::stoul(getCol(rxH, rxR, "NumberOfVertices"), 0, 0));
-    uint32_t log2v = 0u;
-    while ((1u << log2v) < numVerts) {
-      ++log2v;
-    }
-    EXPECT_EQ(32u - log2v, s3 & 0xFFu);
-    EXPECT_EQ(0x01u, (s3 >> 8u) & 0xFFu);
-    EXPECT_EQ(0x02u, (s3 >> 16u) & 0xFFu);
+    const auto Row = ReadJsonResult(rxClampOut);
+    const auto Seeds = JsonSeeds(Row);
+    const auto Shift = JsonHashShift(Row);
+    ASSERT_GE(Seeds.size(), 3u);
+    EXPECT_EQ(Shift, Seeds[2] & 0xFFu);
+    EXPECT_EQ(0x01u, (Seeds[2] >> 8u) & 0xFFu);
+    EXPECT_EQ(0x02u, (Seeds[2] >> 16u) & 0xFFu);
   }
 
   // Eight high-nibble multiples of 2^28 have no Classic Mulshrolate2RX
@@ -3309,28 +3749,23 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
   ASSERT_TRUE(std::filesystem::create_directory(highNibOut));
   ASSERT_EQ(
       S_OK,
-      runCreate({"PerfectHashCreate", highNibKeysPath.string(),
+      RunJsonCreate(false,
+                {"PerfectHashCreate", highNibKeysPath.string(),
                  highNibOut.string(), "Chm01", "Mulshrolate2RX", "And", "1",
                  "--Silent", "--NoFileIo",
                  "--TargetNumberOfSolutions=1", "--MaxAttempts=2048",
                  "--Rng=Philox43210", "--RngSeed=0x2019090319811025"}));
   {
-    const auto [hnH, hnR] = parseFirstCsv(highNibOut);
-    ASSERT_EQ(hnH.size(), hnR.size());
-    for (const char *col : {"Seed3", "NumberOfVertices", "Attempts"}) {
-      ASSERT_FALSE(getCol(hnH, hnR, col).empty()) << col;
-    }
-    const uint32_t hnS3 =
-        static_cast<uint32_t>(std::stoul(getCol(hnH, hnR, "Seed3"), 0, 0));
-    const uint32_t hnVerts = static_cast<uint32_t>(
-        std::stoul(getCol(hnH, hnR, "NumberOfVertices"), 0, 0));
-    const uint64_t hnAttempts =
-        std::stoull(getCol(hnH, hnR, "Attempts"), 0, 0);
-    EXPECT_EQ(16u, hnVerts);
-    EXPECT_GT(hnAttempts, 64ULL);
-    EXPECT_LE(hnAttempts, 2048ULL);
-    EXPECT_EQ(0ULL, hnAttempts & 3ULL);
-    EXPECT_TRUE(((hnS3 >> 8u) & 31u) == 0u || ((hnS3 >> 16u) & 31u) == 0u);
+    const auto Row = ReadJsonResult(highNibOut);
+    const auto Seeds = JsonSeeds(Row);
+    const auto Attempts = std::stoull(JsonField(Row, "attempts"));
+    ASSERT_EQ(3u, Seeds.size());
+    EXPECT_EQ("16", JsonField(Row, "number_of_vertices"));
+    EXPECT_GT(Attempts, 64ULL);
+    EXPECT_LE(Attempts, 2048ULL);
+    EXPECT_EQ(0ULL, Attempts & 3ULL);
+    EXPECT_TRUE(((Seeds[2] >> 8u) & 31u) == 0u ||
+                ((Seeds[2] >> 16u) & 31u) == 0u);
   }
 
   // Verify both XorShiftMultiplyRX and MultiplyXorShiftMultiplyRX clamp
@@ -3358,25 +3793,17 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
       if (force32) {
         seedsArgs.emplace_back("--DoNotTryUseHash16Impl");
       }
-      ASSERT_EQ(S_OK, runCreate(seedsArgs));
+      ASSERT_EQ(S_OK, RunJsonCreate(false, seedsArgs));
       {
-        const auto [sH, sR] = parseFirstCsv(subSeedsOut);
-        ASSERT_EQ(sH.size(), sR.size());
-        ASSERT_FALSE(getCol(sH, sR, "Seed3").empty());
-        ASSERT_FALSE(getCol(sH, sR, "NumberOfVertices").empty());
-        ASSERT_FALSE(getCol(sH, sR, "UsedAssigned16").empty());
-        EXPECT_EQ(force32 ? "N" : "Y", getCol(sH, sR, "UsedAssigned16"));
-        const uint32_t s3 =
-            static_cast<uint32_t>(std::stoul(getCol(sH, sR, "Seed3"), 0, 0));
-        const uint32_t numVerts = static_cast<uint32_t>(
-            std::stoul(getCol(sH, sR, "NumberOfVertices"), 0, 0));
-        uint32_t log2v = 0u;
-        while ((1u << log2v) < numVerts) {
-          ++log2v;
-        }
-        EXPECT_EQ(32u - log2v, s3 & 0xFFu);
-        EXPECT_EQ(0x07u, (s3 >> 8u) & 0xFFu);
-        EXPECT_EQ(0x0bu, (s3 >> 16u) & 0xFFu);
+        const auto Row = ReadJsonResult(subSeedsOut);
+        const auto Seeds = JsonSeeds(Row);
+        const auto Shift = JsonHashShift(Row);
+        ASSERT_GE(Seeds.size(), 3u);
+        EXPECT_EQ(force32 ? "false" : "true",
+                  JsonField(Row, "used_assigned16"));
+        EXPECT_EQ(Shift, Seeds[2] & 0xFFu);
+        EXPECT_EQ(0x07u, (Seeds[2] >> 8u) & 0xFFu);
+        EXPECT_EQ(0x0bu, (Seeds[2] >> 16u) & 0xFFu);
       }
 
       std::vector<std::string> maskArgs = {
@@ -3396,25 +3823,17 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
       if (force32) {
         maskArgs.emplace_back("--DoNotTryUseHash16Impl");
       }
-      ASSERT_EQ(S_OK, runCreate(maskArgs));
+      ASSERT_EQ(S_OK, RunJsonCreate(false, maskArgs));
       {
-        const auto [wH, wR] = parseFirstCsv(subMaskOut);
-        ASSERT_EQ(wH.size(), wR.size());
-        ASSERT_FALSE(getCol(wH, wR, "Seed3").empty());
-        ASSERT_FALSE(getCol(wH, wR, "NumberOfVertices").empty());
-        ASSERT_FALSE(getCol(wH, wR, "UsedAssigned16").empty());
-        EXPECT_EQ(force32 ? "N" : "Y", getCol(wH, wR, "UsedAssigned16"));
-        const uint32_t s3 =
-            static_cast<uint32_t>(std::stoul(getCol(wH, wR, "Seed3"), 0, 0));
-        const uint32_t numVerts = static_cast<uint32_t>(
-            std::stoul(getCol(wH, wR, "NumberOfVertices"), 0, 0));
-        uint32_t log2v = 0u;
-        while ((1u << log2v) < numVerts) {
-          ++log2v;
-        }
-        EXPECT_EQ(32u - log2v, s3 & 0xFFu);
-        EXPECT_NE(0u, (s3 >> 8u) & 31u);
-        EXPECT_NE(0u, (s3 >> 16u) & 31u);
+        const auto Row = ReadJsonResult(subMaskOut);
+        const auto Seeds = JsonSeeds(Row);
+        const auto Shift = JsonHashShift(Row);
+        ASSERT_GE(Seeds.size(), 3u);
+        EXPECT_EQ(force32 ? "false" : "true",
+                  JsonField(Row, "used_assigned16"));
+        EXPECT_EQ(Shift, Seeds[2] & 0xFFu);
+        EXPECT_NE(0u, (Seeds[2] >> 8u) & 31u);
+        EXPECT_NE(0u, (Seeds[2] >> 16u) & 31u);
       }
     }
   }
@@ -3875,16 +4294,20 @@ TEST(PerfectHashCliQosTests,
         (void)SetEnvironmentVariableW(L"PERFECT_HASH_KEEP_OS_QOS", nullptr);
       }
 
-      // Colliding seeds (1, 1, 0x1010) keep the CLI alive inside the solve
-      // loop after Prepare*CsvFile opens its report in out_dir, allowing the
-      // parent to read ProcessPowerThrottling while the child is still live
-      // (Windows 11 24H2 clears EPROCESS power state during process exit).
+      //
+      // Colliding seeds keep the CLI alive after the JSONL report opens
+      // so the parent can read ProcessPowerThrottling before Windows 11
+      // 24H2 clears EPROCESS power state on exit.
+      //
+
+      const auto Report = out_dir / "result.jsonl";
       std::wstring cli_cmd =
           L"\"" + target.exe_path.wstring() + L"\" \"" +
           target.source_path.wstring() + L"\" \"" + out_dir.wstring() +
           L"\" Chm01 MultiplyShiftR And 1 --NoFileIo --Quiet "
           L"--DoNotTryUseHash16Impl --Seeds=1,1,0x1010 "
-          L"--MaxSolveTimeInSeconds=15";
+          L"--MaxSolveTimeInSeconds=15 --JsonOutput=\"" +
+          Report.wstring() + L"\"";
       STARTUPINFOW si{};
       si.cb = sizeof(si);
       PROCESS_INFORMATION pi{};
@@ -3952,18 +4375,12 @@ TEST(PerfectHashCliQosTests,
         FAIL() << "ResumeThread(CLI) failed: " << err;
       }
 
-      bool csv_opened = false;
+      bool ReportOpened = false;
       const ULONGLONG deadline = GetTickCount64() + 12000ULL;
       while (GetTickCount64() < deadline) {
         std::error_code ec;
-        for (const auto &entry :
-             std::filesystem::directory_iterator(out_dir, ec)) {
-          if (entry.path().extension() == ".csv") {
-            csv_opened = true;
-            break;
-          }
-        }
-        if (csv_opened) {
+        ReportOpened = std::filesystem::exists(Report, ec);
+        if (ReportOpened) {
           break;
         }
         if (WaitForSingleObject(pi.hProcess, 5u) != WAIT_TIMEOUT) {
@@ -3983,7 +4400,8 @@ TEST(PerfectHashCliQosTests,
       const DWORD alive_after = WaitForSingleObject(pi.hProcess, 0u);
       cleanup_proc();
 
-      ASSERT_TRUE(csv_opened) << "CLI did not open its CSV report before exit";
+      ASSERT_TRUE(ReportOpened)
+          << "CLI did not open its JSONL report before exit";
       ASSERT_EQ(WAIT_TIMEOUT, alive_before)
           << "CLI exited before live ProcessPowerThrottling query";
       ASSERT_NE(FALSE, got_live) << "GetLastError=" << live_err;

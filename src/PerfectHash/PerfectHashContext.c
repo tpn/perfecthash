@@ -137,57 +137,140 @@ Return Value:
 }
 
 
-LONGLONG
-PerfectHashContextGetCsvRowSize(
-    _In_ PPERFECT_HASH_CONTEXT Context,
-    _In_ ULONG PathChars,
+#ifndef PH_ONLINE_ONLY
+
+HRESULT
+PerfectHashContextPrepareCreateOutput(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _Out_ PPERFECT_HASH_CREATE_OUTPUT Output,
     _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters,
-    _In_ BOOLEAN FindBestGraph
+    _Inout_ PPERFECT_HASH_TABLE_CREATE_FLAGS Flags
     )
 {
     ULONG Index;
-    LONGLONG Size;
+    PCUNICODE_STRING Path = NULL;
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
 
-    //
-    // The four CSV writers append directly to the file mapping. The
-    // separate row buffer holds the header and temporary diagnostics.
-    // Budget fixed columns in bytes, independent of host page size.
-    // Allow 20 bytes per integer and 350 per fixed-point double. The
-    // standard rows have fewer than 140 integers and 12 doubles. Best
-    // rows have fewer than 1,600 integers and 43 doubles. Leave room
-    // for separators, hex, bitmaps, names and timestamps.
-    //
+    ZeroStructPointerInline(Output);
+    Context->State.TelemetryStdout = FALSE;
+    if (!Parameters) {
+        return S_OK;
+    }
 
-    Size = FindBestGraph ? 52 * 1024 : 8 * 1024;
+    if ((Parameters->NumberOfElements == 0) != (Parameters->Params == NULL)) {
+        return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+    }
 
-    //
-    // Include the identifier and the full path separately. Reserve up
-    // to four UTF-8 bytes per WCHAR, which also covers doubled quotes,
-    // plus delimiters for path, command line and remark.
-    //
+    for (Index = 0; Index < Parameters->NumberOfElements; Index++) {
+        Param = &Parameters->Params[Index];
+        switch ((ULONG)Param->Id) {
+            case TableCreateParameterJsonOutputId:
+                if (Path || !IsValidJsonOutputPath(&Param->AsUnicodeString)) {
+                    return E_INVALIDARG;
+                }
+                Path = &Param->AsUnicodeString;
+                break;
 
-    Size += 5 * (LONGLONG)PathChars + 6;
-    Size += 4 * (LONGLONG)wcslen(Context->CommandLineW);
-    if (Parameters && Parameters->Params) {
-        Param = Parameters->Params;
-        for (Index = 0;
-             Index < Parameters->NumberOfElements;
-             Index++, Param++) {
-            if (Param->Id == TableCreateParameterRemarkId) {
-                Size += 4 * (Param->AsUnicodeString.Length / sizeof(WCHAR));
-            } else if (IsSeedMaskCountParameter(Param->Id)) {
-                Size += Param->AsSeedMaskCounts.CountsString.Length /
-                        sizeof(WCHAR);
-            }
+            case TableCreateParameterResultsCallbackId:
+                if (Output->Callback.Callback ||
+                    !Param->AsResultsCallback.Callback) {
+                    return E_INVALIDARG;
+                }
+                Output->Callback = Param->AsResultsCallback;
+                break;
+
+            case TableCreateParameterRemarkId:
+                Output->Remark = &Param->AsUnicodeString;
+                break;
+
+            default:
+                break;
         }
     }
-    return Size;
+
+    Output->JsonPath = Path;
+    if (Path && Path->Length == sizeof(WCHAR) && Path->Buffer[0] == L'-') {
+        //
+        // Silent implies Quiet after validation. The public flags may
+        // not request both at once.
+        //
+
+        Context->State.TelemetryStdout = TRUE;
+        Flags->Silent = TRUE;
+        Flags->Quiet = FALSE;
+    }
+
+    return S_OK;
 }
+
+HRESULT
+PerfectHashContextEnsureCreateOutputOpen(
+    _Inout_ PPERFECT_HASH_CREATE_OUTPUT Output,
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PCUNICODE_STRING KeysPath,
+    _In_opt_ PCUNICODE_STRING BulkDirectoryPath,
+    _In_ BOOLEAN TextKeys
+    )
+{
+    if (!Output->JsonPath) {
+        return S_OK;
+    }
+    if (Output->Json.Opened) {
+        return VerifyTelemetryJsonNotInput(&Output->Json, KeysPath);
+    }
+    return OpenTelemetryJson(&Output->Json,
+                             Output->JsonPath,
+                             KeysPath,
+                             Context->KeysSubsetFilePathW,
+                             BulkDirectoryPath,
+                             TextKeys);
+}
+
+HRESULT
+PerfectHashContextCommitCreateResult(
+    _Inout_ PPERFECT_HASH_CREATE_OUTPUT Output,
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PCUNICODE_STRING KeysPath,
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ BOOLEAN BulkCreate
+    )
+{
+    HRESULT Result;
+
+    //
+    // Test and Compile have finished. Publish the original solve result,
+    // including a fixed-attempt miss that the CLI treats as success.
+    //
+
+    if (CtrlCPressed) {
+        return PH_E_CTRL_C_PRESSED;
+    }
+
+    ASSERT(Table->HasCreateResults);
+    Result = WriteTelemetryJson(&Output->Json,
+                                Context,
+                                KeysPath,
+                                Output->Remark,
+                                &Table->CreateResults,
+                                BulkCreate);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    if (Output->Callback.Callback) {
+        Output->Callback.Callback(Output->Callback.CallbackContext,
+                                  KeysPath,
+                                  &Table->CreateResults);
+    }
+
+    return S_OK;
+}
+
+#endif
 
 //
 // Extractors may be used separately from creation. Keep an owned copy
-// for subsequent CSV and generated output, including after ArgvA frees
+// for telemetry and generated output, including after ArgvA frees
 // its temporary wide buffer. Direct callers start with an empty string.
 //
 
@@ -201,6 +284,7 @@ PerfectHashContextReplaceCommandLine(
     )
 {
     PWSTR Previous;
+    PWSTR PreviousSubset;
     PALLOCATOR Allocator = Context->Allocator;
 
     //
@@ -210,9 +294,14 @@ PerfectHashContextReplaceCommandLine(
 
     Previous = Context->CommandLineW;
     Context->CommandLineW = CommandLine;
+    PreviousSubset = Context->KeysSubsetFilePathW;
+    Context->KeysSubsetFilePathW = NULL;
 
     if (Previous && Previous != EmptyCommandLine) {
         Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Previous);
+    }
+    if (PreviousSubset) {
+        Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&PreviousSubset);
     }
 }
 
@@ -302,7 +391,7 @@ PerfectHashContextClearCommandLine(
     )
 {
     //
-    // Context methods hold CommandLineLock across CSV output. A caller
+    // Context methods hold CommandLineLock through output. A caller
     // using Table->Create directly holds only the context lock while the
     // file workers copy the command. Take the locks in creation order.
     //
@@ -365,6 +454,65 @@ PerfectHashContextSaveCommandLine(
     return PH_E_CONTEXT_LOCKED;
 }
 
+HRESULT
+PerfectHashContextSaveKeysSubsetPath(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ ULONG NumberOfArguments,
+    _In_reads_(NumberOfArguments) LPWSTR *ArgvW
+    )
+{
+    ULONG Index;
+    PCWSTR Arg;
+    PCWSTR Subset = NULL;
+    PWSTR Copy;
+    PWSTR Previous;
+    SIZE_T Count;
+    PALLOCATOR Allocator = Context->Allocator;
+
+    for (Index = 7; Index < NumberOfArguments; Index++) {
+        Arg = ArgvW[Index];
+        if (!Arg) {
+            continue;
+        }
+        if (wcsncmp(Arg, L"--KeysSubsetFile=", 17) == 0) {
+            Subset = Arg + 17;
+            break;
+        }
+        if (wcsncmp(Arg, L"--KeysSubset=@", 14) == 0) {
+            Subset = Arg + 14;
+            break;
+        }
+    }
+
+    if (!Subset || !Subset[0]) {
+        return S_OK;
+    }
+
+    Count = wcslen(Subset) + 1;
+    Copy = Allocator->Vtbl->Calloc(Allocator, Count, sizeof(WCHAR));
+    if (!Copy) {
+        return E_OUTOFMEMORY;
+    }
+    CopyMemoryInline(Copy, Subset, Count * sizeof(WCHAR));
+
+    if (TryAcquireSRWLockExclusive(&Context->CommandLineLock)) {
+        if (TryAcquirePerfectHashContextLockExclusive(Context)) {
+            Previous = Context->KeysSubsetFilePathW;
+            Context->KeysSubsetFilePathW = Copy;
+            ReleasePerfectHashContextLockExclusive(Context);
+            ReleaseSRWLockExclusive(&Context->CommandLineLock);
+            if (Previous) {
+                Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Previous);
+            }
+            return S_OK;
+        }
+        ReleaseSRWLockExclusive(&Context->CommandLineLock);
+    }
+
+    Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Copy);
+    return PH_E_CONTEXT_LOCKED;
+}
+
 static
 VOID
 PerfectHashContextResetBestGraph(
@@ -411,7 +559,6 @@ Routine Description:
     Context->CurrentBestGraphEqualCount = 0;
     Context->FirstAttemptSolved = 0;
     Context->RunningSolutionsFoundRatio = 0.0;
-    ZeroArrayInline(Context->BestGraphInfo);
     _Benign_race_end_
 }
 
@@ -849,7 +996,7 @@ Return Value:
     Rtl = Context->Rtl;
 
     //
-    // Direct callers have no command line for CSV and generated output.
+    // Direct callers have no command line for telemetry or code generation.
     //
 
     Context->CommandLineW = EmptyCommandLine;
@@ -1297,7 +1444,7 @@ Return Value:
     }
 
     //
-    // Online solves have no CSV output or interactive console. They
+    // Online solves have no interactive console. They
     // need neither the computer name nor the guarded console buffer.
     //
 
@@ -1661,7 +1808,6 @@ Return Value:
     RELEASE(Context->MainWorkList);
     RELEASE(Context->FileWorkList);
     RELEASE(Context->FinishedWorkList);
-    RELEASE(Context->BulkCreateCsvFile);
     RELEASE(Context->BaseOutputDirectory);
     RELEASE(Context->Cu);
     PerfectHashContextReplaceCommandLine(Context, EmptyCommandLine);

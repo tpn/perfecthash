@@ -12,7 +12,7 @@ Read this chapter before editing any file under `src/` or `include/`. It covers 
 
 Three properties of the style pay for themselves in this codebase.
 
-The same source serves many consumers. One spelling of a struct field appears in the solver, in generated C, in the CUDA kernels, in debugger expressions and in CSV column names. `NumberOfKeys` is `NumberOfKeys` everywhere, so a search finds every use.
+The same source serves many consumers. Search for `NumberOfKeys` in the solver, generated C, CUDA kernels and debugger expressions. In the JSONL record from `--JsonOutput`, the corresponding field is `number_of_keys`.
 
 Contracts are written where tools can check them. [SAL]{.ph-term-tip data-ph-tip="sal-annotations"} annotations on each parameter are read by the MSVC static analyzer, and the documentation inventory joins them to the routine's comment block. There is no second parameter description to drift.
 

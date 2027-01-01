@@ -12,8 +12,7 @@ Abstract:
     This is the header file for graph counters, shared by PerfectHashTable.h
     and Graph.h.  It defines helper macros for managing the elapsed cycles and
     microsecond counters associated with graph activities (and replicated in
-    the table struct such that the information is available for writing to the
-    CSV output if active).
+    the table for the create results).
 
 --*/
 

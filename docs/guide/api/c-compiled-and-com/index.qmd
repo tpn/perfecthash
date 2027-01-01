@@ -320,6 +320,7 @@ The context drives the offline pipeline. The command-line programs are thin shel
 | `Hash`, `MaskHash`, `MaskIndex`, `SeededHash`, `HashEx`, `SeededHashEx`, `SeededHash16Ex` | The stages of `Index`, exposed individually. |
 | `FastIndex`, `SlowIndex` | The specialized and the generic index routine. |
 | `GetFlags(Table, SizeOfFlags, Flags)` | Report `PERFECT_HASH_TABLE_FLAGS`. |
+| `GetCreateResults(Table, SizeOfResults, Results)` | Copy the [solve result](#sec-com-create-results), including an informational outcome. |
 | `GetAlgorithmName`, `GetHashFunctionName`, `GetMaskFunctionName`, `GetFile` | Names and the backing file object. |
 
 : Table methods. {#tbl-com-table}
@@ -327,6 +328,63 @@ The context drives the offline pipeline. The command-line programs are thin shel
 `PERFECT_HASH_TABLE_FLAGS` is where page residency and code-path facts are reported: `Created`, `Loaded`, `TableDataUsesLargePages`, `ValuesArrayUsesLargePages`, `VertexPairsArrayUsesLargePages`, `UsedAvx2HashFunction`, `UsedAvx512HashFunction`, `UsedAvx2MemoryCoverageFunction`, `UsedNeonHashFunction`, `UsedJitHashFunction`, `JitEnabled` and the `AssignedElementSizeInBits` field. On Linux, `TableDataUsesLargePages` can report accepted transparent-huge-page advice. Confirm residency in `/proc/self/smaps`.
 
 Algorithm, hash and mask arguments use the `PERFECT_HASH_ALGORITHM_ID`, `PERFECT_HASH_HASH_FUNCTION_ID` and `PERFECT_HASH_MASK_FUNCTION_ID` enums, for example `PerfectHashChm01AlgorithmId`, `PerfectHashHashMultiplyShiftRFunctionId` and `PerfectHashAndMaskFunctionId`. These numberings differ from `PH_ONLINE_JIT_HASH_FUNCTION`.
+
+##### Read a completed solve {#sec-com-create-results}
+
+After `Table->Vtbl->Create` returns `S_OK` or an informational `PH_I_*` status, call `GetCreateResults` on the same table. The final slot in `PERFECT_HASH_TABLE_VTBL` has this function type.
+
+```c
+typedef
+_Must_inspect_result_
+_Success_(return >= 0)
+HRESULT
+(STDAPICALLTYPE PERFECT_HASH_TABLE_GET_CREATE_RESULTS)(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONG SizeOfResults,
+    _Out_writes_bytes_(SizeOfResults)
+        PPERFECT_HASH_TABLE_CREATE_RESULTS Results
+    );
+```
+
+| Parameter | Type | Contract |
+|---|---|---|
+| `Table` | `PPERFECT_HASH_TABLE` | Required input. A table that completed a creation attempt. |
+| `SizeOfResults` | `ULONG` | Required input. Pass exactly `sizeof(PERFECT_HASH_TABLE_CREATE_RESULTS)` bytes. |
+| `Results` | `PPERFECT_HASH_TABLE_CREATE_RESULTS` | Required output. Provide `SizeOfResults` writable bytes. On `S_OK` you own the complete value, including the inline arrays. No release call is needed. |
+
+: Arguments to `GetCreateResults`. {#tbl-com-create-results}
+
+`GetCreateResults` returns `E_POINTER` for a null table or destination, `E_INVALIDARG` for a size mismatch and `PH_E_TABLE_LOCKED` if it cannot acquire the table's shared lock immediately. A table with no creation result, including a table loaded from disk, returns `PH_E_TABLE_NOT_CREATED`.
+
+The getter's `S_OK` means the copy succeeded. Check `Results.TableCreateResult` for the solve status. For example, an exhausted search can report `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED` with valid `Attempts` and `FailedAttempts` counters. The [complete example](#sec-com-example) checks both statuses before querying the table.
+
+The `Flags` member is a `PERFECT_HASH_TABLE_CREATE_RESULTS_FLAGS` union the size of one `ULONG`. Only `S_OK` in `TableCreateResult` sets `SolutionFound`. In that case the first `NumberOfSeeds` elements of `Seeds` hold the winning seeds. For ranked searches, `AttemptThatFoundBestGraph` identifies the winner. Read `BestCoverageValueAsDouble` when `BestCoverageValueIsDouble` is set and `BestCoverageValue` otherwise. The hash implementation flags describe the winning graph and are clear on a miss. Fixed-Seed1 contraction returns the winning seeds but leaves `FirstAttemptSolved`, `AttemptThatFoundBestGraph` and the `RngWinning*` fields at zero because the GPU search supplies no winning ordinal or RNG position. Each solve uses one graph size, so `NumberOfTableResizeEvents` is zero. [ETW](../../developer-guide/windows-etw/index.qmd) records intermediate improvements on Windows.
+
+##### Receive each result in a callback {#sec-com-results-callback}
+
+Use a `PERFECT_HASH_TABLE_CREATE_PARAMETER` with `Id = TableCreateParameterResultsCallbackId`. Its `AsResultsCallback` member is a `PERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK_PARAM` containing your `Callback` function pointer and optional `CallbackContext`. Keep both valid until the create call returns. A null callback or duplicate callback parameter returns `E_INVALIDARG`.
+
+```c
+typedef
+VOID
+(STDAPICALLTYPE PERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK)(
+    _In_opt_ PVOID CallbackContext,
+    _In_opt_ PCUNICODE_STRING KeysPath,
+    _In_ PCPERFECT_HASH_TABLE_CREATE_RESULTS Results
+    );
+```
+
+| Parameter | Type | Contract |
+|---|---|---|
+| `CallbackContext` | `PVOID` | Optional input. The caller's context pointer, or `NULL` when unused. |
+| `KeysPath` | `PCUNICODE_STRING` | Optional input. The borrowed key file path, which can be `NULL` for in-memory keys. |
+| `Results` | `PCPERFECT_HASH_TABLE_CREATE_RESULTS` | Required input. One read-only result, borrowed for this call. Copy the result and any path text you need to retain. |
+
+: Inputs to a results callback. {#tbl-com-results-callback}
+
+`Create`, `TableCreate` and `BulkCreate` invoke the callback once per completed table, including informational results. The context waits for any requested post-create test and compilation to succeed. A hard error or interruption skips the callback for the affected table. The callback returns no value.
+
+To collect [JSON Lines](../cli-flags/index.qmd#sec-flags-json-output) from `TableCreate` or `BulkCreate` on a context, use `TableCreateParameterJsonOutputId` with the path or `-` in `AsUnicodeString` (passing `TableCreateParameterJsonOutputId` directly to `Table->Vtbl->Create` returns `E_INVALIDARG`). Of these two parameters, only the output path has a command-line spelling, `--JsonOutput`. Leave the three reserved bits for former CSV controls in `PERFECT_HASH_TABLE_CREATE_FLAGS` clear.
 
 #### `PERFECT_HASH_ONLINE` {#sec-com-online}
 
@@ -392,6 +450,7 @@ main(void)
     PERFECT_HASH_KEYS_LOAD_FLAGS KeysFlags = { 0 };
     PERFECT_HASH_TABLE_CREATE_FLAGS TableFlags = { 0 };
     PERFECT_HASH_TABLE_COMPILE_FLAGS CompileFlags = { 0 };
+    PERFECT_HASH_TABLE_CREATE_RESULTS Results;
     TABLE_OBJECT *Object = NULL;
     HMODULE Module = NULL;
     ULONG Seen = 0;
@@ -453,6 +512,10 @@ main(void)
     //
 
     Object = (TABLE_OBJECT *)Table;
+    Result = Object->Vtbl->GetCreateResults(Table, sizeof(Results), &Results);
+    if (Result != S_OK || Results.TableCreateResult != S_OK) {
+        goto End;
+    }
 
     for (ULONG i = 0; i < 16; i++) {
         ULONG Index = 0;

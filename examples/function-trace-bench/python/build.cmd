@@ -9,6 +9,6 @@ cl /nologo /c /MD /O2 "%~dp0exports.cpp" || exit /b 1
 ml64 /nologo /c "%~dp0..\penter_x64.asm" || exit /b 1
 msbuild PCbuild\_freeze_module.vcxproj %flags% || exit /b 1
 msbuild PCbuild\pythoncore.vcxproj %flags% /p:IncludeExternals=true ^
-    "/p:ForceImportBeforeCppTargets=%~dp0Trace.props" %* || exit /b 1
+    "/p:ForceImportBeforeCppTargets=%~dp0Trace.targets" %* || exit /b 1
 cl /nologo /std:c++17 /I PC /I Include /MD /EHsc /FAs /O2 "%~dp0capture.cpp" ^
     /link /LIBPATH:%out% /STACK:2000000 /OUT:%out%\capture.exe || exit /b 1

@@ -78,8 +78,9 @@ Ranked searches use `--MaxAttempts=4096` or
 `--max-attempts 4096` so they stop even if the score never improves.
 See [fixed sizing and solve limits](../api/reference/index.qmd#fixed-sizing-and-solve-limits).
 
-Use a fresh directory for each full-source run. Check `TableCreateResult`
-for `S_OK` before using the output. Check API return values before using a
+Use a fresh directory for each full-source run. To verify each table, pass
+`--JsonOutput=results.jsonl` (`--json-output results.jsonl` with `ph`) and
+check `table_create_result` for `"S_OK"` before using the output. Check API return values before using a
 table or compiling it.
 
 The notes describe options you can measure separately. For [128-bit CompactPilot](../api/python/index.qmd#sec-python-wide), choose one of AES, low-word projection or folding. For large CPU tables, the [X3D affinity query](../api/python/index.qmd#sec-python-cpu-affinity) takes bytes. [Stream64](../api/python/index.qmd#sec-python-stream64) requires unequal FastRange banks. On CUDA, [fixed-Seed1 contraction](../api/python/index.qmd#sec-python-create-request) needs its own classic first-winner build.

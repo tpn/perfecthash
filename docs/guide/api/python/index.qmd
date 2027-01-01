@@ -829,8 +829,6 @@ Requires `keys_dir` and `output_dir`.
 |:---|:---|:---|
 | `text_keys` | `False` | Process text key files |
 | `quiet` | `False` | Reduce console output |
-| `omit_csv_row_if_table_create_failed` | `False` | Leave failed tables out of the CSV |
-| `omit_csv_row_if_table_create_succeeded` | `False` | Leave successful tables out of the CSV |
 
 : Fields found only on `BulkCreateRequest`. {#tbl-python-bulk-fields}
 
@@ -844,7 +842,7 @@ For `use_key_delta_pre_filter=True` and for native 64-bit keys (`key_size_bytes=
 |:---|:---|
 | Algorithm | `algorithm` (`"Chm01"` or `"Chm02"`), `hash_function`, `mask_function` (`"And"`), `maximum_concurrency`, `graph_impl` (1 to 3) |
 | Keys | `key_size_bytes` (1, 2, 4 or 8), `disable_implicit_key_downsizing` |
-| Output | `compile`, `binary_only`, `index_only`, `skip_test_after_create`, `disable_csv_output_file`, `do_not_try_use_hash16_impl` |
+| Output | `compile`, `binary_only`, `index_only`, `skip_test_after_create`, `json_output`, `do_not_try_use_hash16_impl` |
 | Layout | `use_bipartite_graph`, `use_fast_range`, `disable_odd_seeds`, `table_elements` |
 | FastRange banks | `fast_range_asymmetry_preset`, `fast_range_bank1_ratio`, `fast_range_bank2_ratio`, `fast_range_bank1_elements`, `fast_range_bank2_elements`, `use_cache_skew`, `disable_cache_skew` |
 | Budget | `fixed_attempts`, `max_attempts`, `max_solve_attempts`, `max_solve_time_in_seconds` |
@@ -852,6 +850,8 @@ For `use_key_delta_pre_filter=True` and for native 64-bit keys (`key_size_bytes=
 | Tuning | `tune_best_graph`, `tune_best_graph_with_score`, `tune_best_graph_order`, `best_graph_shortlist_count` |
 
 : Fields shared by both request models. {#tbl-python-create-fields}
+
+Set `json_output` to a `Path` or a nonempty string without line breaks. For example, `json_output=Path("results.jsonl")` maps to `--JsonOutput=results.jsonl` and `json_output="-"` sends the records to stdout. The default is `None`, which leaves telemetry off. In both CLI commands the option is `--json-output`. Check each [JSONL record](../cli-flags/index.qmd#sec-flags-json-output) for `table_create_result` equal to `"S_OK"` before using its table.
 
 Each field corresponds to a native option described in the [CLI Flags Guide](../cli-flags/index.qmd).
 
@@ -1038,7 +1038,7 @@ ph advise --preset sqlite-dimension-join
 ph advise --key-domain u64-dense --key-count 250000 --format json
 ph build-online keys/input.keys
 ph build-online keys/input.keys --algorithm chm01 --no-fast-range
-ph create "$PWD/keys/input.keys" "$PWD/out"
+ph create "$PWD/keys/input.keys" "$PWD/out" --json-output results.jsonl
 ```
 
 ### WebAssembly {#sec-python-cli-wasm}

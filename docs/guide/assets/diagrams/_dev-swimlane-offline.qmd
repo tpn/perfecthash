@@ -115,13 +115,13 @@
     <polygon points="198.5,1020.0 207.5,1020.0 203.0,1027.0" fill="var(--ph-diag-arrow, #93a8be)"/>
     <rect x="339.7" y="994.0" width="93.5" height="22.0" rx="11.0" fill="var(--ph-diag-pill-bg, #182332)" stroke="var(--ph-diag-pill-border, #3a4d66)" stroke-width="1.0"/>
     <text x="386.5" y="1009.0" text-anchor="middle" font-size="11.6px" font-weight="700" fill="var(--ph-diag-pill-ink, #e5edf6)">Files closed</text>
-    <g data-node="7. Self-test table &amp; write CSV">
+    <g data-node="7. Test table &amp; report result">
       <rect x="34.0" y="1027.0" width="338.0" height="110.5" rx="8.0" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="1.35"/>
       <path d="M 40.8 1027.6 H 39.5 Q 34.6 1027.6 34.6 1033.4 V 1131.1 Q 34.6 1136.9 39.5 1136.9 H 40.8 Z" fill="var(--ph-diag-blue-bar, #38bdf8)"/>
-      <text x="53.0" y="1052.5" font-size="14.6px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">7. Self-test table &amp; write CSV</text>
+      <text x="53.0" y="1052.5" font-size="14.6px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">7. Test table &amp; report result</text>
       <text x="53.0" y="1072.5" font-family="&#x27;Comic Mono NF&#x27;, &#x27;Comic Mono&#x27;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.1px" font-weight="700" fill="var(--ph-diag-blue-code, #7dd3fc)">TestPerfectHashTable()</text>
       <text x="53.0" y="1093.0" font-size="12.6px" fill="var(--ph-diag-prose, #b3c1d1)">Probe solved table across all keys and</text>
-      <text x="53.0" y="1110.8" font-size="12.6px" fill="var(--ph-diag-prose, #b3c1d1)">append the benchmark CSV summary row.</text>
+      <text x="53.0" y="1110.8" font-size="12.6px" fill="var(--ph-diag-prose, #b3c1d1)">write JSONL with --JsonOutput.</text>
     </g>
   </g>
 </svg>
@@ -197,14 +197,14 @@
     <polygon points="175.5,834.5 184.5,834.5 180.0,841.5" fill="var(--ph-diag-arrow, #93a8be)"/>
     <rect x="136.4" y="811.5" width="87.1" height="22.0" rx="11.0" fill="var(--ph-diag-pill-bg, #182332)" stroke="var(--ph-diag-pill-border, #3a4d66)" stroke-width="1.0"/>
     <text x="180.0" y="826.5" text-anchor="middle" font-size="11.1px" font-weight="700" fill="var(--ph-diag-pill-ink, #e5edf6)">Close items</text>
-    <g data-node="5. Truncate EOF, test &amp; write CSV">
+    <g data-node="5. Truncate EOF, test &amp; report">
       <rect x="12.0" y="841.5" width="336.0" height="127.5" rx="7.0" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-amber-border, #38bdf8)" stroke-width="1.35"/>
       <path d="M 18.8 842.1 H 17.5 Q 12.6 842.1 12.6 847.9 V 962.6 Q 12.6 968.4 17.5 968.4 H 18.8 Z" fill="var(--ph-diag-amber-bar, #38bdf8)"/>
       <text x="29.0" y="860.5" font-size="11.0px" font-weight="700" fill="var(--ph-diag-amber-badge-ink, #7dd3fc)">File Work Pool -&gt; Main Thread</text>
-      <text x="29.0" y="880.0" font-size="13.4px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">5. Truncate EOF, test &amp; write CSV</text>
+      <text x="29.0" y="880.0" font-size="13.4px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">5. Truncate EOF, test &amp; report</text>
       <text x="29.0" y="900.0" font-family="&#x27;Comic Mono NF&#x27;, &#x27;Comic Mono&#x27;, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.2px" font-weight="700" fill="var(--ph-diag-amber-code, #7dd3fc)">CloseFileChm01() -&gt; TestPerfectHashTable</text>
       <text x="29.0" y="920.5" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">Trim to NumberOfBytesWritten and</text>
-      <text x="29.0" y="938.3" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">record benchmark CSV timings.</text>
+      <text x="29.0" y="938.3" font-size="11.8px" fill="var(--ph-diag-prose, #b3c1d1)">write JSONL with --JsonOutput.</text>
     </g>
   </g>
 </svg>

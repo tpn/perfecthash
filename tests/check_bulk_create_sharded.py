@@ -1,9 +1,8 @@
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
-"""Exercise BulkCreate sharding with real processes and simulated solver CSVs."""
+"""Exercise BulkCreate sharding with real processes and simulated JSONL records."""
 
 import argparse
-import csv
 import fcntl
 import json
 import os
@@ -27,7 +26,7 @@ SEEDS = {
     1: [2083340039, 3986390571, 236456704],
     3: [3552926975, 2131928965, 487592192],
     8: [1344785935, 2742131009, 454366976],
-    0: [0, 0, 0],
+    0: [],
 }
 
 
@@ -41,6 +40,7 @@ def fake_worker():
         or f"--CuDevices={1 - rank}" not in sys.argv
         or f"--CuAttemptShard={rank},2" not in sys.argv
         or f"--MaxSolveAttempts={limit}" not in sys.argv
+        or f"--JsonOutput={Path.cwd() / 'results.jsonl'}" not in sys.argv
     ):
         sys.exit(31)
     Path("pid.tmp").write_text(str(os.getpid()))
@@ -52,7 +52,7 @@ def fake_worker():
     if not peer.exists():
         sys.exit(32)
     if rank == 1 and mode in ("timeout", "bad-peer"):
-        # Rank 0 exits with a valid CSV or a missing row. The latter must
+        # Rank 0 exits with all rows or a missing row. The latter must
         # stop this worker even when there is no deadline.
         time.sleep(10)
         sys.exit(32)
@@ -111,32 +111,30 @@ def fake_worker():
             count = bound // 2
         row = result(WINNER if hit else PREFIX)
         row.update(
-            CommandLineW="".join(sys.argv),
-            KeysFullPath=str(Path(sys.argv[1]) / name),
-            MaximumConcurrency=1,
-            Attempts=count,
-            FailedAttempts=count - bool(hit),
-            AttemptThatFoundBestGraph=count if hit else 0,
-            WarpVertexCollisionFailures=0,
-            CyclicGraphFailures=count - bool(hit),
-            RngWinningSubsequence=hit,
-            Seed1=SEEDS[hit][0],
-            Seed2=SEEDS[hit][1],
-            Seed3=SEEDS[hit][2],
+            command="bulk_create",
+            command_line="".join(sys.argv),
+            keys_full_path=str(Path(sys.argv[1]) / name),
+            maximum_concurrency=1,
+            attempts=count,
+            failed_attempts=count - bool(hit),
+            attempt_that_found_best_graph=count if hit else 0,
+            warp_vertex_collision_failures=0,
+            cyclic_graph_failures=count - bool(hit),
+            rng_winning_subsequence=hit,
+            seeds=SEEDS[hit],
         )
         if mode == "double-slash":
-            row["KeysFullPath"] = "/" + row["KeysFullPath"]
+            row["keys_full_path"] = "/" + row["keys_full_path"]
         if mode == "wrong-directory":
-            row["KeysFullPath"] = "//other/" + name
+            row["keys_full_path"] = "//other/" + name
         if bound:
-            row["TableCreateResult"] = bulk.chm02.NO_SOLUTION
+            row["table_create_result"] = bulk.chm02.NO_SOLUTION
         if not hit:
             code = code or (129 if bound else 130)
         rows.append(row)
-    with Path("PerfectHashBulkCreate_1.csv").open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows[:-1] if mode in ("missing-row", "bad-peer") else rows)
+    with Path("results.jsonl").open("w", encoding="utf-8") as stream:
+        for row in rows[:-1] if mode in ("missing-row", "bad-peer") else rows:
+            print(json.dumps(row), file=stream)
     sys.exit(code)
 
 
@@ -234,7 +232,7 @@ class BulkTests(unittest.TestCase):
                 )
 
     def test_linux_leading_separators(self):
-        self.launch("double-slash")
+        self.launch("double-slash", "unexpected or duplicate input")
         self.launch("wrong-directory", "unexpected or duplicate input")
 
     def test_directory_aliases(self):
@@ -259,8 +257,8 @@ class BulkTests(unittest.TestCase):
             (self.keys / name).unlink()
 
     def test_invalid_inputs_leave_destination_available(self):
-        self.launch('bad"output', "unsupported double quote")
-        self.assertFalse((self.root / 'bad"output').exists())
+        self.launch("bad\noutput", "newlines are invalid")
+        self.assertFalse((self.root / "bad\noutput").exists())
         saved = self.keys.rename(self.root / "saved")
         self.launch("retry", "no .keys files")
         self.assertFalse((self.root / "retry").exists())
@@ -284,7 +282,7 @@ class BulkTests(unittest.TestCase):
             ("legacy", "PHBOUND1"),
             ("unverified", "unverified bound"),
             ("missing-winner", "shared minimum"),
-            ("missing-row", "missing CSV inputs"),
+            ("missing-row", "missing JSONL inputs"),
         ):
             with self.subTest(mode=mode):
                 self.launch(mode, expected)
@@ -296,7 +294,7 @@ class BulkTests(unittest.TestCase):
         for mode, expected in (
             ("failure", "rank 1 exited 17"),
             ("timeout", "workers exceeded"),
-            ("bad-peer", "missing CSV inputs"),
+            ("bad-peer", "missing JSONL inputs"),
             ("interrupt", "interrupted"),
             ("hangup", "interrupted"),
             ("quit", "interrupted"),
@@ -310,21 +308,19 @@ class BulkTests(unittest.TestCase):
 
     def test_reject_bad_row(self):
         row = result(WINNER)
-        row.update(MaximumConcurrency="1")
+        row.update(maximum_concurrency=1)
         bulk.check_row(row, WINNER, 0, 1, 0)
         for key in (
-            "Attempts",
-            "Seed3",
-            "Algorithm",
-            "FailedAttempts",
-            "CuVerifyMicroseconds",
-            "NumberOfVertices",
-            "RngWinningSubsequence",
+            "attempts",
+            "seeds",
+            "algorithm",
+            "failed_attempts",
+            "cu_verify_microseconds",
+            "number_of_vertices",
+            "rng_winning_subsequence",
         ):
             with self.subTest(key=key), self.assertRaises(ValueError):
-                bulk.check_row(
-                    {**row, key: "0" if row[key] != "0" else "1"}, WINNER, 0, 1, 0
-                )
+                bulk.check_row({**row, key: 0 if row[key] != 0 else 1}, WINNER, 0, 1, 0)
         with self.assertRaisesRegex(ValueError, "cancellation"):
             bulk.check_row(result(PREFIX), WINNER, 0, 1, WINNER.limit)
 

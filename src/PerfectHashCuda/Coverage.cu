@@ -383,7 +383,7 @@ CalculateEndpoints(
 
 EXTERN_C
 HRESULT
-GraphCuAssignedCoverageV3(
+GraphCuAssignedCoverageV4(
     _Inout_ PGRAPH Graph,
     _In_ CU_COVERAGE_OPERATION Operation
     )

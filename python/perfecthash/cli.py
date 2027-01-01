@@ -164,6 +164,13 @@ DisableKeyDownsizing = Annotated[
     ),
 ]
 
+JsonOutput = Annotated[
+    str | None,
+    typer.Option(
+        "--json-output",
+        help="Write one JSONL record per completed table to a path or '-' for stdout.",
+    ),
+]
 OfflineSolver = Annotated[
     OfflineAlgorithm,
     typer.Option("--algorithm", help="Chm02 uses one CUDA worker on device 0."),
@@ -384,13 +391,7 @@ def create(
             help="Emit the C CLI --SkipTestAfterCreate flag.",
         ),
     ] = False,
-    disable_csv_output_file: Annotated[
-        bool,
-        typer.Option(
-            "--disable-csv-output-file",
-            help="Emit the C CLI --DisableCsvOutputFile flag.",
-        ),
-    ] = False,
+    json_output: JsonOutput = None,
     do_not_try_use_hash16_impl: Annotated[
         bool,
         typer.Option(
@@ -505,7 +506,7 @@ def create(
             compile=compile_,
             binary_only=binary_only,
             skip_test_after_create=skip_test_after_create,
-            disable_csv_output_file=disable_csv_output_file,
+            json_output=json_output,
             do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
             use_bipartite_graph=bipartite,
             **_offline_overrides(hash_function, fast_range, no_fast_range),
@@ -618,27 +619,7 @@ def bulk_create(
             help="Emit the C CLI --Quiet flag.",
         ),
     ] = False,
-    disable_csv_output_file: Annotated[
-        bool,
-        typer.Option(
-            "--disable-csv-output-file",
-            help="Emit the C CLI --DisableCsvOutputFile flag.",
-        ),
-    ] = False,
-    omit_csv_row_if_table_create_failed: Annotated[
-        bool,
-        typer.Option(
-            "--omit-csv-row-if-table-create-failed",
-            help="Emit the C CLI --OmitCsvRowIfTableCreateFailed flag.",
-        ),
-    ] = False,
-    omit_csv_row_if_table_create_succeeded: Annotated[
-        bool,
-        typer.Option(
-            "--omit-csv-row-if-table-create-succeeded",
-            help="Emit the C CLI --OmitCsvRowIfTableCreateSucceeded flag.",
-        ),
-    ] = False,
+    json_output: JsonOutput = None,
     do_not_try_use_hash16_impl: Annotated[
         bool,
         typer.Option(
@@ -738,9 +719,7 @@ def bulk_create(
             binary_only=binary_only,
             skip_test_after_create=skip_test_after_create,
             quiet=quiet,
-            disable_csv_output_file=disable_csv_output_file,
-            omit_csv_row_if_table_create_failed=omit_csv_row_if_table_create_failed,
-            omit_csv_row_if_table_create_succeeded=omit_csv_row_if_table_create_succeeded,
+            json_output=json_output,
             do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
             use_bipartite_graph=bipartite,
             **_offline_overrides(hash_function, fast_range, no_fast_range),

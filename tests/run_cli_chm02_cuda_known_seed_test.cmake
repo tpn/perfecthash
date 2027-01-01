@@ -72,7 +72,7 @@ if(DEFINED TEST_FLAGS)
     list(APPEND args "${flag}")
   endforeach()
 else()
-  list(APPEND args "--NoFileIo" "--DisableCsvOutputFile")
+  list(APPEND args "--NoFileIo")
 endif()
 
 if(test_enable_debug)

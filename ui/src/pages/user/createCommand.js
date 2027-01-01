@@ -92,7 +92,7 @@ const optionNames = new Map([
   "HashAllKeysFirst", "DoNotHashAllKeysFirst", "DisableImplicitKeyDownsizing", "SkipKeysVerification",
   ...hashMethods.flatMap((method) => ["TryUse" + method + "HashFunction", "DoNotTryUse" + method + "HashFunction"]),
   ...vertexFlags, "UseOriginalSeededHashRoutines", "BinaryOnly", "NoFileIo", "CreateOnly", "SkipTestAfterCreate",
-  "Compile", ...jitCompileFlags, "JitMaxIsa=",
+  "Compile", ...jitCompileFlags, "JitMaxIsa=", "JsonOutput=",
   "TryInferKeySizeFromKeysFilename", "KeysSubset=", "KeysSubsetFile=", "BestCoverageType=", "BestCoverageTargetValue=",
   "TuneBestGraph", "TuneBestGraphWithScore", "TuneBestGraphOrder=", "BestGraphShortlistCount=",
   "FindBestGraph", "FirstGraphWins", "UseKeyDeltaPreFilter"
@@ -146,6 +146,7 @@ export const defaults = {
   tableElements: "",
   artifacts: "",
   verbosity: "",
+  jsonOutput: "",
   extra: ""
 };
 
@@ -276,6 +277,11 @@ function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash,
     if (spec && !spec.takesValue && value !== undefined) return `${name} takes no value.`;
     if (value !== undefined && options.has(name)) {
       return `Specify ${name} only once.`;
+    }
+    // An unquoted space in Extra arguments splits the path into two tokens.
+    if (name === "--JsonOutput" &&
+        (/\s/.test(value) || (i + 1 < args.length && !args[i + 1].startsWith("--")))) {
+      return "Use a path without whitespace or - for --JsonOutput.";
     }
     if (name === "--BestCoverageType" && !coverageTypes.has(value)) {
       return "Choose a valid --BestCoverageType using its exact spelling.";
@@ -528,7 +534,6 @@ export function createCommand(form) {
     if (windows || /^(?:[a-z]:|\\\\)/i.test(value)) return value;
     // Normalize repeated separators in native paths.
     value = value.replace(/([^/])\/{2,}/g, "$1/");
-    // The native CSV path builder rejects trailing directory separators.
     if (directory) value = value.replace(/\/+$/, "") || "/./.";
     if (value.indexOf("/", 1) >= 0) return value;
     return value.startsWith("/") ? "/." + value : "./" + value;
@@ -580,7 +585,7 @@ export function createCommand(form) {
   if (form.tableElements) args.push("--TableElements=" + form.tableElements);
   if (form.artifacts) args.push(form.artifacts);
   if (form.verbosity) args.push(form.verbosity);
-  if (form.noCsv) args.push("--DisableCsvOutputFile");
+  if (form.jsonOutput) args.push("--JsonOutput=" + form.jsonOutput);
   if (form.skipTest) args.push("--SkipTestAfterCreate");
   if (form.largePages) args.push("--TryLargePagesForKeysData");
   if (canSkipVerification && form.skipVerify) args.push("--SkipKeysVerification");

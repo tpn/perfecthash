@@ -54,12 +54,12 @@ def test_multi_language_symbol_resolution(repo_code_index: RepoCodeIndex) -> Non
 
     # Multi-line X-macro span
     xmacro = repo_code_index.resolve_symbol(
-        "BULK_CREATE_BEST_CSV_ROW_TABLE",
+        "LEGACY_BEST_COVERAGE_TYPE_TABLE",
         ("src/PerfectHash/", "include/PerfectHash/"),
     )
     assert xmacro is not None
     assert xmacro.kind == "macro"
-    assert xmacro.path == "src/PerfectHash/BulkCreateBestCsv.h"
+    assert xmacro.path == "include/PerfectHash/PerfectHash.h"
     assert (xmacro.end_line - xmacro.line) > 50
 
     # PerfectHash HRESULT macro
@@ -199,7 +199,7 @@ def test_annotate_page_html_preserves_protected_dom_and_emits_bundles(
 ) -> None:
     index = RepoCodeIndex(resolve_repo_root())
     blob_url = (
-        f"{GITHUB_REPO_URL}/blob/main/src/PerfectHash/BulkCreateBestCsv.h#L10-L25"
+        f"{GITHUB_REPO_URL}/blob/main/src/PerfectHash/PerfectHashFileWork.h#L10-L25"
     )
     sample_html = (
         '<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="utf-8" />\n'
@@ -212,7 +212,7 @@ def test_annotate_page_html_preserves_protected_dom_and_emits_bundles(
         "    Inspect <code>PhOnlineJitCompileTable</code>,\n"
         "    <code>examples/sqlite-online-jit</code>,\n"
         "    <code>include/PerfectHash/PerfectHashOnlineJit.h</code> at\n"
-        f'    <code>#L1-L20</code>, or <a href="{blob_url}">CSV table</a>.\n'
+        f'    <code>#L1-L20</code>, or <a href="{blob_url}">file work</a>.\n'
         "  </p>\n"
         "  <p>\n"
         '    Keep <span class="ph-term-tip" data-ph-tip="hresult">'

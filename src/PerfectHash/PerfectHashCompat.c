@@ -1907,7 +1907,7 @@ FindFirstFileW(
         PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
     }
 
-    Handle->Directory = opendir(Handle->DirectoryName);
+    Handle->Directory = opendir(Index == 0 ? "/" : Handle->DirectoryName);
     if (!Handle->Directory) {
         if (errno == ENOENT || errno == ENOTDIR) {
             SetLastError(ERROR_PATH_NOT_FOUND);

@@ -44,7 +44,6 @@ with tempfile.TemporaryDirectory() as tmp:
             "--Rng=Philox43210",
             "--RngSeed=0",
             "--MaxSolveAttempts=128",
-            "--DisableCsvOutputFile",
             "--Compile",
         ],
         cwd=root,

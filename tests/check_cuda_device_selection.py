@@ -53,7 +53,7 @@ def run(exe, source, output, ordinals, expected_devices=(), file_io=False,
     keys = output / "Test.keys"
     shutil.copyfile(source, keys)
     args = [exe, keys, output, "Chm02", "Mulshrolate2RX", "And", "2",
-            "--CuConcurrency=2", "--DisableCsvOutputFile",
+            "--CuConcurrency=2",
             "--Seeds=0x36B166E3,0x059700B5,0x1C080110"]
     if ordinals is not None:
         args.append(f"--CuDevices={ordinals}")

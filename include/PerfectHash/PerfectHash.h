@@ -2891,7 +2891,7 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
 
         //
         // When set, skip generation of the .pht1 and supporting source
-        // files. CSV output is controlled separately by DisableCsvOutputFile.
+        // files. Opt-in --JsonOutput telemetry remains independent.
         //
 
         ULONGLONG NoFileIo:1;
@@ -2936,18 +2936,20 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         ULONGLONG TryLargePagesForGraphTableData:1;
 
         //
-        // When set, omits writing a row in the applicable .csv file if table
-        // creation failed.
+        // Formerly omitted the CSV row when table creation failed.
+        // Opt-in --JsonOutput JSONL telemetry replaces CSV output.
+        // This bit is reserved and must be zero.
         //
 
-        ULONGLONG OmitCsvRowIfTableCreateFailed:1;
+        ULONGLONG ReservedOmitCsvRowIfTableCreateFailed:1;
 
         //
-        // When set, omits writing a row in the applicable .csv file if table
-        // creation succeeded.
+        // Formerly omitted the CSV row when table creation succeeded.
+        // Opt-in --JsonOutput JSONL telemetry replaces CSV output.
+        // This bit is reserved and must be zero.
         //
 
-        ULONGLONG OmitCsvRowIfTableCreateSucceeded:1;
+        ULONGLONG ReservedOmitCsvRowIfTableCreateSucceeded:1;
 
         //
         // When set, causes the C preprocessor macro CPH_INDEX_ONLY to be
@@ -2982,10 +2984,12 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         ULONGLONG UseNonTemporalAvx2Routines:1;
 
         //
-        // When set, disables writing the output .csv file.
+        // Formerly disabled the CSV output file.
+        // Opt-in --JsonOutput JSONL telemetry replaces CSV output.
+        // This bit is reserved and must be zero.
         //
 
-        ULONGLONG DisableCsvOutputFile:1;
+        ULONGLONG ReservedDisableCsvOutputFile:1;
 
         //
         // When TableElements specifies a power-of-two table, use the
@@ -3214,7 +3218,7 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
 
         //
         // Write the table and its :Info stream without generating source
-        // or build files. CSV output and verification are independent.
+        // or build files. JSONL telemetry and verification are independent.
         // Incompatible with NoFileIo.
         //
 
@@ -3290,7 +3294,11 @@ IsValidTableCreateFlags(
     )
 {
 
-    if (!ARGUMENT_PRESENT(TableCreateFlags) || TableCreateFlags->Reserved) {
+    if (!ARGUMENT_PRESENT(TableCreateFlags) ||
+        TableCreateFlags->Reserved ||
+        TableCreateFlags->ReservedOmitCsvRowIfTableCreateFailed ||
+        TableCreateFlags->ReservedOmitCsvRowIfTableCreateSucceeded ||
+        TableCreateFlags->ReservedDisableCsvOutputFile) {
         return PH_E_INVALID_TABLE_CREATE_FLAGS;
     }
 
@@ -4058,7 +4066,9 @@ IsValidPerfectHashCuRngId(
     ENTRY(TuneBestGraphOrder)                                        \
     ENTRY(BestGraphShortlistCount)                                   \
     ENTRY(MaxSolveAttempts)                                          \
-    LAST_ENTRY(TableElements)
+    ENTRY(TableElements)                                             \
+    ENTRY(JsonOutput)                                                \
+    LAST_ENTRY(ResultsCallback)
 
 #define MIN_BEST_COVERAGE_DTLB_ENTRIES 16u
 #define DEFAULT_BEST_COVERAGE_DTLB_ENTRIES 64u
@@ -4408,6 +4418,257 @@ DoesBestCoverageTypeUseULongLong(
     );
 }
 
+//
+// A completed create attempt may report an informational status even when
+// it did not produce a usable table. Only SolutionFound makes Seeds and
+// the winning graph metrics meaningful.
+//
+
+typedef union _PERFECT_HASH_TABLE_CREATE_RESULTS_FLAGS {
+    struct _Struct_size_bytes_(sizeof(ULONG)) {
+
+        //
+        // The solve returned S_OK. The winning seeds and metrics are valid.
+        //
+
+        ULONG SolutionFound:1;
+
+        //
+        // The solver stopped at the first solution.
+        //
+
+        ULONG FirstGraphWins:1;
+
+        //
+        // The solver compared candidates using BestCoverageTypeId.
+        //
+
+        ULONG FindBestGraph:1;
+
+        //
+        // The coverage predicate scored only the requested keys subset.
+        //
+
+        ULONG FindBestMemoryCoverageForKeysSubset:1;
+
+        //
+        // The assigned array used 16-bit entries.
+        //
+
+        ULONG UsedAssigned16:1;
+
+        //
+        // The solver hashed keys with AVX2.
+        //
+
+        ULONG UsedAvx2HashFunction:1;
+
+        //
+        // The solver hashed keys with AVX-512.
+        //
+
+        ULONG UsedAvx512HashFunction:1;
+
+        //
+        // The solver hashed keys with NEON.
+        //
+
+        ULONG UsedNeonHashFunction:1;
+
+        //
+        // The solver used a JIT-compiled hash function.
+        //
+
+        ULONG UsedJitHashFunction:1;
+
+        //
+        // The solver measured memory coverage with AVX2.
+        //
+
+        ULONG UsedAvx2MemoryCoverageFunction:1;
+
+        //
+        // A low memory notification stopped the solve.
+        //
+
+        ULONG LowMemory:1;
+
+        //
+        // A host or device allocation exhausted available memory.
+        //
+
+        ULONG OutOfMemory:1;
+
+        //
+        // Allocation failed for the graphs or the table values array.
+        //
+
+        ULONG OtherMemoryIssue:1;
+
+        //
+        // The key set contains zero.
+        //
+
+        ULONG KeysBitmapHasZero:1;
+
+        //
+        // The set bits of the keys bitmap form a contiguous range.
+        //
+
+        ULONG KeysBitmapContiguous:1;
+
+        //
+        // Read BestCoverageValueAsDouble instead of BestCoverageValue.
+        //
+
+        ULONG BestCoverageValueIsDouble:1;
+
+        //
+        // Reserved for future use. Must be zero.
+        //
+
+        ULONG Unused:16;
+
+    };
+    LONG AsLong;
+    ULONG AsULong;
+} PERFECT_HASH_TABLE_CREATE_RESULTS_FLAGS;
+C_ASSERT(sizeof(PERFECT_HASH_TABLE_CREATE_RESULTS_FLAGS) == sizeof(ULONG));
+typedef PERFECT_HASH_TABLE_CREATE_RESULTS_FLAGS
+      *PPERFECT_HASH_TABLE_CREATE_RESULTS_FLAGS;
+typedef const PERFECT_HASH_TABLE_CREATE_RESULTS_FLAGS
+      *PCPERFECT_HASH_TABLE_CREATE_RESULTS_FLAGS;
+
+FORCEINLINE
+BOOLEAN
+IsValidTableCreateResultsFlags(
+    _In_ PCPERFECT_HASH_TABLE_CREATE_RESULTS_FLAGS Flags
+    )
+{
+    return Flags->Unused == 0;
+}
+
+typedef
+struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_TABLE_CREATE_RESULTS {
+    ULONG SizeOfStruct;
+    HRESULT TableCreateResult;
+    PERFECT_HASH_ALGORITHM_ID AlgorithmId;
+    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
+    PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId;
+    PERFECT_HASH_RNG_ID RngId;
+    PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID BestCoverageTypeId;
+    ULONG MaximumConcurrency;
+    PERFECT_HASH_TABLE_CREATE_RESULTS_FLAGS Flags;
+    RNG_FLAGS RngFlags;
+    ULONG KeySizeInBytes;
+    ULONG OriginalKeySizeInBytes;
+    ULONG NumberOfSeeds;
+    ULONG Seeds[8];
+    ULONG NumberOfUserSeeds;
+    ULONG UserSeeds[8];
+    ULONGLONG NumberOfKeys;
+    ULONGLONG NumberOfEdges;
+    ULONGLONG NumberOfVertices;
+    ULONGLONG NumberOfKeysInSubset;
+    ULONGLONG RngStartSeed;
+    ULONGLONG RngStartSubsequence;
+    ULONGLONG RngStartOffset;
+    ULONGLONG RngWinningSeed;
+    ULONGLONG RngWinningSubsequence;
+    ULONGLONG RngWinningOffset;
+    ULONGLONG RngWinningCurrentOffset;
+    ULONGLONG FixedAttempts;
+    ULONGLONG MinAttempts;
+    ULONGLONG MaxAttempts;
+    ULONGLONG Attempts;
+    ULONGLONG FailedAttempts;
+    ULONGLONG NumberOfSolutionsFound;
+    ULONGLONG FirstAttemptSolved;
+    ULONGLONG AttemptThatFoundBestGraph;
+    ULONGLONG NewBestGraphCount;
+    ULONGLONG EqualBestGraphCount;
+    ULONGLONG BestCoverageAttempts;
+    ULONGLONG PredictedAttempts;
+    DOUBLE SolutionsFoundRatio;
+    DOUBLE SolveDurationInSeconds;
+    ULONGLONG VertexCollisionFailures;
+    ULONGLONG WarpVertexCollisionFailures;
+    ULONGLONG CyclicGraphFailures;
+    ULONGLONG HighestDeletedEdgesCount;
+    ULONGLONG NumberOfTableResizeEvents;
+    ULONGLONG NumberOfEmptyVertices;
+    ULONGLONG NumberOfCollisionsDuringAssignment;
+    ULONGLONG MaximumGraphTraversalDepth;
+    ULONGLONG GpuAddKeysSuccessButCpuAddKeysFailures;
+    ULONGLONG GpuIsAcyclicButCpuIsCyclicFailures;
+    ULONGLONG GpuAndCpuAddKeysSuccess;
+    ULONGLONG GpuAndCpuIsAcyclicSuccess;
+    ULONGLONG AddKeysElapsedCycles;
+    ULONGLONG HashKeysElapsedCycles;
+    ULONGLONG AddHashedKeysElapsedCycles;
+    ULONGLONG AddKeysElapsedMicroseconds;
+    ULONGLONG HashKeysElapsedMicroseconds;
+    ULONGLONG AddHashedKeysElapsedMicroseconds;
+    ULONGLONG SolveMicroseconds;
+    ULONGLONG VerifyMicroseconds;
+    ULONGLONG CuAddKeysMicroseconds;
+    ULONGLONG CuIsAcyclicMicroseconds;
+    ULONGLONG CuAssignMicroseconds;
+    ULONGLONG CuVerifyMicroseconds;
+    ULONGLONG BestCoverageValue;
+    DOUBLE BestCoverageValueAsDouble;
+    ULONGLONG Score;
+    DOUBLE Rank;
+    DOUBLE Slope;
+    DOUBLE Intercept;
+    DOUBLE CorrelationCoefficient;
+    DOUBLE PredictedNumberOfFilledCacheLines;
+    ULONG TotalNumberOfPages;
+    ULONG TotalNumberOfLargePages;
+    ULONG TotalNumberOfCacheLines;
+    ULONG NumberOfUsedPages;
+    ULONG NumberOfUsedLargePages;
+    ULONG NumberOfUsedCacheLines;
+    ULONG NumberOfEmptyPages;
+    ULONG NumberOfEmptyLargePages;
+    ULONG NumberOfEmptyCacheLines;
+    ULONG TotalNumberOfAssigned;
+    DOUBLE WindowedEndpointCacheLines;
+    DOUBLE WindowedEndpointPages;
+    ULONGLONG EndpointReadConcentration;
+    ULONGLONG SimulatedDtlbMisses;
+} PERFECT_HASH_TABLE_CREATE_RESULTS;
+C_ASSERT(sizeof(PERFECT_HASH_TABLE_CREATE_RESULTS) == 648);
+typedef PERFECT_HASH_TABLE_CREATE_RESULTS
+      *PPERFECT_HASH_TABLE_CREATE_RESULTS;
+typedef const PERFECT_HASH_TABLE_CREATE_RESULTS
+      *PCPERFECT_HASH_TABLE_CREATE_RESULTS;
+
+//
+// The path and results are borrowed for the duration of the callback.
+// In-memory key sets may have no path. Copy the results to retain them.
+// TableCreateParameterJsonOutputId is honored only by
+// Context->Vtbl->TableCreate and Context->Vtbl->BulkCreate; passing it
+// directly to Table->Vtbl->Create returns E_INVALIDARG.
+//
+
+typedef
+VOID
+(STDAPICALLTYPE PERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK)(
+    _In_opt_ PVOID CallbackContext,
+    _In_opt_ PCUNICODE_STRING KeysPath,
+    _In_ PCPERFECT_HASH_TABLE_CREATE_RESULTS Results
+    );
+typedef PERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK
+      *PPERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK;
+
+typedef struct _PERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK_PARAM {
+    PPERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK Callback;
+    PVOID CallbackContext;
+} PERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK_PARAM;
+typedef PERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK_PARAM
+      *PPERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK_PARAM;
+
 typedef struct _PERFECT_HASH_TABLE_CREATE_PARAMETER {
     PERFECT_HASH_TABLE_CREATE_PARAMETER_ID Id;
     ULONG Padding;
@@ -4431,6 +4692,7 @@ typedef struct _PERFECT_HASH_TABLE_CREATE_PARAMETER {
         KEYS_SUBSET AsKeysSubset;
         ULONG AsCuAttemptShard[2];  // Zero-based rank and shard count.
         SEED_MASK_COUNTS AsSeedMaskCounts;
+        PERFECT_HASH_TABLE_CREATE_RESULTS_CALLBACK_PARAM AsResultsCallback;
     };
 } PERFECT_HASH_TABLE_CREATE_PARAMETER;
 typedef PERFECT_HASH_TABLE_CREATE_PARAMETER
@@ -5009,6 +5271,19 @@ ULONG
     );
 typedef PERFECT_HASH_TABLE_SEEDED_HASH16_EX *PPERFECT_HASH_TABLE_SEEDED_HASH16_EX;
 
+typedef
+_Must_inspect_result_
+_Success_(return >= 0)
+HRESULT
+(STDAPICALLTYPE PERFECT_HASH_TABLE_GET_CREATE_RESULTS)(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONG SizeOfResults,
+    _Out_writes_bytes_(SizeOfResults)
+        PPERFECT_HASH_TABLE_CREATE_RESULTS Results
+    );
+typedef PERFECT_HASH_TABLE_GET_CREATE_RESULTS
+      *PPERFECT_HASH_TABLE_GET_CREATE_RESULTS;
+
 typedef struct _PERFECT_HASH_TABLE_VTBL {
     DECLARE_COMPONENT_VTBL_HEADER(PERFECT_HASH_TABLE);
     PPERFECT_HASH_TABLE_CREATE Create;
@@ -5033,6 +5308,7 @@ typedef struct _PERFECT_HASH_TABLE_VTBL {
     PPERFECT_HASH_TABLE_HASH_EX HashEx;
     PPERFECT_HASH_TABLE_SEEDED_HASH_EX SeededHashEx;
     PPERFECT_HASH_TABLE_SEEDED_HASH16_EX SeededHash16Ex;
+    PPERFECT_HASH_TABLE_GET_CREATE_RESULTS GetCreateResults;
 } PERFECT_HASH_TABLE_VTBL;
 typedef PERFECT_HASH_TABLE_VTBL *PPERFECT_HASH_TABLE_VTBL;
 

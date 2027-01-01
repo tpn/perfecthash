@@ -117,6 +117,23 @@ _FLAG_UNIONS = (
 
 def flags(root: Path) -> list[Record]:
     source = root / "src/PerfectHash"
+    parser = (source / "ExtractArg.c").read_text(encoding="utf-8")
+    # The parameter table also includes programmatic inputs. Look for
+    # actual value parsers, including the RNG and priority macro wrappers.
+    code = re.sub(r"//[^\n]*|/\*.*?\*/", "", parser, flags=re.S)
+    # A direct rejection (e.g. ResultsCallback) also tests IS_EQUAL.
+    code = re.sub(
+        r"if\s*\(IS_EQUAL\(\w+\)\)\s*{\s*return PH_E_INVALID_COMMANDLINE_ARG;\s*}",
+        "",
+        code,
+    )
+    parameters = {
+        name + "ThreadpoolPriority" if macro.endswith("_TP_PRIORITY") else name
+        for macro, name in re.findall(
+            r"\b(IS_EQUAL|ADD_PARAM_IF_EQUAL\w*|ADD_RNG_PARAMETER)\(\s*(\w+)",
+            code,
+        )
+    }
     records: dict[str, Record] = {}
 
     def flag(name: str, group: str) -> Record:
@@ -172,7 +189,7 @@ def flags(root: Path) -> list[Record]:
                 for ordinal, name in enumerate(re.findall(r"ENTRY\((\w+)\)", body), 1):
                     if not name.startswith("Reserved"):
                         flag(name, "TABLE_CREATE_PARAMETERS").update(
-                            ordinal=ordinal, cli=True
+                            ordinal=ordinal, cli=name in parameters
                         )
             for name in re.findall(
                 r"(?:TableCreate|KeysLoad|BulkCreate)Flags\.(\w+)", body
@@ -183,7 +200,6 @@ def flags(root: Path) -> list[Record]:
                     )
 
     # Include parser-only aliases and distinguish native-only bit fields.
-    parser = (source / "ExtractArg.c").read_text(encoding="utf-8")
     for group, body in re.findall(
         r"PPERFECT_HASH_(\w+_FLAGS) Flags\s*\)\s*\{(.*?)^\}", parser, re.S | re.M
     ):
@@ -192,7 +208,7 @@ def flags(root: Path) -> list[Record]:
         for name in re.findall(r"DECL_ARG\((\w+)\);", body):
             if group != "TABLE_COMPILE_FLAGS" or name.startswith("Jit"):
                 flag(name, group)["cli"] = True
-    if "DECL_ARG(KeysSubsetFile);" in parser:
+    if "KeysSubsetFile" in parameters:
         flag("KeysSubsetFile", "TABLE_CREATE_PARAMETERS")["cli"] = True
 
     texts = {

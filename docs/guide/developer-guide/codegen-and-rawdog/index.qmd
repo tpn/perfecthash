@@ -134,7 +134,7 @@ Large fixed bodies, such as the compiled-table support headers and each hash fun
 ::: {.callout-note}
 ## Syncing `*_RawCString.h` headers with `ph dev raw-c-strings`
 
-`uv run ph dev raw-c-strings` regenerates all 28 `src/PerfectHash/*_RawCString.h` headers deterministically from their templates under `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props`, and `no_sal2.h`). Pass `--check` to verify without writing; `ph dev lint` runs this check in pre-commit and CI (`ph dev lint --fix` updates both macro alignment and `*_RawCString.h` twins in one pass). `ph dev gen-rawdog-header` is a separate tool: it embeds RawDog machine-code blobs.
+`uv run ph dev raw-c-strings` regenerates all 28 `src/PerfectHash/*_RawCString.h` headers deterministically from their templates under `src/CompiledPerfectHashTable/` and `include/PerfectHash/` (`CompiledPerfectHash.h`, `CompiledPerfectHashMacroGlue.h`, `CompiledPerfectHash.props.in`, and `no_sal2.h`). Pass `--check` to verify without writing; `ph dev lint` runs this check in pre-commit and CI (`ph dev lint --fix` updates both macro alignment and `*_RawCString.h` twins in one pass). `ph dev gen-rawdog-header` is a separate tool: it embeds RawDog machine-code blobs.
 :::
 
 ### The binary table and its metadata {#sec-codegen-pht1}

@@ -638,7 +638,7 @@ Return Value:
         CU_FUNCTION_V2_TABLE_ENTRY(EXPAND_AS_CU_V2_NAME)
     };
 
-#define EXPAND_AS_PERFECT_HASH_CUDA_NAME(Upper, Name) "GraphCu"#Name"V3",
+#define EXPAND_AS_PERFECT_HASH_CUDA_NAME(Upper, Name) "GraphCu"#Name"V4",
 
     CONST PCSZ PerfectHashCudaNames[] = {
         PERFECT_HASH_CUDA_FUNCTION_TABLE_ENTRY(EXPAND_AS_PERFECT_HASH_CUDA_NAME)

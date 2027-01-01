@@ -121,8 +121,8 @@ checks every output ordinal. At ten million keys it also tries a persisting
 cache window for the smaller bank if supported. To compare CLI solve
 times separately, use the same ZeroUniform32 keys with Chm02,
 `MultiplyXorShiftMultiplyRX And 1`, one CUDA solver and the matching
-Philox seeds and ratios from the CSV and source. Compare the CLI's
-`SolveMicroseconds` within each seed pair.
+Philox seeds and ratios from the GPU benchmark CSV and source. Compare
+`solve_microseconds` in the CLI's JSONL results within each seed pair.
 
 For example, this reproduces the asymmetric half of the second pair.
 Use a fresh directory for each command and omit both ratio options for A.
@@ -134,6 +134,7 @@ flock "$lock" flock "$out/gpu.lock" "$build/bin/PerfectHashCreate" \
     "$out/keys/ZeroUniform32-1000000.keys" "$out/solve" \
     Chm02 MultiplyXorShiftMultiplyRX And 1 --CuConcurrency=1 --CuDevices=0 \
     --NoFileIo --SkipTestAfterCreate --UseFastRange \
+    --JsonOutput="$out/solve/results.jsonl" \
     --MaxSolveAttempts=128 --Rng=Philox43210 \
     --RngSeed=2315137215790911526 --CuRngSeed=2315137215790911526 \
     --SkipMemoryCoverageInFirstGraphWinsMode \

@@ -3,11 +3,11 @@
 
 LIBRARY PerfectHashCuda
 EXPORTS
-    GraphCuIsAcyclicV3
-    GraphCuAddKeysV3
-    GraphCuAssignV3
-    GraphCuVerifyV3
-    GraphCuAssignedCoverageV3
+    GraphCuIsAcyclicV4
+    GraphCuAddKeysV4
+    GraphCuAssignV4
+    GraphCuVerifyV4
+    GraphCuAssignedCoverageV4
     GraphCuSearchFixedSeed1Contraction
     PhCudaAlgebraicBuild
     PhCudaAlgebraicCreateWorkspace

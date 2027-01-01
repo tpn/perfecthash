@@ -386,6 +386,41 @@ Return Value:
     return S_OK;
 }
 
+_Use_decl_annotations_
+HRESULT
+PerfectHashTableGetCreateResults(
+    PPERFECT_HASH_TABLE Table,
+    ULONG SizeOfResults,
+    PPERFECT_HASH_TABLE_CREATE_RESULTS Results
+    )
+{
+    if (!ARGUMENT_PRESENT(Results)) {
+        return E_POINTER;
+    }
+
+    if (SizeOfResults != sizeof(*Results)) {
+        return E_INVALIDARG;
+    }
+
+    ZeroStructPointerInline(Results);
+    if (!ARGUMENT_PRESENT(Table)) {
+        return E_POINTER;
+    }
+
+    if (!TryAcquirePerfectHashTableLockShared(Table)) {
+        return PH_E_TABLE_LOCKED;
+    }
+
+    if (!Table->HasCreateResults || Table->Flags.Loaded) {
+        ReleasePerfectHashTableLockShared(Table);
+        return PH_E_TABLE_NOT_CREATED;
+    }
+
+    *Results = Table->CreateResults;
+    ReleasePerfectHashTableLockShared(Table);
+    return S_OK;
+}
+
 PERFECT_HASH_TABLE_INITIALIZE_TABLE_SUFFIX
     PerfectHashTableInitializeTableSuffix;
 
