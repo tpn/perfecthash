@@ -42,6 +42,17 @@ When reviewing a diff:
 
 ## Priority Review Areas
 
+In C sources and headers, including standalone `<stdint.h>` APIs, reject
+`#define *_FLAG_*` bitmasks and raw integer `Flags` parameters or fields.
+Require documented `typedef union _*_FLAGS` bitfields with per-bit comments,
+whole-word views, a size check and an inline `IsValid*Flags()` padding check.
+Check pointer typedefs for optional input (`_In_opt_ PCPH_*_FLAGS`) and output
+(`_Out_ PPH_*_FLAGS`). Structs embed `PH_*_FLAGS Flags;`. Only the three
+JS exports that take flags in `PerfectHashWasm.h` may pass `PH_WASM_FLAGS`
+by value.
+
+Review the following areas when the diff touches them.
+
 - generated-file ordering and callback wiring invariants,
 - curated good-hash selection consistency in `include/PerfectHash/PerfectHash.h`,
 - CMake preset/build-profile regressions across default, online, and CUDA paths,

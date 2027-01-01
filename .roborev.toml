@@ -35,6 +35,13 @@ Check touched .c and .h files, generated C templates and C-style CUDA kernels.
 - Use _UPPER_SNAKE_CASE struct and union tags, UPPER_SNAKE_CASE typedefs, macros
   and constants, and P/PC pointer typedefs. Prefer NT types internally.
   Standalone ABI headers may use standard C types.
+- Reject #define *_FLAG_* bitmasks and raw integer Flags parameters or fields
+  even in standalone <stdint.h> headers. Require documented
+  typedef union _*_FLAGS bitfields with per-bit comments, whole-word views
+  and a size check. Inline IsValid*Flags() must reject nonzero padding.
+  Pass pointers (_In_opt_ PCPH_*_FLAGS or _Out_ PPH_*_FLAGS). Embed
+  PH_*_FLAGS Flags; in structs. Only the three JS exports that take flags
+  in PerfectHashWasm.h may pass PH_WASM_FLAGS by value.
 - Declare locals and loop counters at block start (-Wdeclaration-after-statement).
 - Put qualifiers, return type and function name on separate lines at column 0.
   Indent SAL parameters and the closing ) four spaces. Start the function body
