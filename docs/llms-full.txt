@@ -21159,7 +21159,7 @@ This playbook follows `skills/add-new-file/SKILL.md`.
 1. Insert an `ENTRY(...)` in `VERB_FILE_WORK_TABLE` with the suffix, extension and end-of-file rule. Respect the three ordering rules. Do not insert before `TableFile` or after the last Visual Studio entry without updating the `FIRST_ENTRY` and `LAST_ENTRY` positions.
 2. If the extension is new, define a `UNICODE_STRING` for it in `PerfectHashConstants.c`, declare it in `PerfectHashConstants.h`, and reference it from the entry.
 3. Create `src/PerfectHash/Chm01FileWork<Name>.c` with the callbacks `Prepare<Name>Chm01` and `Save<Name>Chm01`. Define an unused stage as `NULL` in `Chm01FileWork.h`.
-4. Add the source file to `src/PerfectHash/CMakeLists.txt`, `PerfectHash.vcxproj` and `PerfectHash.vcxproj.filters`. Online-only profiles compile `Chm01FileWorkStub.c` in place of the writers, so nothing else is needed there.
+4. Add the writer's source file to `src/PerfectHash/CMakeLists.txt`. Online-only profiles compile `Chm01FileWorkStub.c` in place of the writers, so nothing else is needed there.
 
 #### Connect it to paths, errors and tests
 
@@ -23102,7 +23102,14 @@ Start from the smallest command that exercises the path. For a solver change tha
 
 Check which platform file you are in before editing a driver. `Chm01.c` and `Chm01Compat.c` are separate copies, as are `Chm02.c` and `Chm02Compat.c`. A fix in one usually belongs in the other. Shared logic goes in `Chm01Shared.c` or `Chm02Shared.c`.
 
-Keep the public header, the Windows `.def` export list, the CMake source list and the Visual Studio project in step when you add a function or a file.
+Register new source files in the target's `CMakeLists.txt`. For a new public function, update the public header and the Windows `.def` export list together.
+
+On Windows, open the repository folder in Visual Studio and select the `ninja-multi` preset from `CMakePresets.json`. If you prefer a Visual Studio solution, run these commands from the repository root and open the generated solution in `build-vs`.
+
+```bat
+cmake -S . -B build-vs -A x64
+cmake --build build-vs --config Release --parallel
+```
 
 Follow [Cutler Normal Form](https://perfecthash.trent.me/developer-guide/nt-runtime-and-cnf/) in C, C++ and CUDA sources. Install the local Git hook once with `uv run ph dev install-hooks`, and run `uv run ph dev lint` (or `uv run ph dev lint --fix`) to check macro alignment, `*_RawCString.h` template parity and Python/JS/Rust formatting.
 
@@ -23519,7 +23526,6 @@ Start the file with the `/*++ ... --*/` banner and include `stdafx.h` first. The
 | Where | What to do |
 |---|---|
 | `src/PerfectHash/CMakeLists.txt` | Add the file to the right list. A Windows-only or compat-only file goes under the matching `if(WIN32)` branch. Check that the other platform has an equivalent. |
-| `PerfectHash.vcxproj`, `PerfectHash.vcxproj.filters` | Mirror the CMake entry. |
 | Public header and `PerfectHash.def` | Declare exported routines in the header and add them to the `.def` file. |
 
 Before you commit, run `uv run ph dev lint` (or install the pre-commit hook with `uv run ph dev install-hooks`). Build with both a Windows toolchain and Clang or GCC when you can. The warning sets differ, and `-Wdeclaration-after-statement` only fires on the latter.
@@ -24558,7 +24564,7 @@ The command produces:
 
 `PerfectHash.rc` includes `PerfectHashErrors.rc`, so `rc.exe` embeds the message table and the `WEVT_TEMPLATE` in `PerfectHash.dll`. Decoders such as WPA and `tracerpt` read event names and field layouts from that resource. The CMake rule marks `PerfectHash.rc` as depending on the generated resource inputs, so a manifest edit relinks the DLL in the same build.
 
-The Visual Studio project runs an equivalent `GeneratePerfectHashEvents` target before `ClCompile`. `src/PerfectHash/run-mc.bat` runs the same command by hand and refreshes the public error header.
+The `PerfectHash` target depends on `PerfectHashResources`, so CMake generates the headers before compiling `dllmain.c` with either Ninja or Visual Studio. To regenerate the resources by hand, run `src/PerfectHash/run-mc.bat`. It writes the headers to `build/mc/` and copies `PerfectHashErrors.h` to `include/PerfectHash/`.
 
 ### What the wrapper header does {#sec-etw-private-header}
 
@@ -24662,7 +24668,9 @@ The decision is made once per candidate. A session that attaches mid-solve start
 
 The manifest defines `FunctionEntryEvent` and `PerfectHashIndex32Event`, and `mc.exe` generates `EventWriteFunctionEntryEvent` and `EventWritePerfectHashIndex32Event`. No source file in the current tree calls either one. Enabling `0x300` records nothing.
 
-They exist for instrumented builds. `FunctionEntryEvent` matches the register set that the [`_penter` hook]{.ph-term-tip data-ph-tip="function-hook"} in `src/FunctionHook/` passes to a callback (`ReturnAddress`, `FunctionAddress`, `Rcx`, `Rdx`, `R8`, `R9`). A callback DLL loaded with `--FunctionHookCallbackDllPath` can write it. `PerfectHashIndex32Event` carries one `Key` and its `Index`.
+For an instrumented Windows x64 build, configure CMake with `-DPERFECTHASH_ENABLE_PENTER=ON`. CMake adds MSVC's `/Gh` to the C and C++ sources of `PerfectHash` only. The hook in `FunctionHook.dll` stays uninstrumented to avoid recursion.
+
+The [`_penter` hook]{.ph-term-tip data-ph-tip="function-hook"} passes two arguments to the callback. `ReturnRip` is the offset of the call to `_penter` from the module base. `Context` is the pointer supplied when registering the callback. A callback DLL loaded with `--FunctionHookCallbackDllPath` can write `FunctionEntryEvent`, which carries a single `FunctionAddress` pointer. `PerfectHashIndex32Event` carries one `Key` and its `Index`.
 
 If you add a writer, treat both as per-call firehoses. A lookup costs a few nanoseconds and an ETW write costs hundreds. Enable them only for short bursts with large buffers, and never while measuring lookup speed.
 
@@ -24783,7 +24791,7 @@ A 10-million-key table with 32-bit entries spans about 20,500 pages, so each imp
 |---|---|
 | `GenerateRandomBytesStartTemplate` | `BytesRequested` (`UInt32`) |
 | `GenerateRandomBytesStopTemplate` | `BytesRequested`, `Result` (HRESULT as `UInt32`) |
-| `FunctionEntryTemplate_x64` | `ReturnAddress`, `FunctionAddress` (pointers), `Rcx`, `Rdx`, `R8`, `R9` (`UInt64`) |
+| `FunctionEntryTemplate_x64` | `FunctionAddress` (pointer) |
 | `PerfectHashIndex32Template` | `Key`, `Index` (`UInt32`) |
 
 ## Recipe 1: light `logman` capture of a best-graph search {#sec-etw-recipe-logman}

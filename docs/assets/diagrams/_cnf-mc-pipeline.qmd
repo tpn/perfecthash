@@ -19,8 +19,8 @@
     </g>
     <line x1="520.0" y1="112.5" x2="520.0" y2="149.5" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55"/>
     <polygon points="515.5,149.5 524.5,149.5 520.0,156.5" fill="var(--ph-diag-arrow, #93a8be)"/>
-    <rect x="445.8" y="123.5" width="148.5" height="22.0" rx="11.0" fill="var(--ph-diag-pill-bg, #182332)" stroke="var(--ph-diag-pill-border, #3a4d66)" stroke-width="1.0"/>
-    <text x="520.0" y="138.5" text-anchor="middle" font-size="11.6px" font-weight="700" fill="var(--ph-diag-pill-ink, #e5edf6)">run-mc.bat / MSBuild</text>
+    <rect x="449.8" y="123.5" width="140.4" height="22.0" rx="11.0" fill="var(--ph-diag-pill-bg, #182332)" stroke="var(--ph-diag-pill-border, #3a4d66)" stroke-width="1.0"/>
+    <text x="520.0" y="138.5" text-anchor="middle" font-size="11.6px" font-weight="700" fill="var(--ph-diag-pill-ink, #e5edf6)">run-mc.bat / CMake</text>
     <g data-node="2. Compile message catalog with Windows SDK Message Compiler">
       <rect x="24.0" y="156.5" width="992.0" height="92.5" rx="8.0" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-amber-border, #38bdf8)" stroke-width="1.35"/>
       <path d="M 30.8 157.1 H 29.5 Q 24.6 157.1 24.6 162.9 V 242.6 Q 24.6 248.4 29.5 248.4 H 30.8 Z" fill="var(--ph-diag-amber-bar, #38bdf8)"/>
