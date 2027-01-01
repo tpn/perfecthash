@@ -90,6 +90,8 @@ The optional verbs tests also skip without a matching active device.
 If discovery fails to find a match after an open or query error, the test
 reports that error. The host test checks paced, slow and unpaced submission
 intervals and checks repeated packet templates against the original feed.
+It exercises the dedicated sender with two full bursts and a one-packet
+tail, and checks that a worker error reaches the caller.
 Verbs builds also test GID and permission errors, send bank reuse and
 rejection of stale and out-of-order completions. In these builds the
 device-ring tests route mapped batches of 129 and 256 packets with a
@@ -135,6 +137,35 @@ those templates with a unique sequence per packet. It compares every
 returned BookId, including misses. Other directory and packet sizes can
 require a longer period. Reduce the packet count if the key limit is exceeded.
 Allow about 1 GiB of sender memory for the example above.
+
+### Dedicated UD sender
+
+By default, one thread alternates between sending bursts and checking
+echoes. To keep echo processing off the pacing thread, add
+`--dedicated-sender` to the **sending** command only. For example, on
+the receiver run
+
+```sh
+"$app" ibverbs-ud --role receive --local "$RX" --peer "$TX" \
+  --port 19002 --entries 30 --packets 19500000 --pps 6500000
+```
+
+On the sender run
+
+```sh
+"$app" ibverbs-ud --role send --local "$TX" --peer "$RX" \
+  --port 19002 --entries 30 --packets 19500000 --pps 6500000 \
+  --burst 64 --dedicated-sender
+```
+
+This option requires a nonzero target rate and a two-host UD trial.
+It uses an extra CPU thread and prints `dedicated_sender=1`. The worker
+paces each burst and waits for its send completion. The calling thread
+independently polls replies and checks every returned BookId. Both use
+the same monotonic clock. Each packet in a burst shares the timestamp
+published before the worker copies its keys, including a short final
+burst. The sender interval starts on the worker and excludes thread
+startup and the final echo drain. No CPU affinity is set.
 
 The actual rate depends on send calls, completion polling and echo checks.
 A single sender may fall short of the target. Link speed alone cannot predict

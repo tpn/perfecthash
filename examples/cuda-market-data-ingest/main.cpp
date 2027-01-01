@@ -6,6 +6,7 @@
 #include "transport.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <future>
 #include <iomanip>
@@ -33,6 +34,7 @@ struct Trial {
     Feed feed{30, 1500};
     unsigned packets = 32768, rate = 0, burst = socket_batch, port = 0;
     bool test = false;
+    bool dedicated = false;
 
     // After 32 directory passes the hit permutation advances by 31
     // passes and the miss probes by one. Align this cycle to packets.
@@ -54,6 +56,10 @@ Trial parse(int argc, char** argv) {
         const std::string arg = argv[i];
         if (arg == "--test") {
             t.test = true;
+            continue;
+        }
+        if (arg == "--dedicated-sender") {
+            t.dedicated = true;
             continue;
         }
         require(++i < argc, "Missing value");
@@ -86,6 +92,8 @@ Trial parse(int argc, char** argv) {
                 (t.mode == "udp-pinned" || t.mode == "ibverbs-ud") && !t.test,
                 "Specify send/receive, distinct IPv4 addresses and a high port");
     }
+    require(!t.dedicated || (t.mode == "ibverbs-ud" && t.role == "send" && t.rate),
+            "--dedicated-sender requires ibverbs-ud --role send and nonzero --pps");
     if (t.test) {
         t.packets = (t.mode == "ibverbs-ud" ? ud_ring_size : ring_size) + 7;
         t.burst = 7; // Cross the ring boundary within a burst.
@@ -174,6 +182,68 @@ uint64_t send_interval(uint64_t completion_ns, unsigned packets, unsigned rate) 
     return rate ? std::max(completion_ns, second * packets / rate) : completion_ns;
 }
 
+// One TX worker owns staging, submission and send completions. The caller
+// owns the receive queue and may see an echo before send() returns.
+class DedicatedSender {
+    const Trial& trial;
+    std::vector<std::atomic<uint64_t>> stamps;
+    std::atomic<bool> cancel{false};
+    std::future<uint64_t> worker;
+
+public:
+    explicit DedicatedSender(const Trial& t)
+        : trial(t), stamps(t.dedicated ? (t.packets + t.burst - 1) / t.burst : 0) {
+        for (auto& stamp : stamps) stamp.store(0, std::memory_order_relaxed);
+    }
+
+    ~DedicatedSender() {
+        // Stop pacing on an echo error. Join before releasing any storage.
+        if (worker.valid()) {
+            cancel.store(true, std::memory_order_relaxed);
+            worker.wait();
+        }
+    }
+
+    template<class Submit>
+    void start(uint64_t deadline, Submit submit) {
+        worker = std::async(std::launch::async, [this, deadline, submit] {
+            const auto epoch = now_ns();
+            auto wait_until = [&](uint64_t due) {
+                for (;;) {
+                    const auto now = now_ns();
+                    require(now < deadline && !cancel.load(std::memory_order_relaxed),
+                            "UD sender stopped");
+                    if (now >= due) return now;
+                }
+            };
+            unsigned first = 0;
+            for (auto& stamp : stamps) {
+                const auto count = std::min(trial.burst, trial.packets - first);
+                const auto now = wait_until(epoch + second * first / trial.rate);
+                stamp.store(now, std::memory_order_release);
+                submit(first, count);
+                first += count;
+            }
+            const auto ns = send_interval(now_ns() - epoch, first, trial.rate);
+            wait_until(epoch + ns);
+            return ns;
+        });
+    }
+
+    uint64_t timestamp(unsigned seq) const {
+        return stamps[seq / trial.burst].load(std::memory_order_acquire);
+    }
+
+    bool finished(uint64_t& ns) {
+        const auto status = worker.wait_for(std::chrono::seconds(0));
+        if (status != std::future_status::ready) {
+            return false;
+        }
+        ns = worker.get();
+        return true;
+    }
+};
+
 // Timestamp each submitted burst and match replies by sequence. The peer
 // returns every BookId, including misses, only after stream completion.
 std::string send_trial(Trial t, Link& link, const Address& control_peer) {
@@ -184,7 +254,7 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
     std::vector<Slot> packets(ud ? t.burst : t.packets);
     std::vector<uint8_t> pattern(ud ? size_t(period) * bytes : 0);
     std::vector<uint32_t> expected(ud ? size_t(period) * t.feed.entries : 0);
-    std::vector<uint64_t> sent(t.sequences()), rtt(t.packets);
+    std::vector<uint64_t> sent(t.dedicated ? 0 : t.sequences()), rtt(t.packets);
     rtt.clear();
     Sequence replies(t.sequences());
     if (ud) {
@@ -199,6 +269,18 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
     } else {
         for (unsigned i = 0; i < t.packets; ++i) t.feed.write(packets[i], t.seq(i));
     }
+    auto submit = [&](unsigned first, unsigned count) {
+        if (ud) {
+            for (unsigned i = 0; i < count; ++i) {
+                const uint32_t seq = t.seq(first + i);
+                const auto offset = size_t(seq % period) * bytes;
+                std::memcpy(&packets[i], pattern.data() + offset, bytes);
+                std::memcpy(packets[i].bytes, &seq, sizeof(seq));
+            }
+        }
+        tx.send(packets.data() + (ud ? 0 : first), count, bytes);
+    };
+    DedicatedSender sender(t);
     link.start(t, control_peer);
 
     const auto start = now_ns();
@@ -206,28 +288,24 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
     unsigned offered = 0;
     uint64_t elapsed = 0, stop = deadline;
     bool announced = false;
+    if (t.dedicated) sender.start(deadline, submit);
     while (true) {
         const auto now = now_ns();
         require(now < deadline, "Send trial timeout");
-        if (offered < t.packets && (!t.test || replies.unique == offered) &&
-            (!t.rate || now - start >= second * offered / t.rate)) {
+        if (t.dedicated) {
+            if (!announced && sender.finished(elapsed)) offered = t.packets;
+        } else if (offered < t.packets && (!t.test || replies.unique == offered) &&
+                   (!t.rate || now - start >= second * offered / t.rate)) {
             const auto count = std::min(t.burst, t.packets - offered);
-            for (unsigned i = 0; i < count; ++i) {
-                const uint32_t seq = t.seq(offered + i);
-                sent[seq] = now;
-                if (ud) {
-                    const auto offset = size_t(seq % period) * bytes;
-                    std::memcpy(&packets[i], pattern.data() + offset, bytes);
-                    std::memcpy(packets[i].bytes, &seq, sizeof(seq));
-                }
-            }
-            tx.send(packets.data() + (ud ? 0 : offered), count, bytes);
+            for (unsigned i = 0; i < count; ++i) sent[t.seq(offered + i)] = now;
+            submit(offered, count);
             offered += count;
             if (offered == t.packets) {
                 elapsed = send_interval(now_ns() - start, offered, t.rate);
             }
         }
-        if (offered == t.packets && !announced && now_ns() - start >= elapsed) {
+        if (offered == t.packets && !announced &&
+            (t.dedicated || now_ns() - start >= elapsed)) {
             control_send(*link.control, elapsed);
             announced = true;
             stop = now_ns() + second / 4;
@@ -241,7 +319,10 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
             require(desc[i].payload_len == echo_bytes(t.feed.entries), "Bad echo length");
             std::memcpy(&h, p, sizeof(h));
             require(h.signature == magic && h.entry_count == t.feed.entries &&
-                    h.seq_num < sent.size() && sent[h.seq_num], "Bad echo header");
+                    h.seq_num < t.sequences(), "Bad echo header");
+            const auto when = t.dedicated ? sender.timestamp(h.seq_num)
+                                          : sent[h.seq_num];
+            require(when && when <= desc[i].rx_timestamp_ns, "Bad echo timestamp");
             if (ud) {
                 const auto* want = expected.data() + size_t(h.seq_num % period) * h.entry_count;
                 require(!std::memcmp(want, p + sizeof(h), h.entry_count * sizeof(uint32_t)),
@@ -252,7 +333,7 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
                 t.feed.verify(h.seq_num, books);
             }
             if (replies.record(h.seq_num)) {
-                rtt.push_back(desc[i].rx_timestamp_ns - sent[h.seq_num]);
+                rtt.push_back(desc[i].rx_timestamp_ns - when);
             }
         }
         if (n) {
@@ -282,7 +363,42 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
     return out.str();
 }
 
+// Exercise the worker and partial last burst without an RDMA device.
+void test_dedicated_sender() {
+    Trial t;
+    t.dedicated = true;
+    t.packets = 129;
+    t.rate = 1'000'000;
+    unsigned offered = 0;
+    uint64_t ns = 0;
+    DedicatedSender sender(t);
+    require(!sender.timestamp(0), "Unexpected initial timestamp");
+    sender.start(now_ns() + 6 * second, [&](unsigned first, unsigned count) {
+        require(first == offered && count == (first == 128 ? 1u : 64u),
+                "Incorrect UD burst");
+        require(sender.timestamp(first) &&
+                sender.timestamp(first) == sender.timestamp(first + count - 1),
+                "Unpublished UD burst");
+        offered += count;
+    });
+    while (!sender.finished(ns)) {}
+    require(offered == t.packets && ns >= second * t.packets / t.rate,
+            "Incomplete paced send");
+
+    DedicatedSender failed(t);
+    failed.start(now_ns() + 6 * second, [](unsigned, unsigned) {
+        throw std::logic_error("Injected send error");
+    });
+    try {
+        while (!failed.finished(ns)) {}
+    } catch (const std::logic_error&) {
+        return;
+    }
+    throw std::runtime_error("Lost sender error");
+}
+
 void host_test() {
+    test_dedicated_sender();
     require(send_interval(500, 64, 10000) == 6'400'000, "Final pacing interval");
     require(send_interval(7'000'000, 64, 10000) == 7'000'000, "Slow submission");
     require(send_interval(500, 64, 0) == 500, "Unpaced submission");
@@ -524,6 +640,7 @@ void run(const Trial& t) {
               << " entries=" << t.feed.entries;
     if (t.role != "receive" && t.mode != "device-ring") {
         std::cout << " burst=" << t.burst;
+        if (t.dedicated) std::cout << " dedicated_sender=1";
     }
     std::cout << '\n';
     if (t.role == "send") {
