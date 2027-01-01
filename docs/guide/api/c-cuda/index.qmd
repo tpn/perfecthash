@@ -135,7 +135,7 @@ main(void)
 
 For partitions, make the primary context of `DeviceOrdinal` current. Set `RequestedPartitions` to zero for one partition per locality domain, or two on a single-domain device with `Force` set. Without `Force`, an unavailable domain split returns `PH_E_NOT_IMPLEMENTED`. The caller supplies a `PH_CU_PARTITION_SET` that owns each `PH_CU_PARTITION` and stream on success. Finish work before calling `PhCuPartitionDestroy(Set)`.
 
-Rebuild direct callers and the CUDA plugin together when migrating from integer flags. Chm02 looks up the private `PhCuLocalityGetInterfaceV2` export and skips the locality helpers if the plugin lacks it.
+Rebuild direct callers and the CUDA plugin together when migrating from integer flags. The header maps the two source names to `PhCuLocalityAllocateHostV2` and `PhCuPartitionCreateV2`. Use these export names for dynamic lookup. The distinct symbols prevent a caller from passing an integer where the library expects a pointer, or vice versa. Chm02 looks up the private `PhCuLocalityGetInterfaceV2` export and skips the locality helpers if the plugin lacks it.
 
 ### Manage placement and cache state {#sec-api-cu-locality-placement}
 

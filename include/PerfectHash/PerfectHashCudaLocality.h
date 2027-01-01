@@ -282,6 +282,16 @@ IsValidPhCuHostAllocFlags(
 }
 
 //
+// Keep the source names, but bind direct callers to distinct exports.
+// The original exports took integers in place of the flag pointers.
+// A mixed-version client must fail symbol resolution before either
+// side can interpret the other version's argument.
+//
+
+#define PhCuPartitionCreate PhCuPartitionCreateV2
+#define PhCuLocalityAllocateHost PhCuLocalityAllocateHostV2
+
+//
 // Describe the device with the given ordinal.  A CUDA context need not
 // be current.
 //

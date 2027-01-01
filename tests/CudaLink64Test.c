@@ -677,6 +677,24 @@ TestApi(
     Request = Good;
     Request.SizeOfStruct--;
     CHECK(PhCuLink64Solve(&Request, &Status) == E_INVALIDARG);
+    CHECK(PhCuLink64Collect(&Request, &Status) == E_INVALIDARG);
+    CHECK(!PhCuLink64HashKey(&Request, 1, &Vertex1, &Vertex2));
+
+    //
+    // Reject malformed host requests before clearing the status block
+    // or waiting on the stream.
+    //
+
+    Request = Good;
+    Request.Flags.HostAddressable = TRUE;
+    Status.Abort = PH_CU_LINK64_ABORT_CYCLE;
+    Request.Flags.Unused = 1;
+    CHECK(PhCuLink64Solve(&Request, &Status) == E_INVALIDARG);
+    CHECK(Status.Abort == PH_CU_LINK64_ABORT_CYCLE);
+    Request.Flags.Unused = 0;
+    Request.NumberOfKeys = 0;
+    CHECK(PhCuLink64Solve(&Request, &Status) == E_INVALIDARG);
+    CHECK(Status.Abort == PH_CU_LINK64_ABORT_CYCLE);
 
     Request = Good;
     Request.Keys = NULL;
@@ -840,6 +858,9 @@ TestApi(
     CHECK(PhCuLink64CollectScreen(&Screen, &Status) == E_INVALIDARG);
     CHECK(PhCuLink64Screen(&Screen, &Status) == E_INVALIDARG);
     Screen.Flags.Verify = FALSE;
+    Screen.SizeOfStruct--;
+    CHECK(PhCuLink64CollectScreen(&Screen, &Status) == E_INVALIDARG);
+    Screen.SizeOfStruct = sizeof(Screen);
 
     if (Good.NumberOfVertices <= PhCuLink64ScreenMaximumVertices()) {
         Screen.Bank2Vertices++;

@@ -35,11 +35,11 @@ EXPORTS
     GraphCuReleaseLink64V1
     PhCuLocalityGetInterfaceV2
     PhCuPartitionAllocate
-    PhCuPartitionCreate
+    PhCuPartitionCreateV2
     PhCuPartitionDestroy
     PhCuLargeAllocate
     PhCuLargeFree
     PhCuStreamSetPersistingWindow
     PhCuLocalityBindThread
-    PhCuLocalityAllocateHost
+    PhCuLocalityAllocateHostV2
     PhCuLocalityFreeHost

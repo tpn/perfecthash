@@ -284,7 +284,8 @@ Run(
                 Build.Keys = Keys.data();
 
                 //
-                // Verify every ordinal outside the timed builds below.
+                // Disable verification in the timed builds. The lookup pass
+                // below checks every input ordinal.
                 //
 
                 Build.Flags.Verify = 0;

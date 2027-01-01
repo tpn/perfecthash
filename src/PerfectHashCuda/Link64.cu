@@ -703,8 +703,8 @@ PhCuLink64Collect(
 {
     HRESULT Result;
 
-    if (!Request || !Status || !Request->Status ||
-        !IsValidPhCuLink64Flags(&Request->Flags)) {
+    if (!Request || !Status || Request->SizeOfStruct != sizeof(*Request) ||
+        !Request->Status || !IsValidPhCuLink64Flags(&Request->Flags)) {
         return E_INVALIDARG;
     }
 
@@ -738,7 +738,7 @@ PhCuLink64Solve(
 {
     HRESULT Result;
 
-    if (!Request || !Status || !IsValidPhCuLink64Flags(&Request->Flags)) {
+    if (!Request || !Status || Request->SizeOfStruct != sizeof(*Request)) {
         return E_INVALIDARG;
     }
 
@@ -754,6 +754,10 @@ PhCuLink64Solve(
 
     if (Request->Flags.HostAddressable &&
         Request->NumberOfKeys <= PH_CU_LINK64_HOST_SOLVE_MAXIMUM_KEYS) {
+        Result = Link64ValidateRequest(Request, false);
+        if (FAILED(Result)) {
+            return Result;
+        }
         memset(Status, 0, sizeof(*Status));
         LINK64_CUDA_CALL(cudaStreamSynchronize(
             (cudaStream_t)Request->Stream));
@@ -885,8 +889,8 @@ PhCuLink64CollectScreen(
 {
     HRESULT Result;
 
-    if (!Screen || !Status || !Screen->Status ||
-        !Link64ScreenFlagsValid(Screen)) {
+    if (!Screen || !Status || Screen->SizeOfStruct != sizeof(*Screen) ||
+        !Screen->Status || !Link64ScreenFlagsValid(Screen)) {
         return E_INVALIDARG;
     }
     Result = Link64CollectStatus(Screen->Status,
@@ -1166,6 +1170,7 @@ PhCuLink64HashKey(
     LINK64_HASH_KEY *Hash;
 
     if (!Request || !Vertex1 || !Vertex2 ||
+        Request->SizeOfStruct != sizeof(*Request) ||
         !IsValidPhCuLink64Flags(&Request->Flags)) {
         return FALSE;
     }
