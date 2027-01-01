@@ -2792,7 +2792,7 @@ Measured result (Prefetch policy · 1M shuffled 32-bit member probes): Prior bas
 #### Algorithmic 6 · Shared-Graph String & Prefix Indexing: One graph for many prefix lengths and bounded AES windows
 Problem encountered: In-register SIMD prefix tables, such as our earlier 16-entry NTFS STRING_TABLE, fit only tiny fixed dictionaries, and general perfect hashes need one known key length per query. At 30K to 250K variable-length byte strings, applications usually fall back to pointer-chasing radix tries, ZeroTrie or Aho-Corasick automata.
 Hardware and solver impact: A byte-at-a-time trie walk is a serial chain of data-dependent branches and cache loads, which is slowest on miss-heavy scans. Probing a separate hash table for every possible prefix length multiplies setup memory and cache footprint by the number of distinct lengths. For strings of 16 bytes or more, the projection has more input to mix before the graph is probed, which matters most on miss-heavy batches of long C++ and LLVM symbols.
-PerfectHash solution: PhString selects up to 8 distinguishing head and tail byte offsets per populated length, which lowers a 16-byte window to one PSHUFB or TBL shuffle. It mixes (Tag, Length) into 32-bit codes and solves one shared bipartite Chm01 graph across all lengths with XorShiftMultiplyRX, backed by sorted alias ranges and exact byte verification. PhPrefix guards the shared graph with exact tables for L ≤ 2 and a 64-bit length-eligibility bitmap of at most 16 KiB (PrefixRoots). The bitmap lets more than half of all misses return without touching the graph. When several candidate lengths survive, 8 to 16 length codes are gathered in parallel across AVX-512, SVE2 or AVX2 lanes. For strings of 16 bytes or more, the opt-in PH_STRING_CREATE_FLAG_AES projects one or two bounded 16 B slices through pre-whitened hardware AES. Slices stay inside [0, Length), so longest-prefix and shortest-prefix probes keep their guarantees, and strings under 16 bytes take the original path. Miss-heavy batches of C++ and LLVM symbols ran 2.02x to 2.92x faster. The flag is opt-in because the gain is not uniform. On the Intel Xeon E5-2698 v4, hit and prefix probes on long symbols got slower, and short-string controls varied by up to 4.30%. Hosts without AES instructions fall back to a bit-exact software round, which is correct and slower. GNU gperf selects distinguishing positions for one keyword set. Here selection happens per length. AES-based string mixers such as aHash and GxHash provide the precedent for hashing a bounded slice.
+PerfectHash solution: PhString selects up to 8 distinguishing head and tail byte offsets per populated length, which lowers a 16-byte window to one PSHUFB or TBL shuffle. It mixes (Tag, Length) into 32-bit codes and solves one shared bipartite Chm01 graph across all lengths with XorShiftMultiplyRX, backed by sorted alias ranges and exact byte verification. PhPrefix guards the shared graph with exact tables for L ≤ 2 and a 64-bit length-eligibility bitmap of at most 16 KiB (PrefixRoots). The bitmap lets more than half of all misses return without touching the graph. When several candidate lengths survive, 8 to 16 length codes are gathered in parallel across AVX-512, SVE2 or AVX2 lanes. For strings of 16 bytes or more, setting Aes in PH_STRING_CREATE_FLAGS projects one or two bounded 16 B slices through pre-whitened hardware AES. Slices stay inside [0, Length), so longest-prefix and shortest-prefix probes keep their guarantees, and strings under 16 bytes take the original path. Miss-heavy batches of C++ and LLVM symbols ran 2.02x to 2.92x faster. The flag is opt-in because the gain is not uniform. On the Intel Xeon E5-2698 v4, hit and prefix probes on long symbols got slower, and short-string controls varied by up to 4.30%. Hosts without AES instructions fall back to a bit-exact software round, which is correct and slower. GNU gperf selects distinguishing positions for one keyword set. Here selection happens per length. AES-based string mixers such as aHash and GxHash provide the precedent for hashing a bounded slice.
 Applicable key sets: Wins: Miss-Heavy Flat Prefix DictionariesAt 250K prefixes (95% misses), PrefixRoots + shared Chm01 runs in 38.2 ns on Zen 4 and 31.7 ns on Arm Cortex-X925 (2.78x-3.20x faster than Rust ZeroTrie; 3.0x-3.4x faster shuffled table lookup than C++ libphonenumber std::map). Boundary: Nested CIDR & Deep URL TreesProbe work still scales with surviving populated lengths: 8-4-4 multibit tries win nested IPv6 CIDR LPM by 6.6x, and radix tries still lead on deep HTTP/URL 95%-miss paths. Boundary: End-to-End LLM BPE (tiktoken) & WordPieceResident GPU SMEM CompactPilot piece lookup beats matched cuco 1.80x-1.88x (0.19 vs 0.34 ms), yet piece lookup is only 2%-3.5% of BPE wall time: UTF-8 regex pre-splitting and sequential BPE pair merges dominate, so multi-threaded Rust tiktoken and cached WordPiece tries win end-to-end.
 Measured result (Prefix and symbol batches): Prior baseline: Against ZeroTrie at 250K prefixes and 95% misses, the shared graph was 2.78x-3.20x faster. Mechanism effect: In a Zen 4 test of 1,452 symbols longer than 16 bytes, AES windows gave 1.14x on hits and 1.75x at 95% misses. PerfectHash: The gains depend on the machine and key distribution. Keep the original path for short strings and compare tries for deeply nested prefixes.
 
@@ -3071,7 +3071,7 @@ keys and payloads too.
 |---|---|
 | 128-bit CompactPilot | [D32 probes](https://perfecthash.trent.me/user-guide/key-widths/) improved in 47 of 48 cases across 100,000 to 50 million keys on Broadwell Xeon, Cortex-X925 and Zen 4. On Cortex-X925, slot calculation improved by 2.80× and checked hits by 1.55×. |
 | 64-bit CompactPilot | On Cortex-X925, AES improved a compiled dependent chain by 1.83× and D32 slots by 1.05×. On Zen 4 with AVX-512, the default mapping was 1.05–1.17× faster on D32 and chain probes. |
-| Long shared-prefix strings | In the [LLVM symbol study](https://perfecthash.trent.me/user-guide/strings-and-prefixes/#sec-phstring-aes), `PH_STRING_CREATE_FLAG_AES` sped up 95%-miss `PhStringFindBatch` queries by 2.02–3.06×. Hit-heavy scans of long strings could slow down on Broadwell. |
+| Long shared-prefix strings | In the [LLVM symbol study](https://perfecthash.trent.me/user-guide/strings-and-prefixes/#sec-phstring-aes), setting `Aes` in `PH_STRING_CREATE_FLAGS` sped up 95%-miss `PhStringFindBatch` queries by 2.02–3.06×. Hit-heavy scans of long strings could slow down on Broadwell. |
 
 : CPU-specific comparisons with each mode's default mapping. {#tbl-when-to-use-cpu-aes}
 
@@ -4962,20 +4962,20 @@ as `PhStringFindBatch`. Use a separate output array with one result per
 query. The prefix filter skips lengths that cannot match, then the lookup
 checks the candidate bytes.
 
-## Long shared-prefix strings (`PH_STRING_CREATE_FLAG_AES`) {#sec-phstring-aes}
+## AES windows for long strings with shared prefixes {#sec-phstring-aes}
 
-By default, `PhStringCreate(Keys, Count)` (equivalent to `PhStringCreateEx(Keys, Count, 0)`) chooses up to eight discriminating byte offsets per key length. When a dictionary holds tens of thousands of long identifiers that share prefixes and suffixes, such as mangled C++ symbols, structured URLs, or deep file paths, eight single-byte offsets can leave thousands of projection collisions (`Excess` rows). Every probe that lands on a shared 32-bit code must scan that slot's candidate row range, even though full-byte comparison still prevents false hits.
+By default, `PhStringCreate(Keys, Count)` (equivalent to `PhStringCreateEx(Keys, Count, NULL)`) chooses up to eight discriminating byte offsets per key length. When a dictionary holds tens of thousands of long identifiers that share prefixes and suffixes, such as mangled C++ symbols, structured URLs, or deep file paths, eight single-byte offsets can leave thousands of projection collisions (`Excess` rows). Every probe that lands on a shared 32-bit code must scan that slot's candidate row range, even though full-byte comparison still prevents false hits.
 
-Pass `PH_STRING_CREATE_FLAG_AES` (`0x1u`) to [`PhStringCreateEx`](https://perfecthash.trent.me/api/c-dict-and-string/#sec-phstring-create) or the two-argument C++17 `PhString` constructor to project keys of 16 bytes or longer through [two pre-whitened AES rounds]{.ph-term-tip data-ph-tip="pilot-aes"}:
+Set `Aes` in a zeroed `PH_STRING_CREATE_FLAGS` union and pass its address to [`PhStringCreateEx`](https://perfecthash.trent.me/api/c-dict-and-string/#sec-phstring-create) or the two-argument C++17 `PhString` constructor to project keys of 16 bytes or longer through [two pre-whitened AES rounds]{.ph-term-tip data-ph-tip="pilot-aes"}.
 
 ### C
 
 ```c
-PPH_STRING_TABLE Symbols = PhStringCreateEx(
-    Keys,
-    Count,
-    PH_STRING_CREATE_FLAG_AES
-);
+PH_STRING_CREATE_FLAGS Flags = {0};
+PPH_STRING_TABLE Symbols;
+
+Flags.Aes = 1;
+Symbols = PhStringCreateEx(Keys, Count, &Flags);
 if (!Symbols) {
     return 1;
 }
@@ -4988,7 +4988,9 @@ PhStringDestroy(Symbols);
 ```cpp
 #include <PerfectHash/PhString.hpp>
 
-perfecthash::PhString Symbols(Keys, PH_STRING_CREATE_FLAG_AES);
+PH_STRING_CREATE_FLAGS Flags = {};
+Flags.Aes = 1;
+perfect_hash::PhString Symbols(Keys, &Flags);
 uint32_t Id = Symbols.Find({"_ZN4llvm12DenseMapBaseE", 23});
 ```
 
@@ -5007,7 +5009,7 @@ Length groups shorter than 16 bytes keep the default byte-offset selector unchan
 
 : Median construction and query times on two 50,000-symbol LLVM `_ZN...` corpora (`Excess` collision rows dropped from `3,615 -> 6` at `16–64 B` and `2,991 -> 0` at `65–256 B`). {#tbl-phstring-aes}
 
-Benchmark both `0` and `PH_STRING_CREATE_FLAG_AES` on your own corpus. Wider AES projections cut 95%-miss `PhStringFindBatch` latency by `2.02×` to `3.06×` and build time by `1.67×` to `7.20×` on those mangled symbol sets, whereas hit-heavy or multi-length prefix scans over 65-to-256-byte keys can pay extra projection work on older cores such as Broadwell Xeon.
+Benchmark both the default and `Flags.Aes = 1` on your own corpus. Wider AES projections cut 95%-miss `PhStringFindBatch` latency by `2.02×` to `3.06×` and build time by `1.67×` to `7.20×` on those mangled symbol sets, whereas hit-heavy or multi-length prefix scans over 65-to-256-byte keys can pay extra projection work on older cores such as Broadwell Xeon.
 
 ## Build and test the SDK and example
 
@@ -6538,9 +6540,9 @@ The six two-vertex hashes that PerfectHash recommends and tests on every backend
 
 The counter-based random number generator Philox 4x32 with 10 rounds. The name packs the parameters together. A block of four 32-bit words depends only on a seed and a counter, so any CPU thread or GPU can compute attempt number `n` without generating the ones before it. That property makes `--CuAttemptShard` [deterministic](https://perfecthash.trent.me/faqs/#faq-cuda-attempt-sharding).
 
-### Pre-Whitened 2-Round Hardware AES (`PILOT_AES`, `PH_STRING_CREATE_FLAG_AES`) {#sec-glossary-pilot-aes}
+### Pre-Whitened 2-Round Hardware AES (`PILOT_AES`, `PH_STRING_CREATE_FLAGS`) {#sec-glossary-pilot-aes}
 
-An opt-in CPU-only non-cryptographic mapping used by `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`, `pilot_aes=True` in Python) and `PhString` (`PhStringCreateEx` with `PH_STRING_CREATE_FLAG_AES` for length groups of 16 bytes or longer).
+An opt-in CPU-only non-cryptographic mapping used by `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`, `pilot_aes=True` in Python) and `PhString` (set `Flags.Aes = 1` and pass `&Flags` to `PhStringCreateEx` for keys of 16 bytes or longer).
 
 Block layout
 :   A 128-bit `PH_KEY128` fills the state directly. A 32-bit or 64-bit integer key $K$ places $K$ in the low 64 bits and $\operatorname{rotr}_{64}(K, 32)$ in the high 64 bits.
@@ -8134,7 +8136,6 @@ typedef struct _PH_STRING_VIEW {
 typedef const PH_STRING_VIEW *PCPH_STRING_VIEW;
 
 #define PH_STRING_MISS UINT32_MAX
-#define PH_STRING_CREATE_FLAG_AES 0x1u
 ```
 
 A `PH_STRING_VIEW` is a pointer and a byte count. Nothing is NUL-terminated and nothing needs padding. A view with `Length == 0` is the empty string, and its `Data` may be `NULL`. A view with `Data == NULL` and a nonzero `Length` is invalid.
@@ -8142,6 +8143,17 @@ A `PH_STRING_VIEW` is a pointer and a byte count. Nothing is NUL-terminated and 
 `PH_STRING_TABLE` is opaque. `PPH_STRING_TABLE` points to it and `PCPH_STRING_TABLE` points to a `const` one.
 
 ### Create and destroy {#sec-phstring-create}
+
+`PhStringCreateEx` takes a pointer to a four-byte `PH_STRING_CREATE_FLAGS` union. Rebuild clients that passed an integer and use the matching library. The union's `AsULong` and `AsLong` members span all 32 bits.
+
+| Field | Bits | Effect |
+|---|---|---|
+| `Aes` | 0 | Project windows of 16 bytes for keys at least that long. Shorter keys keep the default byte selection. |
+| `Unused` | 1–31 | Must be zero. |
+
+: Fields of `PH_STRING_CREATE_FLAGS`. {#tbl-phstring-flags}
+
+`IsValidPhStringCreateFlags` accepts a non-null pointer with zero unused bits. The create function also accepts `NULL` to select the defaults.
 
 ```c
 _Must_inspect_result_
@@ -8158,7 +8170,7 @@ PPH_STRING_TABLE
 PhStringCreateEx(
     _In_reads_opt_(Count) PCPH_STRING_VIEW Keys,
     _In_ size_t Count,
-    _In_ uint32_t Flags
+    _In_opt_ PCPH_STRING_CREATE_FLAGS Flags
     );
 
 void
@@ -8171,14 +8183,14 @@ PhStringDestroy(
 |---|---|---|---|---|
 | `Keys` | In | `Count` | Yes | Distinct byte strings. The table copies every byte, so the views and their data can be freed after the call. |
 | `Count` | In | | | Number of keys. |
-| `Flags` | In | | | In `PhStringCreateEx`, use zero for the default or `PH_STRING_CREATE_FLAG_AES` for AES windows. Other values return `NULL`. |
+| `Flags` | In | 1 | Yes | `PCPH_STRING_CREATE_FLAGS` in `PhStringCreateEx`. The call reads the flags during construction. |
 | `Table` | In | 1 | Yes (no-op) | Table to destroy. |
 
 : Create and destroy parameters. {#tbl-phstring-create}
 
 A key's ID is its zero-based position in `Keys`. Empty keys and keys with embedded zero bytes are valid.
 
-`PhStringCreateEx(Keys, Count, 0)` and `PhStringCreate(Keys, Count)` select up to eight byte offsets per length. For long names with shared prefixes, try `PhStringCreateEx(Keys, Count, PH_STRING_CREATE_FLAG_AES)`. It keeps the same selection below 16 bytes. For longer keys, starting at 16 bytes, it samples where keys differ and reads a 16-byte window there. If the differences span more than one window, it also reads the last 16 bytes. When these windows leave sample collisions, it folds the intervening blocks into the first window.
+`PhStringCreateEx(Keys, Count, NULL)`, a zeroed union and `PhStringCreate(Keys, Count)` all select up to eight byte offsets per length. For long names with shared prefixes, try [setting `Flags.Aes`](https://perfecthash.trent.me/user-guide/strings-and-prefixes/#sec-phstring-aes) and passing `&Flags`. Starting at 16 bytes, the builder samples where keys differ and reads a 16-byte window there. If the differences span more than one window, it also reads the last 16 bytes. When these windows leave sample collisions, it folds the intervening blocks into the first window.
 
 Each window uses two AES rounds with a software fallback. This is a noncryptographic projection. The table checks the original bytes on every candidate hit. Prefix probes use the stored length to locate the tail, even when the query continues past it. Benchmark both settings on your workload. A wider projection can reduce collision searches on misses and add work on hits.
 
@@ -8187,6 +8199,7 @@ Both constructors report failures as `NULL`.
 | Cause | Condition |
 |---|-----|
 | Duplicate key | Two keys are byte-for-byte equal. |
+| Invalid flags | `PhStringCreateEx` received a nonzero `Unused` field. |
 | Invalid view | A view has `Data == NULL` with a nonzero `Length`. |
 | Too many keys | More than `INT32_MAX` keys. |
 | Too many bytes | A key longer than `UINT32_MAX` bytes, or more than `UINT32_MAX` bytes of key data in total. |
@@ -10358,25 +10371,26 @@ Start with `MultiplyShiftR`. Move down the table when a key set fails to solve. 
 
 : Instruction-set caps. {#tbl-rawdog-isa}
 
-### Create flags {#sec-rawdog-flags}
+### `PH_ONLINE_RAWDOG_CREATE_FLAGS` {#sec-rawdog-flags}
 
-| Flag | Bit | Effect |
+Initialize the four-byte union with `{0}`, set the fields you need and pass its address to `PhOnlineRawdogCreateTable32Ex`. The call reads the flags during creation. A null pointer selects the same defaults as a zeroed union. The integer members `AsULong` and `AsLong` cover the whole word.
+
+| Field | Bits | Effect |
 |---|---|---|
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS` | `1u << 0` | Sort a private copy of the keys. A key's index is its ascending rank. This is the default when no order flag is set. |
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER` | `1u << 1` | Keep the input order. A key's index is its input position. |
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_KEYS_ARE_SORTED` | `1u << 2` | Promise that the input is already ascending and skip the sort. |
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16` | `1u << 3` | Force 32-bit assigned elements even when 16-bit elements would fit. See [Assigned16]{.ph-term-tip data-ph-tip="assigned16"}. |
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE` | `1u << 4` | Split the vertices into two banks. Required when key `0` can appear. See [bipartite graph]{.ph-term-tip data-ph-tip="bipartite-graph"}. |
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE` | `1u << 5` | Map each hash into its bank with [FastRange]{.ph-term-tip data-ph-tip="fastrange"}. Implies `BIPARTITE`. |
-| `PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS` | `1u << 6` | Let the solver draw raw random multipliers. By default it forces [odd seeds]{.ph-term-tip data-ph-tip="odd-seeds"}. |
+| `SortKeys` | 0 | Sort a private copy of the keys. Each index is the key's ascending rank. This is the default when no order field is set. |
+| `PreserveKeyOrder` | 1 | Keep input order. Each index is the key's zero-based input position. |
+| `KeysAreSorted` | 2 | Skip sorting. The caller guarantees strictly ascending keys. |
+| `NoAssigned16` | 3 | Force 32-bit assigned elements even when 16-bit elements would fit. See [Assigned16]{.ph-term-tip data-ph-tip="assigned16"}. |
+| `Bipartite` | 4 | Split the vertices into disjoint banks to support key `0`. See [bipartite graph]{.ph-term-tip data-ph-tip="bipartite-graph"}. |
+| `FastRange` | 5 | Use Lemire [FastRange32]{.ph-term-tip data-ph-tip="fastrange"} for banks whose sizes need not be powers of two. Implies `Bipartite`. |
+| `DisableOddSeeds` | 6 | Skip the default [odd multiplier]{.ph-term-tip data-ph-tip="odd-seeds"} and shift or rotate seed normalization. |
+| `Unused` | 7–31 | Must be zero. |
 
-: Create flags for `PhOnlineRawdogCreateTable32Ex`. {#tbl-rawdog-flags}
+: Fields of `PH_ONLINE_RAWDOG_CREATE_FLAGS`. {#tbl-rawdog-flags}
 
-Rules:
+`IsValidPhOnlineRawdogCreateFlags` requires a non-null pointer, zero unused bits and at most one of `SortKeys`, `PreserveKeyOrder` and `KeysAreSorted`. Creation checks a supplied union and returns `E_INVALIDARG` if validation fails.
 
-- Set at most one of `SORT_KEYS`, `PRESERVE_KEY_ORDER` and `KEYS_ARE_SORTED`. Two order flags return `E_INVALIDARG`.
-- Any bit outside the table returns `E_INVALIDARG`.
-- Without `BIPARTITE` or `FASTRANGE`, key `0` hashes both endpoints to vertex 0. That edge is a [self-loop]{.ph-term-tip data-ph-tip="self-loop"} for every seed, so the create fails with `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`).
+Without `Bipartite` or `FastRange`, key `0` hashes both endpoints to vertex 0. That edge is a [self-loop]{.ph-term-tip data-ph-tip="self-loop"} for every seed, so creation fails with `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`).
 
 ### `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` {#sec-rawdog-abi}
 
@@ -10384,7 +10398,7 @@ Rules:
 uint32_t PhOnlineRawdogGetHashAbiVersion(void);
 ```
 
-Returns the hash ABI that the loaded library implements. The header constant `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` is `2u`. Compare the two once at startup when the library is loaded dynamically. A mismatch means the enum values in the header may name different hash routines in the library.
+Compare the result with `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` (`3u`) before creating a table. Version 3 changes the fifth argument of `PhOnlineRawdogCreateTable32Ex` from an integer to a pointer. Rebuild callers with the matching header and reject a mismatched library before calling it.
 
 ## Context lifecycle {#sec-rawdog-open}
 
@@ -10426,12 +10440,12 @@ PhOnlineRawdogCreateTable32Ex(
     PH_ONLINE_RAWDOG_HASH_FUNCTION HashFunction,
     const uint32_t *Keys,
     uint64_t NumberOfKeys,
-    uint32_t Flags,
+    PCPH_ONLINE_RAWDOG_CREATE_FLAGS Flags,
     PH_ONLINE_RAWDOG_TABLE **TablePointer
     );
 ```
 
-`PhOnlineRawdogCreateTable32` is `PhOnlineRawdogCreateTable32Ex` with `Flags` set to zero.
+`PhOnlineRawdogCreateTable32` is `PhOnlineRawdogCreateTable32Ex` with `Flags` set to `NULL`.
 
 | Parameter | Type | Dir | Extent | Null | Effect |
 |---|---|---|---|---|---|
@@ -10439,7 +10453,7 @@ PhOnlineRawdogCreateTable32Ex(
 | `HashFunction` | `PH_ONLINE_RAWDOG_HASH_FUNCTION` | In | | | One of the six enumerators. Any other value is `E_INVALIDARG`. |
 | `Keys` | `const uint32_t *` | In | `NumberOfKeys` | No | Distinct keys. The table copies what it needs. The caller can free the array after the call returns. |
 | `NumberOfKeys` | `uint64_t` | In | | | Must be nonzero. |
-| `Flags` | `uint32_t` | In | | | Bitwise OR of [create flags](#sec-rawdog-flags). |
+| `Flags` | `PCPH_ONLINE_RAWDOG_CREATE_FLAGS` | In | 1 | Yes | Pointer to [create flags](#sec-rawdog-flags) or `NULL` for the defaults. |
 | `TablePointer` | `PH_ONLINE_RAWDOG_TABLE **` | Out | 1 | No | Receives the table. `NULL` on failure. |
 
 : `PhOnlineRawdogCreateTable32Ex` parameters. {#tbl-rawdog-create}
@@ -10449,10 +10463,10 @@ What the call fixes for you: the algorithm is Chm01, the mask is `And` (or FastR
 | Result | Cause |
 |---|---|
 | `0` | Table created. |
-| `E_INVALIDARG` (`0x80070057`) | Null `Context`, `Keys` or `TablePointer`, zero keys, unknown flag, two order flags, or an unknown hash function. |
+| `E_INVALIDARG` (`0x80070057`) | Null `Context`, `Keys` or `TablePointer`, zero keys, nonzero unused bits, conflicting order fields, or an unknown hash function. |
 | `E_OUTOFMEMORY` (`0x8007000E`) | Allocation failed. The solver's low-memory informational codes map here too. |
 | `PH_E_DUPLICATE_KEYS_DETECTED` (`0xE0040211`) | Two keys are equal. |
-| `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`) | A key hashes both endpoints to one vertex. Key `0` without `BIPARTITE` or `FASTRANGE` always does. |
+| `PH_E_GRAPH_VERTEX_COLLISION_FAILURE` (`0xE004038F`) | A key hashes both endpoints to one vertex. Key `0` without `Bipartite` or `FastRange` always does. |
 | Other negative values | Solver failure. An informational solver code is returned with its high bit set, so it tests as a failure. |
 
 : `PhOnlineRawdogCreateTable32Ex` results. {#tbl-rawdog-create-results}
@@ -10577,6 +10591,9 @@ main(void)
     uint32_t Seen = 0;
     int32_t Result;
 
+    if (PhOnlineRawdogGetHashAbiVersion() != PH_ONLINE_RAWDOG_HASH_ABI_VERSION) {
+        return 1;
+    }
     Result = PhOnlineRawdogOpen(&Context);
     if (Result < 0) {
         return 1;
@@ -10626,7 +10643,7 @@ main(void)
 }
 ```
 
-The input is ascending and the default order is `SORT_KEYS`, so the program prints `1 -> 0`, `3 -> 1` through `53 -> 15`.
+The input is ascending and the default order is `SortKeys`, so the program prints `1 -> 0`, `3 -> 1` through `53 -> 15`.
 
 ### AVX2 or NEON batch lookups {#sec-rawdog-example-batch}
 
@@ -10645,6 +10662,7 @@ main(void)
 {
     PH_ONLINE_RAWDOG_CONTEXT *Context = NULL;
     PH_ONLINE_RAWDOG_TABLE *Table = NULL;
+    PH_ONLINE_RAWDOG_CREATE_FLAGS Flags = {0};
     uint32_t *Keys = malloc(KEY_COUNT * sizeof(*Keys));
     uint32_t *Indexes = malloc(KEY_COUNT * sizeof(*Indexes));
     uint8_t *Seen = calloc(KEY_COUNT, 1);
@@ -10663,16 +10681,18 @@ main(void)
         Keys[i] = i * 2654435761u;
     }
 
-    if (PhOnlineRawdogOpen(&Context) < 0) {
+    if (PhOnlineRawdogGetHashAbiVersion() != PH_ONLINE_RAWDOG_HASH_ABI_VERSION ||
+        PhOnlineRawdogOpen(&Context) < 0) {
         goto End;
     }
 
+    Flags.FastRange = 1;
     Result = PhOnlineRawdogCreateTable32Ex(
         Context,
         PhOnlineRawdogHashMultiplyShiftRX,
         Keys,
         KEY_COUNT,
-        PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE,
+        &Flags,
         &Table);
     if (Result < 0) {
         fprintf(stderr, "create failed: 0x%08x\n", (unsigned)Result);
@@ -10715,11 +10735,11 @@ End:
 }
 ```
 
-The multiplier is odd, so the 4096 products are distinct modulo 2^32^ and `i == 0` yields key `0`. `FASTRANGE` supplies the two banks that key `0` needs.
+The multiplier is odd, so the 4096 products are distinct modulo 2^32^ and `i == 0` yields key `0`. `FastRange` supplies the two banks that key `0` needs.
 
 ### Key-order preservation and a checked lookup {#sec-rawdog-example-order}
 
-`PRESERVE_KEY_ORDER` makes a key's index equal its input position. A parallel payload array can then stay in the order you already have, and the key array doubles as the verification column.
+`PreserveKeyOrder` makes a key's index equal its input position. A parallel payload array can then stay in the order you already have, and the key array doubles as the verification column.
 
 ```c
 #include <stdint.h>
@@ -10764,19 +10784,22 @@ main(void)
 {
     PH_ONLINE_RAWDOG_CONTEXT *Context = NULL;
     PH_ONLINE_RAWDOG_TABLE *Table = NULL;
+    PH_ONLINE_RAWDOG_CREATE_FLAGS Flags = {0};
     const char *Name;
     int32_t Result;
 
-    if (PhOnlineRawdogOpen(&Context) < 0) {
+    if (PhOnlineRawdogGetHashAbiVersion() != PH_ONLINE_RAWDOG_HASH_ABI_VERSION ||
+        PhOnlineRawdogOpen(&Context) < 0) {
         return 1;
     }
 
+    Flags.PreserveKeyOrder = 1;
     Result = PhOnlineRawdogCreateTable32Ex(
         Context,
         PhOnlineRawdogHashMultiplyShiftR,
         Opcodes,
         OPCODE_COUNT,
-        PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER,
+        &Flags,
         &Table);
     if (Result < 0) {
         PhOnlineRawdogClose(Context);
@@ -10795,7 +10818,7 @@ main(void)
 }
 ```
 
-With `SORT_KEYS` the same program would need `Names` rearranged into ascending opcode order. With `KEYS_ARE_SORTED` the caller promises that order up front and the library skips its sort.
+With `SortKeys`, arrange both `Opcodes` and `Names` in ascending opcode order so `NameOf` checks and reads the same row. The library sorts a private copy and leaves the caller's arrays alone. If the arrays are already in that order, set `KeysAreSorted` to skip the sort.
 
 ## Limits {#sec-rawdog-limits}
 
@@ -13670,7 +13693,7 @@ public:
     static constexpr uint32_t Miss = PH_STRING_MISS;
 
     explicit PhString(const std::vector<View> &Keys);
-    PhString(const std::vector<View> &Keys, uint32_t Flags);
+    PhString(const std::vector<View> &Keys, PCPH_STRING_CREATE_FLAGS Flags);
     ~PhString();
 
     uint32_t Find(View Query) const noexcept;
@@ -13698,7 +13721,7 @@ using PhPrefix = PhString;
 | Member | Result |
 |---|---|
 | Constructor | Copies every key. IDs are positions in `Keys`. Throws `std::invalid_argument` for a duplicate key, `std::length_error` when the key count or the total key bytes exceed the 32-bit limits, and `std::runtime_error` when the solver fails. |
-| `PhString(Keys, Flags)` | Use zero for the default or `PH_STRING_CREATE_FLAG_AES` for [AES windows](https://perfecthash.trent.me/api/c-dict-and-string/#sec-phstring-create) from 16 bytes up. Unknown flags throw `std::invalid_argument`. |
+| `PhString(Keys, Flags)` | Pass `nullptr` for the default. To use [AES windows](https://perfecthash.trent.me/api/c-dict-and-string/#sec-phstring-create) for keys of at least 16 bytes, zero a `PH_STRING_CREATE_FLAGS` union, set `Aes` and pass its address. Nonzero unused bits throw `std::invalid_argument`. |
 | `Find` | ID of the key equal to `Query`, or `Miss`. |
 | `Longest`, `Shortest` | ID of the longest or shortest key that is a [prefix]{.ph-term-tip data-ph-tip="phprefix"} of `Query`, or `Miss`. |
 | `LongestScalar` | The same answer as `Longest` through the scalar probe only. Use it as a baseline when measuring. |
@@ -15077,18 +15100,18 @@ The rules in this section hold for every interface built on the native online li
 | Call | Constant | Value | Covers |
 |---|---|---|---|
 | `PhOnlineJitGetHashAbiVersion()` | `PH_ONLINE_JIT_HASH_ABI_VERSION` | 3 | The meaning of `PH_ONLINE_JIT_HASH_FUNCTION` values, and of the seeds, masks and geometry in `PH_ONLINE_JIT_TABLE_INFO` and `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR`. |
-| `PhOnlineRawdogGetHashAbiVersion()` | `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` | 2 | The meaning of `PH_ONLINE_RAWDOG_HASH_FUNCTION` values. |
+| `PhOnlineRawdogGetHashAbiVersion()` | `PH_ONLINE_RAWDOG_HASH_ABI_VERSION` | 3 | `PH_ONLINE_RAWDOG_HASH_FUNCTION` values and the flags pointer in `PhOnlineRawdogCreateTable32Ex`. |
 | `PhWasmGetAbiVersion()` | | 1 | The WebAssembly exports, `PH_WASM_TABLE_DESCRIPTOR` and the `.phwasm1` bundle layout. |
 
 : ABI version calls. {#tbl-api-abi}
 
-Compare the call's result with the header constant once, at load time, whenever the library and the caller can come from different builds: a dynamically loaded library, a prebuilt SDK, a foreign-language binding. A mismatch means a hash ID or a descriptor field can mean something different on the two sides. A table would still build and then return wrong slots.
+Compare the call's result with the header constant once, at load time, whenever the library and the caller can come from different builds: a dynamically loaded library, a prebuilt SDK, a foreign-language binding. Reject a mismatch before creating a table. A different ABI can change hash IDs, descriptor fields or the calling convention.
 
 Several layers already perform this check:
 
 | Layer | Check |
 |---|-----|
-| Python package | Calls `PhOnlineJitGetHashAbiVersion` when it loads the library and refuses a library that lacks the call. |
+| Python package | Checks `PhOnlineJitGetHashAbiVersion` or `PhOnlineRawdogGetHashAbiVersion` for the selected interface and rejects a missing or mismatched version. |
 | Rust crate | Checks in `Context::new` and returns `Error::IncompatibleAbi`. |
 | `static_mphf_ref::make` | Rejects a descriptor whose `HashAbiVersion` differs from the header's. |
 | PhDict image | Records the hash ABI in its header. `PhDictOpenBuffer` and `PhDictOpenFile` return `PH_DICT_INVALID_IMAGE` for a different value. |
@@ -15387,7 +15410,7 @@ The high-level and JIT builders resolve an omitted `fast_range` from the other o
 
 : Layout selection in Python. {#tbl-python-layout-selection}
 
-The 32-bit `build_rawdog_jit_table` helper uses FastRange by default and accepts the same `fast_range=False` and `bipartite=True` choices. Older libraries without `PhOnlineRawdogCreateTable32Ex` support only classic sizing.
+The 32-bit `build_rawdog_jit_table` helper uses FastRange by default and accepts the same `fast_range=False` and `bipartite=True` choices. It requires [RawDog ABI version 3](https://perfecthash.trent.me/api/c-online-rawdog/#sec-rawdog-abi) and passes the flags by reference. A version 3 library without `PhOnlineRawdogCreateTable32Ex` supports only classic sizing.
 
 Any bank ratio, an asymmetry preset or an explicit `cache_skew` value (including `False`) requires FastRange. Incompatible explicit requests, such as `fast_range=True` with `backend="llvm_jit"`, raise `ValueError`.
 
@@ -25777,7 +25800,7 @@ Without `Block ^ K0` ahead of the S-box, drawing a new `Seed` merely post-XORed 
 1. **Two rounds**: A single pre-whitened round does not diffuse a one-byte difference across all 16 state bytes, leaving thousands of excess collisions on structured 16-byte routes and 108-byte file paths. Two rounds eliminated those collisions and solved all 336 `CompactPilot` fleet builds on the first attempt.
 2. **Rotated high limb for 32/64-bit inputs**: Zero-extending a 64-bit key into the upper half of the 128-bit block failed at 50 million 4 KiB-strided virtual addresses (`0x7e0000000000 + 4096 * i`). Placing `rotr64(K, 32)` in the high 64-bit word solved the same 50M-key set on attempt 1.
 
-x86 `AESENC` / `VAESENC` (post-round XOR) and ARM64 `AESE + AESMC` plus final `EOR` (pre-round XOR) produce identical bits to the portable `PhAesHashSoftware` fallback. 32-bit `Chm01` stays on the curated multiplicative hashes (`0.42–0.67 ns/key` across CPU, CUDA, SystemVerilog RTL, eBPF/XDP, and WASM), while `PILOT_AES` and `PH_STRING_CREATE_FLAG_AES` are opt-in CPU modes ([Online Runtime & JIT](https://perfecthash.trent.me/user-guide/online-jit/#sec-online-pilot-aes)).
+x86 `AESENC` / `VAESENC` (post-round XOR) and ARM64 `AESE + AESMC` plus final `EOR` (pre-round XOR) produce identical bits to the portable `PhAesHashSoftware` fallback. 32-bit `Chm01` stays on the curated multiplicative hashes (`0.42–0.67 ns/key` across CPU, CUDA, SystemVerilog RTL, eBPF/XDP, and WASM), while `PILOT_AES` and the `Aes` field of `PH_STRING_CREATE_FLAGS` are opt-in CPU modes ([Online Runtime & JIT](https://perfecthash.trent.me/user-guide/online-jit/#sec-online-pilot-aes)).
 
 ### What happens if I pass a non-build key to `Index()`? {#faq-non-member-unchecked-index}
 

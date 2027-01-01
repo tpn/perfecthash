@@ -435,7 +435,7 @@
         {
           "severity": "info",
           "code": "string-aes",
-          "message": "For symbols, URLs or paths longer than 16 bytes, try PhStringCreateEx(Keys, Count, PH_STRING_CREATE_FLAG_AES). Hardware AES projects 16-byte slices. Miss-heavy symbol batches ran about 2.0x to 2.9x faster. Benchmark prefix scans separately."
+          "message": "For symbols, URLs or paths of at least 16 bytes, declare PH_STRING_CREATE_FLAGS Flags = {0}, set Flags.Aes = 1 and call PhStringCreateEx(Keys, Count, &Flags). Hardware AES projects 16-byte slices. Miss-heavy symbol batches ran about 2.0x to 2.9x faster. Benchmark prefix scans separately."
         }
       ],
       "footprints": [
