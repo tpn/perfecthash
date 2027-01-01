@@ -115,6 +115,7 @@ PhSection(
     return !(Offset & 63) && Offset <= Limit && Length <= Limit - Offset;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryReadScopeFile(
     _In_z_ const char *Path,
@@ -195,14 +196,17 @@ static
 int
 PhWriteSection(
     _In_ FILE *File,
-    _In_opt_ const void *Bytes,
+    _In_reads_bytes_opt_(Size) const void *Bytes,
     _In_ size_t Size
     )
 {
     static const uint8_t Zeros[64] = {0};
     size_t Pad = (size_t)(PhAlign(Size) - Size);
 
-    return (!Size || fwrite(Bytes, 1, Size, File) == Size) &&
+    if (!Size) {
+        return 1;
+    }
+    return Bytes && fwrite(Bytes, 1, Size, File) == Size &&
            fwrite(Zeros, 1, Pad, File) == Pad;
 }
 

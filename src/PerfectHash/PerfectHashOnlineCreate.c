@@ -115,9 +115,10 @@ InitPerfectHashOnlineMaxConcurrencyOverride(
 }
 
 static
+_Success_(return == S_OK)
 HRESULT
 GetPerfectHashOnlineMaxConcurrencyOverride(
-    _Out_ PULONG MaximumConcurrency
+    _Out_opt_ PULONG MaximumConcurrency
     )
 {
     InitOnceExecuteOnce(&PerfectHashOnlineMaxConcurrencyInitOnce,
@@ -227,17 +228,13 @@ Return Value:
     // Validate arguments.
     //
 
-    if (!ARGUMENT_PRESENT(Online)) {
-        return E_POINTER;
-    }
-
     if (!ARGUMENT_PRESENT(TablePointer)) {
         return E_POINTER;
     }
 
     *TablePointer = NULL;
 
-    if (!ARGUMENT_PRESENT(KeysArray)) {
+    if (!ARGUMENT_PRESENT(Online) || !ARGUMENT_PRESENT(KeysArray)) {
         return E_POINTER;
     }
 

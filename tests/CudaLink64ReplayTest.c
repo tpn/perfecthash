@@ -101,6 +101,10 @@ BeginCapture(
     SavedDescriptor = DUPLICATE_DESCRIPTOR(DESCRIPTOR_OF(stderr));
     if (SavedDescriptor < 0 ||
         REPLACE_DESCRIPTOR(DESCRIPTOR_OF(Capture), DESCRIPTOR_OF(stderr)) < 0) {
+        if (SavedDescriptor >= 0) {
+            CLOSE_DESCRIPTOR(SavedDescriptor);
+            SavedDescriptor = -1;
+        }
         fclose(Capture);
         Capture = NULL;
         return FALSE;
@@ -109,30 +113,36 @@ BeginCapture(
 }
 
 static
-ULONG
+BOOLEAN
 EndCapture(
-    VOID
+    _Out_ PULONG Traces
     )
 {
     static char Line[4096];
-    ULONG Count = 0;
+    int Restored;
 
+    *Traces = 0;
     fflush(stderr);
-    REPLACE_DESCRIPTOR(SavedDescriptor, DESCRIPTOR_OF(stderr));
+    Restored = REPLACE_DESCRIPTOR(SavedDescriptor, DESCRIPTOR_OF(stderr));
     CLOSE_DESCRIPTOR(SavedDescriptor);
     SavedDescriptor = -1;
+    if (Restored < 0) {
+        fclose(Capture);
+        Capture = NULL;
+        return FALSE;
+    }
 
     rewind(Capture);
     while (fgets(Line, sizeof(Line), Capture)) {
         if (strstr(Line, TRACE)) {
-            Count++;
+            (*Traces)++;
         } else {
             fputs(Line, stderr);
         }
     }
     fclose(Capture);
     Capture = NULL;
-    return Count;
+    return TRUE;
 }
 
 static
@@ -199,7 +209,9 @@ Solve(
         1,
         Table
     );
-    *Traces = EndCapture();
+    if (!EndCapture(Traces) && SUCCEEDED(Result)) {
+        return E_UNEXPECTED;
+    }
     return Result;
 }
 
@@ -310,6 +322,9 @@ main(
     // stream, so they agree to the last byte.
     //
 
+    if (!Tables[0] || !Tables[2]) {
+        goto End;
+    }
     First = Tables[0]->TableInfoOnDisk;
     Info = Tables[2]->TableInfoOnDisk;
     if (!First->NumberOfSeeds ||

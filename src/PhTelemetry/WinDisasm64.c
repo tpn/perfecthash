@@ -156,6 +156,7 @@ PhVectorFormat(
 }
 
 static
+_Success_(return == PH_HOOK_SKIP_NONE)
 uint32_t
 PhDecodeX64(
     _In_reads_bytes_(Available) const uint8_t *Code,
@@ -433,6 +434,7 @@ PhEmitBranch(
 }
 
 static
+_Success_(return != 0)
 uint32_t
 PhRelocateX64(
     _In_ PCPH_X64_INSTRUCTION Instruction,
@@ -476,6 +478,7 @@ PhRelocateX64(
 }
 
 static
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhPlanX64(
     _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
@@ -658,6 +661,7 @@ PhPlanX64(
     return PH_TELEMETRY_SUCCESS;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryPlanX64PrologueHook(
     _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
@@ -674,6 +678,7 @@ PhTelemetryPlanX64PrologueHook(
 }
 
 #if defined(PH_WIN_HOOK_AGENT)
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhWinPlanX64PrologueHook(
     _In_reads_bytes_(AvailableBytes) const uint8_t *Code,

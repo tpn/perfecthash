@@ -557,6 +557,7 @@ PhDictProbeBlock(
 
 PH_DICT_INLINE
 int32_t
+_Success_(return == PH_DICT_SUCCESS)
 PhDictBatch(
     _In_ PCPH_DICT Dict,
     _In_reads_bytes_opt_(Count * Width) const void *Keys,
@@ -609,6 +610,7 @@ PhDictBatch(
     return PH_DICT_SUCCESS;
 }
 
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictFindBatch32(
     _In_ PCPH_DICT Dict,
@@ -620,6 +622,7 @@ PhDictFindBatch32(
     return PhDictBatch(Dict, Keys, sizeof(*Keys), Count, Rows);
 }
 
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictFindBatch64(
     _In_ PCPH_DICT Dict,

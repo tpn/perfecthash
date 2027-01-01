@@ -103,11 +103,18 @@ TEST_F(NativeAllocatorSafety, RejectsOverflowAndInvalidAlignment)
 {
     constexpr SIZE_T Count = SIZE_MAX / 8 + 2;
     const SIZE_T Invalid[] = { 0, sizeof(void *) / 2, 24, SIZE_MAX };
-    auto Plain = static_cast<PBYTE>(Vtbl->Calloc(Allocator, 8, 8));
-    auto Data = static_cast<PBYTE>(Vtbl->AlignedMalloc(Allocator, 64, 32));
+    PBYTE Plain;
+    PBYTE Data;
 
-    ASSERT_NE(Plain, nullptr);
-    ASSERT_NE(Data, nullptr);
+    Plain = static_cast<PBYTE>(Vtbl->Calloc(Allocator, 8, 8));
+    if (!Plain) {
+        FAIL() << "Calloc failed";
+    }
+    Data = static_cast<PBYTE>(Vtbl->AlignedMalloc(Allocator, 64, 32));
+    if (!Data) {
+        Vtbl->Free(Allocator, Plain);
+        FAIL() << "AlignedMalloc failed";
+    }
     Plain[63] = 1;
     Data[63] = 2;
     EXPECT_EQ(nullptr, Vtbl->Calloc(Allocator, Count, 8));
@@ -167,20 +174,35 @@ TEST_F(NativeAllocatorSafety, NullAndGrowingAlignedResize)
 
 TEST_F(NativeAllocatorSafety, ChangesOffsetAndAlignmentOnShrinkAndGrowth)
 {
+    PVOID Data;
+    PVOID Smaller;
+    PBYTE Larger;
+
+    //
     // Changing the low bits of the offset guarantees a payload shift
     // regardless of whether the underlying realloc moves the block.
-    auto Data = Vtbl->AlignedOffsetReAlloc(Allocator, nullptr, 512, 256, 1);
-    ASSERT_NE(Data, nullptr);
+    //
+
+    Data = Vtbl->AlignedOffsetReAlloc(Allocator, nullptr, 512, 256, 1);
+    if (!Data) {
+        FAIL() << "Initial offset allocation failed";
+    }
     EXPECT_EQ(0u, (reinterpret_cast<uintptr_t>(Data) + 1) % 256);
     std::memset(Data, 0x5a, 512);
 
-    auto Smaller = Vtbl->AlignedOffsetReAlloc(Allocator, Data, 127,
-                                              sizeof(void *), 3);
-    ASSERT_NE(Smaller, nullptr);
+    Smaller = Vtbl->AlignedOffsetReAlloc(Allocator, Data, 127,
+                                         sizeof(void *), 3);
+    if (!Smaller) {
+        Vtbl->AlignedFree(Allocator, Data);
+        FAIL() << "Offset resize failed";
+    }
     EXPECT_EQ(0u, (reinterpret_cast<uintptr_t>(Smaller) + 3) % sizeof(void *));
-    auto Larger = static_cast<PBYTE>(
+    Larger = static_cast<PBYTE>(
         Vtbl->AlignedOffsetReCalloc(Allocator, Smaller, 128, 2, 64, 2));
-    ASSERT_NE(Larger, nullptr);
+    if (!Larger) {
+        Vtbl->AlignedFree(Allocator, Smaller);
+        FAIL() << "Zeroed offset resize failed";
+    }
     EXPECT_EQ(0u, (reinterpret_cast<uintptr_t>(Larger) + 2) % 64);
     EXPECT_TRUE(std::all_of(Larger, Larger + 127,
                             [](BYTE B) { return B == 0x5a; }));

@@ -80,7 +80,7 @@ PerfectHashTableCompileHashJit(
 #if defined(PH_WINDOWS)
     __try {
         return Functions->TableCompileHashJit(Table, CompileFlags);
-    } __except(EXCEPTION_EXECUTE_HANDLER) {
+    } CATCH_EXCEPTION_ILLEGAL_INSTRUCTION {
         return PH_E_TABLE_COMPILATION_FAILED;
     }
 #else

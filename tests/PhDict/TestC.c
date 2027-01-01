@@ -35,14 +35,29 @@ TestLayout(
     int Result;
 
     PhDictClose(NULL);
-    if (PhDictBuild32(NULL, NULL, 3, Layout, &Bad) == 0 || Bad ||
-        PhDictBuild32(Keys, NULL, 0, Layout, &Bad) == 0 || Bad ||
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
+    if (PhDictBuild32(NULL, NULL, 3, Layout, &Bad) == 0 || Bad) {
+        return 1;
+    }
+    if (PhDictBuild32(Keys, NULL, 0, Layout, &Bad) == 0 || Bad ||
         PhDictBuild32(Keys, NULL, SIZE_MAX, Layout, &Bad) == 0 || Bad ||
         PhDictBuild32(Keys, Invalid, 3, Layout, &Bad) == 0 || Bad ||
         PhDictBuild32(Keys, NULL, 3, UINT32_MAX, &Bad) == 0 || Bad ||
-        PhDictBuild64(Duplicate, NULL, 3, Layout, &Bad) == 0 || Bad ||
-        PhDictOpenBuffer(NULL, 4096, &Bad) == 0 || Bad ||
-        PhDictFind64(NULL, 0) != UINT32_MAX) {
+        PhDictBuild64(Duplicate, NULL, 3, Layout, &Bad) == 0 || Bad) {
+        return 1;
+    }
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
+    if (PhDictOpenBuffer(NULL, 4096, &Bad) == 0 || Bad) {
+        return 1;
+    }
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
+    if (PhDictFind64(NULL, 0) != UINT32_MAX) {
         return 1;
     }
 

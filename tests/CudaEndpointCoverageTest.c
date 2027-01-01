@@ -219,6 +219,12 @@ ObserveSolve(
 
     Draw = &Reference[Draws++];
     Result = GraphSolve(Graph, NewGraph);
+    if (FAILED(Result)) {
+        return Result;
+    }
+    if (Graph->NumberOfSeeds > ARRAYSIZE(Draw->Seeds)) {
+        return E_UNEXPECTED;
+    }
     Bytes = Graph->NumberOfSeeds * sizeof(ULONG);
     if (!Gpu) {
         memcpy(Draw->Seeds, Graph->Seeds, Bytes);

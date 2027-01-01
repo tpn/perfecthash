@@ -561,7 +561,7 @@ const CHAR CompiledPerfectHashCHeaderRawCStr[] =
     "_Success_(return == 0)\n"
     "ULONG\n"
     "(CPHCALLTYPE TEST_COMPILED_PERFECT_HASH_TABLE)(\n"
-    "    _In_opt_ BOOLEAN DebugBreakOnFailure\n"
+    "    _In_ BOOLEAN DebugBreakOnFailure\n"
     "    );\n"
     "/*++\n"
     "\n"

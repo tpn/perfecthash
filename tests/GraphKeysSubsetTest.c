@@ -358,21 +358,6 @@ TestGpuSectorSubsetLocality(
     }
 
     //
-    // Verify public BestCoverageType enum ABI stability: the original 38
-    // predicates retain IDs 1..38 (ending at BestCoverageTypeHighestRankId),
-    // with the 24 GPU predicates appended immediately after.
-    //
-
-    if ((ULONG)BestCoverageTypeHighestNumberOfEmptyPagesId != 1u ||
-        (ULONG)BestCoverageTypeLowestNumberOfEmptyPagesId != 4u ||
-        (ULONG)BestCoverageTypeHighestRankId != 38u ||
-        (ULONG)BestCoverageTypeHighestNumberOfEmptyGpuSectorsId != 39u ||
-        (ULONG)BestCoverageTypeHighestGpuSectorRankId != 62u ||
-        (ULONG)BestCoverageTypeLowestGpuSectorsThenCacheLinesId != 79u) {
-        return 30;
-    }
-
-    //
     // Verify keys-subset GPU coverage with an odd TotalNumberOfGpuSectors = 3
     // (NumberOfVertices = 20) and with the 1-sector TotalNumberOfGpuSectors = 0
     // fallback (NumberOfVertices = 8, TotalNumberOfCacheLines = 1).
@@ -1734,14 +1719,15 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
         memset(NumberBuf, 0, sizeof(NumberBuf));
         Cursor = NumberBuf;
         AppendDoubleToCharBuffer(&Cursor, DoubleInputs[Index]);
-        if (Cursor <= NumberBuf ||
-            *Cursor != '\0' ||
-            strchr(NumberBuf, '.') == NULL) {
+        if (!Cursor || Cursor <= NumberBuf ||
+            Cursor >= NumberBuf + sizeof(NumberBuf) || *Cursor != '\0' ||
+            !memchr(NumberBuf, '.', (SIZE_T)(Cursor - NumberBuf))) {
 #ifdef PH_WINDOWS
             _dtoa_Allocator = NULL;
 #endif
             return 60;
         }
+        NumberBuf[ARRAYSIZE(NumberBuf) - 1] = '\0';
         EndPtr = NULL;
         Parsed = strtod(NumberBuf, &EndPtr);
         if (EndPtr != Cursor ||
@@ -2021,8 +2007,17 @@ End:
     return Status;
 }
 
+//
+// The original 38 predicates keep their IDs. The next 24 are GPU predicates.
+//
+
+C_ASSERT(BestCoverageTypeHighestNumberOfEmptyPagesId == 1);
+C_ASSERT(BestCoverageTypeLowestNumberOfEmptyPagesId == 4);
 C_ASSERT(BestCoverageTypeLowestNumberOfCacheLinesUsedByKeysSubsetId == 27);
+C_ASSERT(BestCoverageTypeHighestRankId == 38);
+C_ASSERT(BestCoverageTypeHighestNumberOfEmptyGpuSectorsId == 39);
 C_ASSERT(BestCoverageTypeLowestNumberOfGpuSectorsUsedByKeysSubsetId == 55);
+C_ASSERT(BestCoverageTypeHighestGpuSectorRankId == 62);
 C_ASSERT(BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId == 63);
 C_ASSERT(BestCoverageTypeHighestNumberOfEndpointUsedCacheLinesId == 64);
 C_ASSERT(BestCoverageTypeHighestNumberOfEndpointEmptyCacheLinesId == 65);
@@ -2039,6 +2034,7 @@ C_ASSERT(BestCoverageTypeLowestWindowedEndpointCacheLinesId == 69);
 C_ASSERT(BestCoverageTypeHighestWindowedEndpointCacheLinesId == 70);
 C_ASSERT(BestCoverageTypeHighestHardwareLocalityScoreId == 71);
 C_ASSERT(BestCoverageTypeLowestHardwareLocalityScoreId == 72);
+C_ASSERT(BestCoverageTypeLowestGpuSectorsThenCacheLinesId == 79);
 
 static
 INT
@@ -2066,22 +2062,22 @@ TestEndpointLocalityCoverageAndSkew(
     HRESULT Result;
     PPERFECT_HASH_CONTEXT RealContext;
     PICLASSFACTORY Factory;
-    PERFECT_HASH_TABLE Table32;
-    PERFECT_HASH_CONTEXT Context32;
-    PERFECT_HASH_TABLE Table16;
-    PERFECT_HASH_CONTEXT Context16;
-    PERFECT_HASH_TABLE MixedTable;
-    PERFECT_HASH_CONTEXT MixedContext;
-    PERFECT_HASH_TABLE ValTable;
-    PERFECT_HASH_KEYS ValKeys;
+    static PERFECT_HASH_TABLE Table32;
+    static PERFECT_HASH_CONTEXT Context32;
+    static PERFECT_HASH_TABLE Table16;
+    static PERFECT_HASH_CONTEXT Context16;
+    static PERFECT_HASH_TABLE MixedTable;
+    static PERFECT_HASH_CONTEXT MixedContext;
+    static PERFECT_HASH_TABLE ValTable;
+    static PERFECT_HASH_KEYS ValKeys;
     PERFECT_HASH_TABLE_CREATE_PARAMETER ValParams[4];
     PERFECT_HASH_TABLE_CREATE_PARAMETERS ValCreate;
-    GRAPH Graph32;
-    GRAPH Graph32Avx;
-    GRAPH Graph16;
-    GRAPH GraphTwoLine;
-    GRAPH GraphTail;
-    GRAPH GraphMixed;
+    static GRAPH Graph32;
+    static GRAPH Graph32Avx;
+    static GRAPH Graph16;
+    static GRAPH GraphTwoLine;
+    static GRAPH GraphTail;
+    static GRAPH GraphMixed;
     PASSIGNED_MEMORY_COVERAGE Cov32;
     PASSIGNED_MEMORY_COVERAGE Cov32Avx;
     PASSIGNED16_MEMORY_COVERAGE Cov16;

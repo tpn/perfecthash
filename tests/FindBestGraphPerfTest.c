@@ -941,6 +941,7 @@ Search(
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[10] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
+    memset(Snapshot, 0, sizeof(*Snapshot));
     StopOnTies = (Mode == EqualLimit);
     StopOnRanking = (Mode == RankLimit || Mode == TieLimit ||
                      Mode == Optimum);
@@ -1227,7 +1228,6 @@ Search(
         }
     }
 
-    ZeroStructPointerInline(Snapshot);
     Snapshot->Solutions = Context->FinishedCount;
     Snapshot->NewBest = Context->NewBestGraphCount;
     Snapshot->EqualBest = Context->EqualBestGraphCount;

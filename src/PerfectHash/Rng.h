@@ -180,14 +180,14 @@ RNG_GET_CURRENT_OFFSET RngGetCurrentOffset;
 
 VOID
 RngPhilox43210Init(
-    PRNG_STATE_PHILOX43210 State
+    _Out_ PRNG_STATE_PHILOX43210 State
     );
 
 HRESULT
 RngPhilox43210GenerateRandomBytes(
-    PRNG_STATE_PHILOX43210 State,
-    SIZE_T SizeOfBufferInBytes,
-    PBYTE Buffer
+    _Inout_ PRNG_STATE_PHILOX43210 State,
+    _In_ SIZE_T SizeOfBufferInBytes,
+    _Out_writes_(SizeOfBufferInBytes) PBYTE Buffer
     );
 
 //

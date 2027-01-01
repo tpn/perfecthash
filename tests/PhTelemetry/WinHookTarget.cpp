@@ -623,22 +623,31 @@ main(
             ReportFunction((ULONG_PTR)PhHot, (ULONG_PTR)&PhHotEnd);
             putchar('\n');
             Reply = nullptr;
-        } else if (!strcmp(Command, "block") ||
-                   !strcmp(Command, "fiber") ||
-                   !strcmp(Command, "step")) {
+        } else if ((!strcmp(Command, "block") ||
+                    !strcmp(Command, "fiber") ||
+                    !strcmp(Command, "step")) && !Held.joinable() && !Handler) {
             Step = !strcmp(Command, "step");
             InterlockedExchange(&Blocked, 0);
             Handler = AddVectoredExceptionHandler(0, ContinueAfterStop);
-            Held = std::thread(ResumeAfterFault, !strcmp(Command, "fiber"));
-            while (!InterlockedCompareExchange(&Blocked, 1, 1)) {
-                Sleep(1);
+            if (!Handler) {
+                Reply = "failed";
+            } else {
+                bool Fiber = !strcmp(Command, "fiber");
+
+                Held = std::thread(ResumeAfterFault, Fiber);
+                while (!InterlockedCompareExchange(&Blocked, 1, 1)) {
+                    Sleep(1);
+                }
+                Reply = "blocked";
             }
-            Reply = "blocked";
-        } else if (!strcmp(Command, "unblock")) {
+        } else if (!strcmp(Command, "unblock") && Handler && Held.joinable()) {
             InterlockedExchange(&Blocked, 2);
             Held.join();
-            RemoveVectoredExceptionHandler(Handler);
-            Reply = "resumed";
+            Reply = RemoveVectoredExceptionHandler(Handler) ?
+                    "resumed" : "failed";
+            Handler = nullptr;
+        } else if (!strcmp(Command, "release") && Handler) {
+            Reply = "error";
 #endif
         } else if (!strcmp(Command, "handler")) {
             ReportFunction((ULONG_PTR)PhHandled, 0);
@@ -696,6 +705,11 @@ main(
         InterlockedExchange(&Gate, 2);
         Held.join();
     }
+#if !PH_A64
+    if (Handler && !RemoveVectoredExceptionHandler(Handler)) {
+        return 1;
+    }
+#endif
     puts("bye");
     fflush(stdout);
     return 0;

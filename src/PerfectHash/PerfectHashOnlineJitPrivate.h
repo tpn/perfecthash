@@ -118,6 +118,7 @@ PhAllocateChm01TableData(
 #if defined(__ELF__)
 __attribute__((visibility("hidden")))
 #endif
+_Success_(return == 0)
 HRESULT
 PhCreateOnlineJitTable(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
@@ -143,6 +144,7 @@ PhRunPilotBatch(
 #if defined(__ELF__)
 __attribute__((visibility("hidden")))
 #endif
+_Success_(return == 0)
 int32_t
 PhIndex64BatchInternal(
     _In_ PH_ONLINE_JIT_TABLE *Table,

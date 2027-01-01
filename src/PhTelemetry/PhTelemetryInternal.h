@@ -106,17 +106,19 @@ PhTelemetrySessionCountOrdinals(
 
 #endif
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhComputeEpoch(
-    _In_ PCPH_SCOPE_FUNCTION_RECORD Functions,
+    _In_reads_(NumberOfFunctions) PCPH_SCOPE_FUNCTION_RECORD Functions,
     _In_ uint32_t NumberOfFunctions,
     _In_reads_(NumberOfFunctions) const uint32_t *Counts,
-    _In_opt_ const uint32_t *PreviousCounts,
-    _Inout_opt_ double *Ema,
-    _Out_opt_ double *Deltas,
+    _In_reads_opt_(NumberOfFunctions) const uint32_t *PreviousCounts,
+    _Inout_updates_opt_(NumberOfFunctions) double *Ema,
+    _Out_writes_opt_(NumberOfFunctions) double *Deltas,
     _Inout_ PPH_SCOPE_EPOCH_META Meta
     );
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhMapFile(
     _In_z_ const char *Path,
@@ -130,6 +132,7 @@ PhUnmapFile(
     _In_ size_t Size
     );
 
+_Success_(return != NULL)
 FILE *
 PhCreateTemporary(
     _In_z_ const char *Path,

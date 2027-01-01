@@ -41,7 +41,7 @@ LoadLlvmCRuntimeFromPath(VOID)
     DWORD Length;
     PWSTR Path;
     PWSTR Directory;
-    PWSTR Next;
+    PWSTR Next = NULL;
     PWSTR Candidate;
     HMODULE Runtime = NULL;
 

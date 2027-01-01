@@ -406,7 +406,7 @@ SaveCSourceUnityFileChm01(
     // can require wider entries than the final masked indices.
     //
 
-    OUTPUT_INT(8u << Table->TableDataArrayType);
+    OUTPUT_INT(8ULL << Table->TableDataArrayType);
     OUTPUT_RAW("_t TableData[] = {\n");
     for (Index = 0; Index < Count; Index++) {
         if (Index % 5 == 0) {

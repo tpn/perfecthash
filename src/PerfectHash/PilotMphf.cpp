@@ -1013,7 +1013,7 @@ PhPilotPlaceBuckets(
     uint8_t *BucketPlaced = Task->BucketPlaced;
     uint32_t *EvictQueue = Task->EvictQueue;
     uint32_t SizeHist[PH_PILOT_MAX_BUCKET_KEYS + 2];
-    uint32_t SizeOffsets[PH_PILOT_MAX_BUCKET_KEYS + 2];
+    uint32_t SizeOffsets[PH_PILOT_MAX_BUCKET_KEYS + 2] = {};
     uint32_t TabuRing[8];
     uint32_t *Weights = Task->BucketCursor;
     constexpr uint32_t Recent = 1u << 16;
@@ -2333,7 +2333,7 @@ PhPilotMphfCreateInternal(
                                     sizeof(KeyType),
                                     BaseSeed,
                                     &Table);
-        if (Result != S_OK) {
+        if (FAILED(Result)) {
             return Result;
         }
         Result = PhPilotAllocateTableData(Table, PagePolicy);

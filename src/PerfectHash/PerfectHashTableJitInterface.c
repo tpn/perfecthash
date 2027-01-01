@@ -278,9 +278,11 @@ PerfectHashTableJitInterfaceQueryInterface(
     PVOID *Interface
     )
 {
-    if (!ARGUMENT_PRESENT(Jit) ||
-        !ARGUMENT_PRESENT(Jit->Table) ||
-        !ARGUMENT_PRESENT(Interface)) {
+    if (!ARGUMENT_PRESENT(Interface)) {
+        return E_POINTER;
+    }
+    if (!ARGUMENT_PRESENT(Jit) || !ARGUMENT_PRESENT(Jit->Table)) {
+        *Interface = NULL;
         return E_POINTER;
     }
 
@@ -327,7 +329,11 @@ PerfectHashTableJitInterfaceCreateInstance(
     PVOID *Interface
     )
 {
+    if (!ARGUMENT_PRESENT(Interface)) {
+        return E_POINTER;
+    }
     if (!ARGUMENT_PRESENT(Jit) || !ARGUMENT_PRESENT(Jit->Table)) {
+        *Interface = NULL;
         return E_POINTER;
     }
 
@@ -1268,6 +1274,9 @@ PerfectHashTableJitInterfaceIndex32Batch(
     if (Count == 0) {
         return S_OK;
     }
+    if (Count > SIZE_MAX / sizeof(*Outputs)) {
+        return E_INVALIDARG;
+    }
 
     Table = Jit->Table;
     if (!ARGUMENT_PRESENT(Table)) {
@@ -1287,7 +1296,7 @@ PerfectHashTableJitInterfaceIndex32Batch(
     }
 
     if (JitState->Flags.Index32x16Compiled) {
-        while ((Count - Offset) >= 16) {
+        while (Offset + 16 <= Count) {
             Result = PerfectHashTableJitInterfaceIndex32x16Ptr(
                 Jit, Keys + Offset, Outputs + Offset);
             if (FAILED(Result)) {
@@ -1296,7 +1305,7 @@ PerfectHashTableJitInterfaceIndex32Batch(
             Offset += 16;
         }
     } else if (JitState->Flags.Index32x8Compiled) {
-        while ((Count - Offset) >= 8) {
+        while (Offset + 8 <= Count) {
             Result = PerfectHashTableJitInterfaceIndex32x8Ptr(
                 Jit, Keys + Offset, Outputs + Offset);
             if (FAILED(Result)) {
@@ -1305,7 +1314,7 @@ PerfectHashTableJitInterfaceIndex32Batch(
             Offset += 8;
         }
     } else if (JitState->Flags.Index32x4Compiled) {
-        while ((Count - Offset) >= 4) {
+        while (Offset + 4 <= Count) {
             Result = PerfectHashTableJitInterfaceIndex32x4Ptr(
                 Jit, Keys + Offset, Outputs + Offset);
             if (FAILED(Result)) {

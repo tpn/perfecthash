@@ -22,7 +22,7 @@ HashKeys(
     _In_ PGRAPH Graph,
     _In_ ULONG NumberOfKeys,
     _In_reads_(NumberOfKeys) PKEY Keys,
-    _Out_writes_(NumberOfKeys) PairType *Pairs
+    _Out_writes_to_(NumberOfKeys, return) PairType *Pairs
     )
 {
     constexpr bool Assigned16 = sizeof(PairType) == sizeof(VERTEX16_PAIR);
@@ -190,6 +190,8 @@ HashKeys(
 }
 
 template<PERFECT_HASH_HASH_FUNCTION_ID HashId, typename PairType>
+_Success_(return >= 0)
+_Requires_exclusive_lock_held_(Graph->Lock)
 PH_INLINE_KERNEL
 HRESULT
 Dispatch(

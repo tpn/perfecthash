@@ -70,6 +70,7 @@ struct _PH_TELEMETRY_SESSION {
     uint32_t *Previous;
     double *Ema;
     double *Deltas;
+    _Field_size_part_(Capacity, Header.NumberOfEpochs)
     PPH_RETIRED_EPOCH History;
     size_t Capacity;
 };
@@ -101,6 +102,16 @@ PhTelemetrySessionSetFlags(
     PH_UNLOCK(Session);
 }
 
+static
+void
+PhFreeRetiredEpoch(
+    _In_ PCPH_RETIRED_EPOCH Epoch
+    )
+{
+    free(Epoch->Pairs);
+    free(Epoch->Deltas);
+}
+
 void
 PhTelemetrySessionClose(
     _In_opt_ PPH_TELEMETRY_SESSION Session
@@ -128,8 +139,7 @@ PhTelemetrySessionClose(
 #endif
     }
     for (Index = 0; Index < Session->Header.NumberOfEpochs; Index++) {
-        free(Session->History[Index].Pairs);
-        free(Session->History[Index].Deltas);
+        PhFreeRetiredEpoch(&Session->History[Index]);
     }
     for (Index = 0; Index < Session->Buffers; Index++) {
         free(Session->Counts[Index]);
@@ -140,6 +150,7 @@ PhTelemetrySessionClose(
     free(Session);
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetrySessionCreate(
     _In_ PPH_TELEMETRY_INDEX Index,
@@ -504,8 +515,7 @@ PhRetire(
     return PH_TELEMETRY_SUCCESS;
 
 Error:
-    free(Epoch.Pairs);
-    free(Epoch.Deltas);
+    PhFreeRetiredEpoch(&Epoch);
     return Status;
 }
 
@@ -528,12 +538,13 @@ PhTelemetrySessionRotateEpoch(
     return Status;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetrySessionPollEpoch(
     _Inout_ PPH_TELEMETRY_SESSION Session,
     _In_ uint32_t Epoch,
     _Out_ PPH_SCOPE_EPOCH_META Meta,
-    _Out_writes_(Capacity) uint32_t *Counts,
+    _Out_writes_to_(Capacity, Meta->RecordCount) uint32_t *Counts,
     _In_ size_t Capacity
     )
 {
@@ -559,11 +570,12 @@ PhTelemetrySessionPollEpoch(
     return PH_TELEMETRY_SUCCESS;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryGetEpochTopSpikes(
     _Inout_ PPH_TELEMETRY_SESSION Session,
     _In_ uint32_t Epoch,
-    _Out_writes_(Capacity) PPH_TELEMETRY_SPIKE Spikes,
+    _Out_writes_to_(Capacity, *Written) PPH_TELEMETRY_SPIKE Spikes,
     _In_ uint32_t Capacity,
     _Out_ uint32_t *Written
     )

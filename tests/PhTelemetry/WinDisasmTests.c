@@ -391,7 +391,13 @@ TestRejects(
     PH_X64_PROLOGUE_PLAN Plan;
     size_t Index;
 
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PLAN(NULL, 1, NEAR_VA, &Plan) == PH_TELEMETRY_INVALID_ARGUMENT);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PLAN(Tiny, 3, NEAR_VA, NULL) == PH_TELEMETRY_INVALID_ARGUMENT);
     CHECK(PhTelemetryPlanX64PrologueHook(
         Tiny, 3, 5, NULL, TARGET_VA, NEAR_VA, &Plan

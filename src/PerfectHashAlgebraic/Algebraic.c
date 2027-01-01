@@ -213,6 +213,7 @@ Return Value:
 }
 
 static
+_Pre_satisfies_(Build->Size1 + Build->Size2 > 0)
 int32_t
 SolveRot31(
     _Inout_ PPH_ALGEBRAIC_BUILD Build,
@@ -247,9 +248,14 @@ Return Value:
     uint32_t Vertices = Build->Size1 + Build->Size2;
     uint32_t PinnedCycles = 0;
 
-    for (Vertex = 0; Vertex < Vertices; Vertex++) {
+    //
+    // PhAlgebraicGetGeometry guarantees a nonempty bank on each side.
+    //
+
+    Vertex = 0;
+    do {
         Words[Vertex] = PhRot31PackWord(Vertex, 0, 0);
-    }
+    } while (++Vertex < Vertices);
 
     for (Index = 0; Index < Build->NumberOfKeys; Index++) {
         Edge = PhAlgebraicHashKey(
@@ -600,7 +606,7 @@ Return Value:
         return PhAlgebraicInvalidArgument;
     }
 
-    Sorted = (uint64_t *)malloc((size_t)NumberOfKeys * sizeof(*Sorted));
+    Sorted = (uint64_t *)calloc((size_t)NumberOfKeys, sizeof(*Sorted));
     if (Sorted == NULL) {
         return PhAlgebraicOutOfMemory;
     }
@@ -726,7 +732,8 @@ Return Value:
         return Status;
     }
 
-    if (Capacity < Build->TableSizeInBytes) {
+    if (Capacity < Build->TableSizeInBytes ||
+        Build->NumberOfKeys > PH_ALGEBRAIC_TWOEQ64_MAX_KEYS) {
         Build->TableSizeInBytes = Capacity;
         return PhAlgebraicInvalidArgument;
     }

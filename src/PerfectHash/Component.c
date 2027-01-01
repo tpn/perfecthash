@@ -122,7 +122,7 @@ CreateGlobalComponent(
     )
 {
     BOOL Success;
-    PCOMPONENT Component;
+    PCOMPONENT Component = NULL;
     PINIT_ONCE InitOnce = NULL;
     CREATE_COMPONENT_PARAMS Params = { 0 };
     PPERFECT_HASH_TLS_CONTEXT TlsContext;
@@ -175,8 +175,10 @@ CreateGlobalComponent(
     // Take the caller's reference before teardown can drop the cache's.
     //
 
-    if (Success) {
+    if (Success && Component) {
         ComponentAddRef(Component);
+    } else if (Success) {
+        TlsContext->LastResult = PH_E_INVARIANT_CHECK_FAILED;
     }
 
     ReleaseGlobalComponentsLockExclusive();
@@ -396,8 +398,14 @@ ComponentQueryInterface(
 
         TlsContext = PerfectHashTlsGetOrSetContext(&LocalTlsContext);
         *Interface = CreateComponent(Id, NULL);
-        Result = *Interface ? S_OK : TlsContext->LastResult;
+        Result = TlsContext->LastResult;
         PerfectHashTlsClearContextIfActive(&LocalTlsContext);
+        if (*Interface) {
+            return S_OK;
+        }
+        if (SUCCEEDED(Result)) {
+            return E_UNEXPECTED;
+        }
         return Result;
     }
 

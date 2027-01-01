@@ -1187,7 +1187,7 @@ CreateBinaryStagingDirectory(
     )
 {
     ULONG Index;
-    BYTE Random[16];
+    BYTE Random[16] = { 0 };
     HRESULT Result;
     WCHAR Buffer[] = L"PhStage_0000000000000000";
     UNICODE_STRING Name = RTL_CONSTANT_STRING(Buffer);

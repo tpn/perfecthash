@@ -45,6 +45,7 @@ message(
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(PerfectHashProject)
 include(PerfectHashTargets)
+include(PerfectHashMsvcAnalyze)
 if(PERFECTHASH_ENABLE_TESTS)
     include(CTest)
 endif()

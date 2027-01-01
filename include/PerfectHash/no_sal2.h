@@ -114,6 +114,9 @@ Abstract:
 #ifndef _In_range_
 #define _In_range_(Minimum, Maximum)
 #endif
+#ifndef _In_opt_z_
+#define _In_opt_z_
+#endif
 #ifndef _In_reads_
 #define _In_reads_(Count)
 #endif
@@ -137,6 +140,9 @@ Abstract:
 #endif
 #ifndef _Inout_updates_
 #define _Inout_updates_(Count)
+#endif
+#ifndef _Inout_updates_opt_
+#define _Inout_updates_opt_(Count)
 #endif
 #ifndef _Inout_updates_bytes_
 #define _Inout_updates_bytes_(Bytes)
@@ -220,6 +226,12 @@ Abstract:
 #endif
 #ifndef _Field_size_
 #define _Field_size_(Count)
+#endif
+#ifndef _Field_size_full_
+#define _Field_size_full_(Count)
+#endif
+#ifndef _Field_size_part_
+#define _Field_size_part_(Capacity, Initialized)
 #endif
 #ifndef _Field_z_
 #define _Field_z_

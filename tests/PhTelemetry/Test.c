@@ -86,10 +86,19 @@ TestSpans(
     Symbols.NumberOfFunctions = 1;
     CHECK(!PhTelemetryCreateIndex64(&Last, &Symbols, &Index));
     CHECK(!PhTelemetryResolveContainingBatch64(Index, NULL, 0, NULL));
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhTelemetryResolveContainingBatch64(NULL, NULL, 0, NULL) ==
           PH_TELEMETRY_INVALID_ARGUMENT);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhTelemetryResolveContainingBatch64(Index, NULL, 1, &Result) ==
           PH_TELEMETRY_INVALID_ARGUMENT);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhTelemetryResolveContainingBatch64(Index, &Last, 1, NULL) ==
           PH_TELEMETRY_INVALID_ARGUMENT);
     Last = UINT64_MAX;
@@ -307,9 +316,9 @@ TestReaders(
     PH_TEST_READER Readers[4] = {0};
     PH_TELEMETRY_SYMBOLS Symbols = {0};
     PPH_TELEMETRY_INDEX Index;
-    uint64_t Keys[PH_TEST_FUNCTIONS];
-    uint32_t Sizes[PH_TEST_FUNCTIONS];
-    uint32_t Modules[PH_TEST_FUNCTIONS];
+    static uint64_t Keys[PH_TEST_FUNCTIONS];
+    static uint32_t Sizes[PH_TEST_FUNCTIONS];
+    static uint32_t Modules[PH_TEST_FUNCTIONS];
     uint32_t Seed = 42;
     uint32_t Started;
     int Failed = 0;

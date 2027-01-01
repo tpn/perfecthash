@@ -342,7 +342,7 @@ Return Value:
         Path->Extension.Buffer = Char;
         Path->Extension.Length = (USHORT)RtlPointerToOffset(Char, End);
         Path->Extension.MaximumLength = Path->Extension.Length;
-        BaseNameSubtract = sizeof(L'.') + Path->Extension.Length;
+        BaseNameSubtract = sizeof(WCHAR) + Path->Extension.Length;
     }
 
     //
@@ -369,7 +369,7 @@ Return Value:
         ASSERT((ULONG_PTR)Char <= (ULONG_PTR)End);
         Path->StreamName.Buffer = Char;
         Path->StreamName.Length = (USHORT)RtlPointerToOffset(Char, End);
-        BaseNameSubtract += sizeof(L':') + Path->StreamName.Length;
+        BaseNameSubtract += sizeof(WCHAR) + Path->StreamName.Length;
 
         //
         // Verify the stream name is at least one character long.
@@ -1241,23 +1241,23 @@ Return Value:
     //
 
     AllocSize.LongPart = DirectoryLength;
-    AllocSize.LongPart += sizeof(L'\\');
+    AllocSize.LongPart += sizeof(WCHAR);
 
     if (DirectorySuffixLength) {
         AllocSize.LongPart += DirectorySuffixLength;
-        AllocSize.LongPart += sizeof(L'\\');
+        AllocSize.LongPart += sizeof(WCHAR);
     }
 
     AllocSize.LongPart += BaseNameLength;
     AllocSize.LongPart += BaseNameSuffixLength;
 
     if (HasExtension) {
-        AllocSize.LongPart += sizeof(L'.');
+        AllocSize.LongPart += sizeof(WCHAR);
         AllocSize.LongPart += ExtensionLength;
     }
 
     if (HasStream) {
-        AllocSize.LongPart += sizeof(L':');
+        AllocSize.LongPart += sizeof(WCHAR);
         AllocSize.LongPart += StreamName->Length;
     }
 
@@ -1272,7 +1272,7 @@ Return Value:
     // Account for the trailing NULL and verify we haven't overflowed USHORT.
     //
 
-    AllocSize.LongPart += sizeof(L'\0');
+    AllocSize.LongPart += sizeof(WCHAR);
 
     if (AllocSize.HighPart) {
         Result = PH_E_STRING_BUFFER_OVERFLOW;
@@ -1399,7 +1399,7 @@ Return Value:
                 BaseAddress,
                 (
                     DirectoryLength +
-                    sizeof(L'\\') +
+                    sizeof(WCHAR) +
                     DirectorySuffixLength
                 )
             )
@@ -1441,10 +1441,10 @@ Return Value:
             BaseAddress,
             (
                 DirectoryLength +
-                sizeof(L'\\') +
+                sizeof(WCHAR) +
                 (
                     DirectorySuffixLength ?
-                    DirectorySuffixLength + sizeof(L'\\') :
+                    DirectorySuffixLength + sizeof(WCHAR) :
                     0
                 ) +
                 BaseNameLength

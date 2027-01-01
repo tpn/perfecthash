@@ -85,6 +85,7 @@ PhProjectOnlineJitKeysSubset(
     _Inout_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Base
     );
 
+_Success_(return >= 0)
 HRESULT
 PerfectHashOnlineCreateTableFromKeysWithConcurrency(
     _In_ PPERFECT_HASH_ONLINE Online,

@@ -1682,6 +1682,7 @@ RunSize(
                    Entry->Note ? Entry->Note : "not available");
             continue;
         }
+        CHECK(Entry->Count && Entry->Count <= ARRAYSIZE(Entry->Samples));
         Value = Median(Entry->Samples, Entry->Count);
         if (Index == 0) {
             Baseline = Value;
@@ -2065,6 +2066,7 @@ RunPipeline(
     }
 
     for (Mode = 0; Mode < 2; Mode++) {
+        CHECK(Counts[Mode] && Counts[Mode] <= MAXIMUM_SAMPLES);
         for (Metric = 0; Metric < CreateMetricCount; Metric++) {
             Medians[Mode][Metric] = Median(Samples[Mode][Metric],
                                            Counts[Mode]);

@@ -480,17 +480,17 @@ CheckCycleScratch(
         memcpy(Saved, State, sizeof(State));
         GraphAddEdge3(&Graph, 6, 7, 0);
         Result = GraphPeelWithCycles3(&Graph);
-        if (Graph.OrderIndex != 7 || Graph.DeletedEdgeCount != 1 ||
+        if (Result != (Trial < 4 ? PH_E_GRAPH_CYCLIC_FAILURE : S_OK) ||
+            Graph.OrderIndex != 7 || Graph.DeletedEdgeCount != 1 ||
             Leaves[7] != 7 || Order[7] != 6 || Graph.Flags.IsAcyclic) {
             return false;
         }
         if (Trial < 4) {
-            if (Result != PH_E_GRAPH_CYCLIC_FAILURE ||
-                !Graph.Flags.Vertices3Dirty ||
+            if (!Graph.Flags.Vertices3Dirty ||
                 memcmp(Saved, State, sizeof(State))) {
                 return false;
             }
-        } else if (Result != S_OK || Graph.Flags.Vertices3Dirty ||
+        } else if (Graph.Flags.Vertices3Dirty ||
                    GraphAssignWithCycles3(&Graph) != S_OK) {
             return false;
         }

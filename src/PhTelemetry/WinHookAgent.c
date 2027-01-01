@@ -836,7 +836,7 @@ PhRotate(
     //
 
     if (!PhRetiring) {
-        Retired = PhEpoch & 1;
+        Retired = InterlockedCompareExchange(&PhEpoch, 0, 0) & 1;
         ZeroMemory(PhBanks[Retired ^ 1].Counts, PhCount * sizeof(ULONG));
         PhRetiring = Retired + 1;
         InterlockedIncrement(&PhEpoch);
@@ -949,11 +949,25 @@ PhInitialize(
 
 static
 VOID
+PhFreeBank(
+    _Inout_ PPH_WIN_BANK Bank
+    )
+{
+    if (Bank->Stripes) {
+        VirtualFree(Bank->Stripes, 0, MEM_RELEASE);
+    }
+    if (Bank->Ticks) {
+        VirtualFree(Bank->Ticks, 0, MEM_RELEASE);
+    }
+    ZeroMemory(Bank, sizeof(*Bank));
+}
+
+static
+VOID
 PhCleanup(
     VOID
     )
 {
-    ULONG Index;
     PSLIST_ENTRY Link;
 
     PhFreePatches();
@@ -963,14 +977,8 @@ PhCleanup(
         PhThreads = Link->Next;
         PhReleaseThread(CONTAINING_RECORD(Link, PH_WIN_THREAD, Link));
     }
-    for (Index = 0; Index < 2; Index++) {
-        if (PhBanks[Index].Stripes) {
-            VirtualFree(PhBanks[Index].Stripes, 0, MEM_RELEASE);
-        }
-        if (PhBanks[Index].Ticks) {
-            VirtualFree(PhBanks[Index].Ticks, 0, MEM_RELEASE);
-        }
-    }
+    PhFreeBank(&PhBanks[0]);
+    PhFreeBank(&PhBanks[1]);
 }
 
 __declspec(dllexport)
@@ -993,9 +1001,11 @@ PhWinHookAgentAttach(
     BOOL Stop;
     ULONG Active;
 
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                       GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       (PCWSTR)PhWinHookAgentAttach, &Module);
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (PCWSTR)PhWinHookAgentAttach, &Module)) {
+        return 1;
+    }
     if (InterlockedCompareExchange(&PhAttached, 1, 0)) {
         FreeLibraryAndExitThread(Module, 1);
     }

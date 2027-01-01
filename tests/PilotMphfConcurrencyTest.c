@@ -194,11 +194,12 @@ PhPilotTestVerifyBijection32(
     size_t Index;
     int Failed = 0;
 
-    if (PhPilotTestVerifySpaceBudget(Table) != 0) {
+    if (Count > UINT32_MAX || Count > SIZE_MAX / sizeof(*Indexes) ||
+        PhPilotTestVerifySpaceBudget(Table) != 0) {
         return 1;
     }
 
-    Indexes = (uint32_t *)malloc(Count * sizeof(uint32_t));
+    Indexes = (uint32_t *)malloc(Count * sizeof(*Indexes));
     Seen = (uint8_t *)calloc(Count, sizeof(uint8_t));
     if (!Indexes || !Seen) {
         free(Seen);
@@ -356,6 +357,7 @@ BOOL
     );
 
 typedef
+_Success_(return != 0)
 BOOL
 (WINAPI *PPH_TEST_GET_SYSTEM_CPU_SET_INFORMATION)(
     _Out_writes_bytes_to_opt_(BufferLength, *ReturnedLength)

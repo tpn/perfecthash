@@ -140,9 +140,18 @@ TestArguments(
           Unsupported);
     CHECK(DecompressionAttributeStatus(CUDA_ERROR_ILLEGAL_ADDRESS) ==
           ExecutionError);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCudaSubmitDecompression(nullptr) == Invalid);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCudaFinishDecompression(nullptr) == Invalid);
     CHECK(PhCudaDestroyDecompressionPlan(nullptr) == Success);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     CHECK(PhCudaCreateDecompressionPlan(PhCudaHardware, PhCudaLz4, Blocks,
           1, Input, 4, Output, 256, Stream, nullptr) == Invalid);
 
@@ -152,13 +161,22 @@ TestArguments(
           !Plan)
 
     REJECT(PhCudaLz4, 0, Input, 4, Output, 256, Stream);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     REJECT(PhCudaLz4, 1, nullptr, 4, Output, 256, Stream);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     REJECT(PhCudaLz4, 1, Input, 4, nullptr, 256, Stream);
     REJECT(PhCudaLz4, 1, Input, 4, Input, 256, Stream);
     REJECT(PhCudaLz4, 1, Input + 1, 4, Output, 256, Stream);
     REJECT(PhCudaLz4, 1, Input, 3, Output, 256, Stream);
     REJECT(PhCudaLz4, 1, Input, 4, Output, 255, Stream);
     REJECT(PhCudaLz4, 1, Input, 4, Output, 257, Stream);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     REJECT(PhCudaLz4, 1, Input, 4, Output, 256, nullptr);
     REJECT(PhCudaLz4, 1, Input, 4, Output, 256, cudaStreamLegacy);
     REJECT(PhCudaLz4, 1, Input, 4, Output, 256, cudaStreamPerThread);

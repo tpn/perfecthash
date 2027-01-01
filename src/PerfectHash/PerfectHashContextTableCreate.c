@@ -1228,7 +1228,7 @@ Return Value:
         //
 
         InvalidPrefix = (
-            (String->Length <= (sizeof(L'-') + sizeof(L'-'))) ||
+            (String->Length <= 2 * sizeof(WCHAR)) ||
             (!(*Arg++ == L'-' && *Arg++ == L'-'))
         );
 

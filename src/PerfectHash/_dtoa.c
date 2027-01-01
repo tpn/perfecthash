@@ -423,6 +423,13 @@ Bigint {
 
 typedef struct Bigint Bigint;
 
+//
+// maxwds is a positive signed int containing a power of two.
+//
+
+#define DTOA_MAX_K 30
+#define DTOA_MAX_WORDS (1 << DTOA_MAX_K)
+
 /* Allocate space for a Bigint with up to 1<<k digits */
 
 Bigint *
@@ -430,13 +437,20 @@ Balloc(int k)
 {
     int x;
     Bigint *rv;
-    unsigned int len;
+    size_t len;
 
+    if (k < 0 || k > DTOA_MAX_K) {
+        return NULL;
+    }
     x = 1 << k;
+    if ((size_t)x - 1 >
+        (SIZE_MAX - sizeof(Bigint) - (sizeof(double) - 1)) / sizeof(ULong)) {
+        return NULL;
+    }
     len = (
         sizeof(Bigint) +
-        (((size_t)x)-1) * sizeof(ULong) +
-        sizeof(double) - 1
+        ((size_t)x - 1) * sizeof(ULong) +
+        (sizeof(double) - 1)
     ) / sizeof(double);
 
     rv = (Bigint*)MALLOC(len*sizeof(double));
@@ -459,12 +473,21 @@ Bfree(Bigint *v)
     }
 }
 
-#define Bcopy(x, y)                         \
-    CopyMemoryInline(                       \
-        (char *)&x->sign,                   \
-        (char *)&y->sign,                   \
-        y->wds*sizeof(Long) + 2*sizeof(int) \
+static
+VOID
+Bcopy(
+    _Inout_ Bigint *Destination,
+    _In_ const Bigint *Source
     )
+{
+    int Index;
+
+    Destination->sign = Source->sign;
+    Destination->wds = Source->wds;
+    for (Index = 0; Index < Source->wds; ++Index) {
+        Destination->x[Index] = Source->x[Index];
+    }
+}
 
 /* Multiply a Bigint b by m and add a.  Either modifies b in place and returns
    a pointer to the modified b, or Bfrees b and returns a pointer to a copy.
@@ -490,7 +513,11 @@ multadd(Bigint *b, int m, int a)       /* multiply by m and add a */
     while(++i < wds);
     if (carry) {
         if (wds >= b->maxwds) {
-            b1 = Balloc(b->k+1);
+            if (b->k < 0 || b->k >= DTOA_MAX_K) {
+                Bfree(b);
+                return NULL;
+            }
+            b1 = Balloc(b->k + 1);
             if (b1 == NULL){
                 Bfree(b);
                 return NULL;
@@ -665,9 +692,16 @@ mult(Bigint *a, Bigint *b)
     k = a->k;
     wa = a->wds;
     wb = b->wds;
+    if (wb < 1 || wa > DTOA_MAX_WORDS - wb) {
+        return NULL;
+    }
     wc = wa + wb;
-    if (wc > a->maxwds)
-        k++;
+    if (wc > a->maxwds) {
+        if (k < 0 || k >= DTOA_MAX_K) {
+            return NULL;
+        }
+        ++k;
+    }
     c = Balloc(k);
     if (c == NULL)
         return NULL;
@@ -759,11 +793,24 @@ lshift(Bigint *b, int k)
     if (!k || (!b->x[0] && b->wds == 1))
         return b;
 
+    if (k < 0) {
+        Bfree(b);
+        return NULL;
+    }
     n = k >> 5;
     k1 = b->k;
+    if (b->wds > DTOA_MAX_WORDS - n - 1) {
+        Bfree(b);
+        return NULL;
+    }
     n1 = n + b->wds + 1;
-    for(i = b->maxwds; n1 > i; i <<= 1)
-        k1++;
+    for (i = b->maxwds; n1 > i; i <<= 1) {
+        if (k1 < 0 || k1 >= DTOA_MAX_K) {
+            Bfree(b);
+            return NULL;
+        }
+        ++k1;
+    }
     b1 = Balloc(k1);
     if (b1 == NULL) {
         Bfree(b);
@@ -2123,16 +2170,47 @@ _strtod(const char *s00, char **se)
 }
 #endif
 
+//
+// Fixed-point modes need both the requested digit limit and one fewer
+// digit if the decimal exponent estimate is high.
+//
+
+static
+_Success_(return != FALSE)
+BOOLEAN
+DtoaGetDigitLimit(
+    _In_ int Precision,
+    _In_ int Exponent,
+    _Out_ int *Limit
+    )
+{
+    LONGLONG Digits = (LONGLONG)Precision + Exponent + 1;
+
+    if (Digits <= INT_MIN || Digits > INT_MAX) {
+        return FALSE;
+    }
+    *Limit = (int)Digits;
+    return TRUE;
+}
+
 char *
 rv_alloc(int i)
 {
-    int j, k, *r;
+    size_t Bytes;
+    int k, *r;
 
-    j = sizeof(ULong);
-    for(k = 0;
-        sizeof(Bigint) - sizeof(ULong) - sizeof(int) + j <= (unsigned)i;
-        j <<= 1)
-        k++;
+    if (i < 0) {
+        return NULL;
+    }
+    Bytes = sizeof(ULong);
+    for (k = 0;
+         sizeof(Bigint) - sizeof(ULong) - sizeof(int) + Bytes <= (size_t)i;
+         Bytes <<= 1) {
+        if (k >= DTOA_MAX_K) {
+            return NULL;
+        }
+        ++k;
+    }
     r = (int*)Balloc(k);
     if (r == NULL)
         return NULL;
@@ -2390,11 +2468,12 @@ _dtoa(double dd, int mode, int ndigits,
         leftright = 0;
         /* fall through */
     case 5:
-        i = ndigits + k + 1;
-        ilim = i;
-        ilim1 = i - 1;
-        if (i <= 0)
-            i = 1;
+        if (!DtoaGetDigitLimit(ndigits, k, &ilim)) {
+            goto failed_malloc;
+        }
+        ilim1 = ilim - 1;
+        i = ilim > 0 ? ilim : 1;
+        break;
     }
     s0 = rv_alloc(i);
     if (s0 == NULL)

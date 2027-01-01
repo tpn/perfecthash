@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 Trent Nelson <trent@trent.me>
+     SPDX-License-Identifier: Apache-2.0 -->
+<RuleSet Name="PerfectHash SAL and PREfast" ToolsVersion="15.0"
+         Description="Enable native contract, memory and concurrency checks.">
+  <IncludeAll Action="Warning" />
+  <!-- Keep the concurrency checks separate from C++ Core Guidelines. -->
+  <Include Path="CppCoreCheckRules.ruleset" Action="None" />
+  <Rules AnalyzerId="Microsoft.Analyzers.NativeCodeAnalysis"
+         RuleNamespace="Microsoft.Rules.Native">
+    <Rule Id="C26467" Action="None" />
+    <!-- Constant comparisons in template, macro and sizeof checks. -->
+    <Rule Id="C6326" Action="None" />
+  </Rules>
+</RuleSet>

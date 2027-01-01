@@ -188,6 +188,7 @@ PhTelemetryWriteScopeFile(
     );
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryReadScopeFile(
     _In_z_ const char *Path,
@@ -220,25 +221,28 @@ typedef struct _PH_TELEMETRY_SYMBOLS {
 typedef const PH_TELEMETRY_SYMBOLS *PCPH_TELEMETRY_SYMBOLS;
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryCreateIndex64(
-    _In_ const uint64_t *EntryVas,
+    _In_reads_(Symbols->NumberOfFunctions) const uint64_t *EntryVas,
     _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _Out_ PPH_TELEMETRY_INDEX *Index
     );
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryCreateIndex32(
-    _In_ const uint32_t *EntryVas,
+    _In_reads_(Symbols->NumberOfFunctions) const uint32_t *EntryVas,
     _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _Out_ PPH_TELEMETRY_INDEX *Index
     );
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryOpenOrCreateCachedIndex64(
-    _In_ const uint64_t *EntryVas,
+    _In_reads_(Symbols->NumberOfFunctions) const uint64_t *EntryVas,
     _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _In_z_ const char *BuildId,
     _In_z_ const char *CacheDir,
@@ -253,6 +257,7 @@ PhTelemetryCloseIndex(
     );
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryLookupBatch64(
     _In_ PCPH_TELEMETRY_INDEX Index,
@@ -262,6 +267,7 @@ PhTelemetryLookupBatch64(
     );
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryLookupBatch32(
     _In_ PCPH_TELEMETRY_INDEX Index,
@@ -284,6 +290,7 @@ PhTelemetryResolveContainingFunction64(
 //
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryResolveContainingBatch64(
     _In_ PCPH_TELEMETRY_INDEX Index,
@@ -311,6 +318,7 @@ typedef struct _PH_TELEMETRY_SPIKE {
 typedef const PH_TELEMETRY_SPIKE *PCPH_TELEMETRY_SPIKE;
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetrySessionCreate(
     _In_ PPH_TELEMETRY_INDEX Index,
@@ -345,21 +353,23 @@ PhTelemetrySessionRotateEpoch(
     );
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetrySessionPollEpoch(
     _Inout_ PPH_TELEMETRY_SESSION Session,
     _In_ uint32_t Epoch,
     _Out_ PPH_SCOPE_EPOCH_META Meta,
-    _Out_writes_(Capacity) uint32_t *Counts,
+    _Out_writes_to_(Capacity, Meta->RecordCount) uint32_t *Counts,
     _In_ size_t Capacity
     );
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryGetEpochTopSpikes(
     _Inout_ PPH_TELEMETRY_SESSION Session,
     _In_ uint32_t Epoch,
-    _Out_writes_(Capacity) PPH_TELEMETRY_SPIKE Spikes,
+    _Out_writes_to_(Capacity, *Written) PPH_TELEMETRY_SPIKE Spikes,
     _In_ uint32_t Capacity,
     _Out_ uint32_t *Written
     );
@@ -406,6 +416,7 @@ typedef const PH_TELEMETRY_EDGE *PCPH_TELEMETRY_EDGE;
 //
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryStartLinuxPerfCapture(
     _Inout_ PPH_TELEMETRY_SESSION Session,
@@ -417,6 +428,7 @@ PhTelemetryStartLinuxPerfCapture(
     );
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryPollLinuxPerfCapture(
     _Inout_ PPH_TELEMETRY_CAPTURE Capture,
@@ -430,11 +442,12 @@ PhTelemetryStopLinuxPerfCapture(
     );
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryIngestPerfDataFile(
     _Inout_ PPH_TELEMETRY_SESSION Session,
     _In_z_ const char *Path,
-    _In_opt_ const char *ModulePath,
+    _In_opt_z_ const char *ModulePath,
     _In_ uint32_t Workers,
     _Out_ PPH_TELEMETRY_EDGE *Edges,
     _Out_ uint64_t *EdgeCount
@@ -465,6 +478,7 @@ typedef struct _PH_X64_PROLOGUE_PLAN {
 typedef const PH_X64_PROLOGUE_PLAN *PCPH_X64_PROLOGUE_PLAN;
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryPlanX64PrologueHook(
     _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
@@ -496,6 +510,7 @@ typedef struct _PH_ARM64_PROLOGUE_PLAN {
 typedef const PH_ARM64_PROLOGUE_PLAN *PCPH_ARM64_PROLOGUE_PLAN;
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryPlanArm64PrologueHook(
     _In_reads_bytes_(AvailableBytes) const uint8_t *Code,
@@ -548,11 +563,12 @@ typedef struct _PH_WIN_MODULE_SYMBOLS {
     uint32_t PdbStatus;
     uint32_t NumberOfSymbols;
     char *ResolvedPdbPath;
-    PPH_WIN_RESOLVED_SYMBOL Symbols;
+    _Field_size_full_(NumberOfSymbols) PPH_WIN_RESOLVED_SYMBOL Symbols;
 } PH_WIN_MODULE_SYMBOLS, *PPH_WIN_MODULE_SYMBOLS;
 typedef const PH_WIN_MODULE_SYMBOLS *PCPH_WIN_MODULE_SYMBOLS;
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryEnumProcesses(
     _Out_ PPH_WIN_PROCESS_INFO *Processes,
@@ -562,11 +578,12 @@ PhTelemetryEnumProcesses(
 PH_TELEMETRY_API
 void
 PhTelemetryFreeProcesses(
-    _In_opt_ PPH_WIN_PROCESS_INFO Processes,
+    _In_reads_opt_(Count) PPH_WIN_PROCESS_INFO Processes,
     _In_ uint32_t Count
     );
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryInspectPeDebugInfo(
     _In_z_ const char *Path,
@@ -581,11 +598,12 @@ PhTelemetryInspectPeDebugInfo(
 //
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryResolveModuleSymbolsWin(
     _In_z_ const char *ModulePath,
     _In_ uint64_t BaseVa,
-    _In_opt_ const char *ExplicitPdbPath,
+    _In_opt_z_ const char *ExplicitPdbPath,
     _In_ uint32_t ForceLoad,
     _Out_ PPH_WIN_MODULE_SYMBOLS Result
     );
@@ -662,6 +680,7 @@ typedef PH_WIN_HOOK_CAPTURE *PPH_WIN_HOOK_CAPTURE;
 typedef const PH_WIN_HOOK_CAPTURE *PCPH_WIN_HOOK_CAPTURE;
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryStartWinLiveHookCapture(
     _In_ uint32_t Pid,
@@ -682,6 +701,7 @@ PhTelemetrySetWinLiveHookConfig(
     );
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryPollWinLiveHookCapture(
     _Inout_ PPH_WIN_HOOK_CAPTURE Capture,
@@ -691,6 +711,7 @@ PhTelemetryPollWinLiveHookCapture(
     );
 
 PH_TELEMETRY_API
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryReadWinLiveHookDurations(
     _In_ PPH_WIN_HOOK_CAPTURE Capture,

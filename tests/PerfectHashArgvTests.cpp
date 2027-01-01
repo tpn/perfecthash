@@ -45,7 +45,9 @@ protected:
         &printError_,
         &printMessage_,
         &module_);
-    ASSERT_GE(result, 0);
+    if (FAILED(result) || !classFactory_) {
+      FAIL() << "Bootstrap failed to return a class factory, hr=" << result;
+    }
 
     auto createInstance = classFactory_->Vtbl->CreateInstance;
     result = createInstance(
@@ -57,7 +59,9 @@ protected:
         &IID_PERFECT_HASH_CONTEXT,
 #endif
         reinterpret_cast<void **>(&context_));
-    ASSERT_GE(result, 0);
+    if (FAILED(result) || !context_) {
+      FAIL() << "CreateInstance failed to return a context, hr=" << result;
+    }
   }
 
   void TearDown() override {
@@ -144,6 +148,9 @@ protected:
     ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
         classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_KEYS),
         reinterpret_cast<void **>(&retryKeys_)));
+    if (!retryKeys_) {
+      FAIL() << "CreateInstance returned no keys";
+    }
     ASSERT_EQ(S_OK, retryKeys_->Vtbl->Load(retryKeys_, LoadFlags,
                                             &keysString, keySize));
     ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
@@ -432,6 +439,9 @@ TEST_F(PerfectHashArgvTests, Native64IndexDispatch) {
     SCOPED_TRACE(::testing::Message() << "Force32=" << Case.Force32
                                       << " Shift=" << Case.Shift);
     ASSERT_NO_FATAL_FAILURE(OpenRetryTable(File, sizeof(ULONGLONG), &LoadFlags));
+    if (!retryKeys_ || !retryTable_) {
+      FAIL() << "Missing native keys or table";
+    }
     PERFECT_HASH_KEYS_FLAGS KeyFlags = {};
     ASSERT_EQ(S_OK, retryKeys_->Vtbl->GetFlags(retryKeys_, sizeof(KeyFlags),
                                                &KeyFlags));
@@ -540,6 +550,9 @@ TEST_F(PerfectHashArgvTests, Native64ContextFlags) {
       ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
           classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_CONTEXT),
           reinterpret_cast<void **>(&Context)));
+      if (!Context) {
+        FAIL() << "CreateInstance returned no context";
+      }
       auto Flags = Omitted ? nullptr : &Disabled;
       HRESULT Result = Context->Vtbl->SetMaximumConcurrency(Context, 1);
       if (Result == S_OK) {
@@ -641,7 +654,13 @@ TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
   PPERFECT_HASH_PATH Path = nullptr;
   PPERFECT_HASH_PATH Original = nullptr;
   ASSERT_EQ(S_OK, context_->Vtbl->GetBaseOutputDirectory(context_, &Directory));
+  if (!Directory) {
+    FAIL() << "Missing base output directory";
+  }
   ASSERT_EQ(S_OK, Directory->Vtbl->GetPath(Directory, &Original));
+  if (!Original) {
+    FAIL() << "Missing original directory path";
+  }
   EXPECT_EQ(PH_E_DIRECTORY_ALREADY_SET,
             Directory->Vtbl->Create(Directory, Original, nullptr));
   EXPECT_EQ(PH_E_DIRECTORY_ALREADY_SET,
@@ -659,10 +678,16 @@ TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
   ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
       classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_DIRECTORY),
       reinterpret_cast<void **>(&Reopened)));
+  if (!Reopened) {
+    FAIL() << "CreateInstance returned no directory";
+  }
   PPERFECT_HASH_PATH FilePath = nullptr;
   ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
       classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_PATH),
       reinterpret_cast<void **>(&FilePath)));
+  if (!FilePath) {
+    FAIL() << "CreateInstance returned no path";
+  }
   ASSERT_EQ(S_OK, FilePath->Vtbl->Copy(FilePath, &Invalid, nullptr, nullptr));
   EXPECT_EQ(PH_E_SYSTEM_CALL_FAILED,
             Reopened->Vtbl->Open(Reopened, FilePath, nullptr));
@@ -1058,6 +1083,9 @@ TEST_F(PerfectHashArgvTests, FailedFileCreateRegeneratesSharedFiles) {
   ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
       classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_TABLE),
       reinterpret_cast<void **>(&retryTable_)));
+  if (!retryTable_) {
+    FAIL() << "CreateInstance returned no retry table";
+  }
   tableVtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
   params[0] = {};
   params[0].Id = TableCreateParameterSeedsId;
@@ -1263,6 +1291,10 @@ TEST_F(PerfectHashArgvTests, RngParametersPreserveUnsignedValues) {
   ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
       classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_ALLOCATOR),
       reinterpret_cast<void **>(&params.Allocator)));
+  const auto Allocator = params.Allocator;
+  if (!Allocator) {
+    FAIL() << "CreateInstance returned no allocator";
+  }
   auto result = TestExtractTableCreateArgsFromArgvW(
       context_, static_cast<ULONG>(argv.size()), argv.data(), argv[0],
       &keys, &out, &algorithm, &hash, &mask, &concurrency, &contextFlags,
@@ -1284,9 +1316,9 @@ TEST_F(PerfectHashArgvTests, RngParametersPreserveUnsignedValues) {
                 params.Params[7].Id);
       EXPECT_EQ(0xFFFFFFFFu, params.Params[7].AsULong);
     }
-    params.Allocator->Vtbl->Free(params.Allocator, params.Params);
+    Allocator->Vtbl->Free(Allocator, params.Params);
   }
-  params.Allocator->Vtbl->Release(params.Allocator);
+  Allocator->Vtbl->Release(Allocator);
 }
 #undef PH_TEST_IID
 
@@ -1428,6 +1460,9 @@ TEST_F(PerfectHashArgvTests, ValidatesMinimumKeysPathLengthBeforeLoading) {
     keys.Buffer = path.data();
     keys.Length = static_cast<USHORT>(path.size() * sizeof(WCHAR));
     keys.MaximumLength = keys.Length + sizeof(WCHAR);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     return context_->Vtbl->TableCreate(
         context_, &keys, nullptr, PerfectHashChm01AlgorithmId,
         PerfectHashHashMultiplyShiftRFunctionId, PerfectHashAndMaskFunctionId,

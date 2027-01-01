@@ -186,9 +186,10 @@ ParseTextKeys(
             if (Input[Offset] == '\r') {
                 Offset++;
             }
-            if (Offset == Length || Input[Offset++] != '\n') {
+            if (Offset >= Length || Input[Offset] != '\n') {
                 return PH_E_INVALID_TEXT_KEY;
             }
+            Offset++;
             (*LineNumber)++;
         }
     }

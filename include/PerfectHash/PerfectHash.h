@@ -4583,7 +4583,7 @@ HRESULT
     _In_opt_ PPERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags,
     _In_opt_ PPERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags,
     _In_opt_ PPERFECT_HASH_TABLE_COMPILE_FLAGS TableCompileFlags,
-    _In_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters
+    _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters
     );
 typedef PERFECT_HASH_CONTEXT_TABLE_CREATE *PPERFECT_HASH_CONTEXT_TABLE_CREATE;
 
@@ -5853,9 +5853,9 @@ typedef FUNCTION_ENTRY_CALLBACK *PFUNCTION_ENTRY_CALLBACK;
 typedef
 VOID
 (NTAPI SET_FUNCTION_ENTRY_CALLBACK)(
-    _In_ PFUNCTION_ENTRY_CALLBACK Callback,
-    _In_ PVOID Context,
-    _In_ PVOID ModuleBaseAddress,
+    _In_opt_ PFUNCTION_ENTRY_CALLBACK Callback,
+    _In_opt_ PVOID Context,
+    _In_opt_ PVOID ModuleBaseAddress,
     _In_ ULONG ModuleSizeInBytes,
     _In_ ULONG IgnoreRip
     );
@@ -6070,6 +6070,10 @@ ExtractBits64_C(
 #define ExtractBits64 _pext_u64
 #define Crc32u32      _mm_crc32_u32
 #else
+#undef RotateRight32
+#undef RotateLeft32
+#undef RotateRight64
+#undef RotateLeft64
 #define RotateRight32 RotateRight32_C
 #define RotateLeft32  RotateLeft32_C
 #define RotateRight64 RotateRight64_C

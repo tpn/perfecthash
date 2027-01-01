@@ -85,7 +85,13 @@ TestOptions(PH_ONLINE_JIT_CONTEXT *Context)
     char *Text = nullptr;
     REQUIRE(PhOnlineJitGetCudaPtxSupportedFlags() ==
             (Bake | Check | Stream | Omit | Parameterized | Direct));
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     REQUIRE(PhOnlineJitGetCudaPtxEx(nullptr, nullptr, &Text, nullptr) < 0);
+#ifdef _MSC_VER
+#pragma warning(suppress: 6387)
+#endif
     REQUIRE(PhOnlineJitGetCudaPtxEx(Table, nullptr, nullptr, nullptr) < 0);
     REQUIRE(PhOnlineJitGetCudaPtxEx(Table, nullptr, &Text, nullptr) == 0);
     PhOnlineJitFreeCudaPtx(Text);

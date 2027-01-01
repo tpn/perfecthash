@@ -264,10 +264,11 @@ PhDictCheckExceptions(
 }
 
 int32_t
+_Success_(return == PH_DICT_SUCCESS)
 PhDictOpenBuffer(
     _In_reads_bytes_(Size) const void *Bytes,
     _In_ size_t Size,
-    _Outptr_result_maybenull_ PPH_DICT *DictPointer
+    _Outptr_result_nullonfailure_ PPH_DICT *DictPointer
     )
 {
     PH_DICT_HEADER Header = {0};
@@ -364,6 +365,7 @@ PhDictClose(
     }
 }
 
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictGetSplitView(
     _In_ PCPH_DICT Dict,
@@ -660,6 +662,7 @@ PhDictScatter(
 }
 
 static
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictBuild(
     _In_reads_bytes_(Count * Width) const void *Keys,
@@ -667,7 +670,7 @@ PhDictBuild(
     _In_reads_opt_(Count) const uint32_t *Rows,
     _In_ size_t Count,
     _In_ uint32_t Layout,
-    _Outptr_result_maybenull_ PPH_DICT *DictPointer
+    _Outptr_result_nullonfailure_ PPH_DICT *DictPointer
     )
 {
     PH_ONLINE_JIT_CONTEXT *Context = NULL;
@@ -769,7 +772,10 @@ PhDictBuild(
     Header.Bytes = Dict->Size;
     Header.Checksum = PhDictChecksum(&Header, offsetof(PH_DICT_HEADER, Checksum));
 
-    // Size is a positive multiple of 4096, so adding 63 cannot wrap.
+    if (Dict->Size > SIZE_MAX - 63) {
+        Result = PH_DICT_NO_MEMORY;
+        goto End;
+    }
     Dict->Allocation = calloc(1, Dict->Size + 63);
     if (!Dict->Allocation) {
         Result = PH_DICT_NO_MEMORY;
@@ -800,25 +806,27 @@ End:
            PH_DICT_NO_MEMORY : Result;
 }
 
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictBuild32(
     _In_reads_(Count) const uint32_t *Keys,
     _In_reads_opt_(Count) const uint32_t *Rows,
     _In_ size_t Count,
     _In_ uint32_t Layout,
-    _Outptr_result_maybenull_ PPH_DICT *DictPointer
+    _Outptr_result_nullonfailure_ PPH_DICT *DictPointer
     )
 {
     return PhDictBuild(Keys, sizeof(*Keys), Rows, Count, Layout, DictPointer);
 }
 
+_Success_(return == PH_DICT_SUCCESS)
 int32_t
 PhDictBuild64(
     _In_reads_(Count) const uint64_t *Keys,
     _In_reads_opt_(Count) const uint32_t *Rows,
     _In_ size_t Count,
     _In_ uint32_t Layout,
-    _Outptr_result_maybenull_ PPH_DICT *DictPointer
+    _Outptr_result_nullonfailure_ PPH_DICT *DictPointer
     )
 {
     return PhDictBuild(Keys, sizeof(*Keys), Rows, Count, Layout, DictPointer);

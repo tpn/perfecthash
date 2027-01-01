@@ -264,7 +264,7 @@ static
 VOID
 ReleaseGraphCuHostArrays(
     _Inout_ PGRAPH Graph,
-    _Out_opt_ PPH_CU_HOST_ARRAYS Pending
+    _Inout_opt_ PPH_CU_HOST_ARRAYS Pending
     )
 {
     ULONG Index;
@@ -1836,11 +1836,15 @@ SubmitChm02Candidates(
         // Keep the ordinary allocation available under memory pressure.
         //
 
-        if (RankBytes + ResultBytes > Size) {
+        if (Size < ResultBytes || RankBytes > Size - ResultBytes) {
             RankBytes = 0;
             RankBudget = 0;
         }
         while (Rows >= MinimumRows) {
+            if (PerRow > (SIZE_MAX - ResultBytes) / Rows ||
+                RankBytes > SIZE_MAX - ResultBytes) {
+                return S_FALSE;
+            }
             Size = max(PerRow * Rows, RankBytes) + ResultBytes;
             CuResult = AllocateChm02Buffer(Device, &Scratch, Size);
             if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {

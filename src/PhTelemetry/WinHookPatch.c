@@ -379,6 +379,7 @@ PhMetadataReadable(
 //
 
 static
+_Success_(return != 0)
 BOOL
 PhImageIndex(
     _Inout_ PPH_PREPARE Prepare,
@@ -426,7 +427,11 @@ PhImageIndex(
         // indexing failed or returned the wrong record format.
         //
 
-        if (!Image->Blocked && (PH_HOOK_ARM64 || !Reader.X64TableReadable)) {
+#if PH_HOOK_ARM64
+        if (!Image->Blocked) {
+#else
+        if (!Image->Blocked && !Reader.X64TableReadable) {
+#endif
             Image->Blocked = !Info.SizeOfImage ||
                 !PhMetadataReadable(&Cache, Base, Info.SizeOfImage);
         }
@@ -438,6 +443,7 @@ PhImageIndex(
 }
 
 static
+_Success_(return != NULL)
 PCVOID
 PhFindRuntimeFunction(
     _In_opt_ PCPH_PDATA_INDEX Pdata,
@@ -510,6 +516,7 @@ PhPrepareArm64Exits(
 //
 
 static
+_Success_(return != 0)
 BOOL
 PhWalkArm64Unwind(
     _In_reads_bytes_(Size) PCBYTE Codes,
@@ -881,6 +888,7 @@ PhHotpatchPad(
 #endif
 
 static
+_Success_(return == PH_HOOK_SKIP_NONE)
 ULONG
 PhPreparePatch(
     _Inout_ PPH_PREPARE Prepare,
@@ -1203,6 +1211,43 @@ PhHasRip(
 
 static
 BOOL
+PhPopulateCodeIndexes(
+    _Inout_updates_(Capacity) PPH_CODE_RANGE Ranges,
+    _In_ ULONG Capacity
+    )
+{
+    PPH_SLAB Slab;
+    ULONG Slabs = 0;
+    ULONG Pads = 0;
+    ULONG Index;
+
+    for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
+        if (Slabs >= Capacity) {
+            return FALSE;
+        }
+        Ranges[Slabs].Address = (ULONG64)Slab;
+        Ranges[Slabs++].Size = Slab->Bytes;
+    }
+    if (!PhBuildCodeIndex(&PhSlabIndex, Ranges, Slabs, 16)) {
+        return FALSE;
+    }
+    for (Index = 0; Index < Slabs; Index++) {
+        PhAddCodeRange(&PhSlabIndex, &Ranges[Index], Index);
+    }
+    for (Index = 0; Index < PhPatchCount; Index++) {
+        if (PhPatches[Index].Length == 7) {
+            if (Pads >= Capacity) {
+                return FALSE;
+            }
+            Ranges[Pads].Address = (ULONG64)PhPatches[Index].Address;
+            Ranges[Pads++].Size = 5;
+        }
+    }
+    return PhBuildCodeIndex(&PhPadIndex, Ranges, Pads, 4);
+}
+
+static
+BOOL
 PhPrepareCodeIndexes(
     VOID
     )
@@ -1212,6 +1257,7 @@ PhPrepareCodeIndexes(
     ULONG Slabs = 0;
     ULONG Pads = 0;
     ULONG Index;
+    ULONG Capacity;
     BOOL Success;
 
     for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
@@ -1220,33 +1266,15 @@ PhPrepareCodeIndexes(
     for (Index = 0; Index < PhPatchCount; Index++) {
         Pads += PhPatches[Index].Length == 7;
     }
-    if (!Slabs && !Pads) {
+    Capacity = max(Slabs, Pads);
+    if (!Capacity) {
         return TRUE;
     }
-    Ranges = calloc(max(Slabs, Pads), sizeof(*Ranges));
+    Ranges = calloc(Capacity, sizeof(*Ranges));
     if (!Ranges) {
         return FALSE;
     }
-    Index = 0;
-    for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
-        Ranges[Index].Address = (ULONG64)Slab;
-        Ranges[Index++].Size = Slab->Bytes;
-    }
-    if (!PhBuildCodeIndex(&PhSlabIndex, Ranges, Slabs, 16)) {
-        free(Ranges);
-        return FALSE;
-    }
-    for (Index = 0; Index < Slabs; Index++) {
-        PhAddCodeRange(&PhSlabIndex, &Ranges[Index], Index);
-    }
-    Pads = 0;
-    for (Index = 0; Index < PhPatchCount; Index++) {
-        if (PhPatches[Index].Length == 7) {
-            Ranges[Pads].Address = (ULONG64)PhPatches[Index].Address;
-            Ranges[Pads++].Size = 5;
-        }
-    }
-    Success = PhBuildCodeIndex(&PhPadIndex, Ranges, Pads, 4);
+    Success = PhPopulateCodeIndexes(Ranges, Capacity);
     free(Ranges);
     return Success;
 }
@@ -1426,6 +1454,9 @@ PhInstallPatches(
     Prepare.Ntdll = GetModuleHandleW(L"ntdll.dll");
     Prepare.KernelBase = GetModuleHandleW(L"kernelbase.dll");
     Prepare.Kernel32 = GetModuleHandleW(L"kernel32.dll");
+    if (!Prepare.Ntdll || !Prepare.KernelBase || !Prepare.Kernel32) {
+        return PH_TELEMETRY_NOT_IMPLEMENTED;
+    }
     PhNextThread = (PPH_GET_NEXT_THREAD)GetProcAddress(
         Prepare.Ntdll, "NtGetNextThread"
     );

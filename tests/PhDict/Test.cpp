@@ -348,7 +348,9 @@ void CheckSnapshot(const PhDict &Dict, const std::vector<Key> &Keys)
     perfecthash::cuda::device_view<Key> Device{};
     CHECK(decltype(Device)::make(Device, Table));
 
-    const size_t Size = View.Descriptor.TableDataSizeInBytes;
+    CHECK(View.Descriptor.TableDataSizeInBytes > 0 &&
+          View.Descriptor.TableDataSizeInBytes < SIZE_MAX);
+    const auto Size = static_cast<size_t>(View.Descriptor.TableDataSizeInBytes);
     Image Data(Size + 1);
     std::memcpy(Data.data() + 1, View.Table, Size);
     PH_ONLINE_JIT_TABLE *Imported = nullptr;
@@ -402,7 +404,7 @@ template<class Key>
 bool CheckImportAndD32(const std::vector<Key> &Keys)
 {
     PH_ONLINE_JIT_CONTEXT *Context;
-    PH_ONLINE_JIT_TABLE *Table;
+    PH_ONLINE_JIT_TABLE *Table = nullptr;
     CHECK(PhOnlineJitOpen(&Context) == 0);
     const auto [Create, IndexBatch] = [] {
         if constexpr (sizeof(Key) == 4) {
@@ -415,7 +417,7 @@ bool CheckImportAndD32(const std::vector<Key> &Keys)
     }();
     CHECK(Create(Context, PhOnlineJitHashMultiplyShiftR, Keys.data(),
                  Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
-                 &Table) == 0);
+                 &Table) == 0 && Table);
 
     // Use the solver's own export, independent of PhDict's split view.
     PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Descriptor{};

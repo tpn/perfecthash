@@ -208,7 +208,7 @@ static
 HRESULT
 WaitForPeer(
     _In_ PGRAPH Graph,
-    _In_opt_ volatile LONG *Counter,
+    _Inout_opt_ _Interlocked_operand_ volatile LONG *Counter,
     _In_ LONG Expected
     )
 {
@@ -842,6 +842,7 @@ DrainBatchStream(
 //
 
 static
+_Success_(return != FALSE)
 BOOLEAN
 DenyAssignedAllocation(
     _Out_ PCU_DEVICE_POINTER DevicePointer
@@ -1034,6 +1035,7 @@ VerifyWithInvalidGrid(
     Cu->CtxPopCurrent = Probe.Pop;
     if ((Caller == Device->Context && !RestoreCaller(Cu, Caller)) ||
         CU_FAILED(Cu->CtxGetCurrent(&Current)) || Current != Caller) {
+        OperationError = (Result == PH_E_CUDA_ERROR ? E_UNEXPECTED : Result);
         return E_UNEXPECTED;
     }
     //
@@ -2373,7 +2375,7 @@ CheckSeedOrder(
         { TableCreateParameterMaxSolveAttemptsId, 28, 0, TRUE },
         { TableCreateParameterMaxSolveAttemptsId, 29, 1, TRUE }
     };
-    ULONG Keys[4096];
+    static ULONG Keys[4096];
     ULONG Ordinal = Online->CuDeviceOrdinal;
     ULONG Index;
     ULONG Offset;
@@ -2384,7 +2386,7 @@ CheckSeedOrder(
     PTABLE_INFO_ON_DISK Info;
     PPERFECT_HASH_TABLE Table = NULL;
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
-    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[6] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
     for (Offset = 0; Offset < ARRAYSIZE(Keys); Offset++) {
@@ -2399,7 +2401,12 @@ CheckSeedOrder(
     }
 
     InitializeTableOptions(1, &Ordinal, &Flags, &Create, Params);
-    Create.NumberOfElements = ARRAYSIZE(Params);
+    //
+    // InitializeTableOptions writes seven slots. This solve uses the first
+    // six, replacing the coverage minimum with its attempt limit.
+    //
+
+    Create.NumberOfElements = 6;
     Params[2].Id = TableCreateParameterRngSeedId;
     Params[2].AsULongLong = 12391;
     Params[4].Id = TableCreateParameterRngSubsequenceId;
@@ -3236,6 +3243,7 @@ Error:
 //
 
 static
+_Success_(return == S_OK)
 HRESULT
 CreateCappedTable(
     _In_ PH_ONLINE_JIT_CONTEXT *Online,
@@ -3665,8 +3673,9 @@ FailCallerPop(
         return CUDA_ERROR_INVALID_VALUE;
     }
     if (PopCalls == 1) {
-        OriginalPop(Context);
-        return CUDA_ERROR_INVALID_VALUE;
+        CU_RESULT Status = OriginalPop(Context);
+
+        return CU_FAILED(Status) ? Status : CUDA_ERROR_INVALID_VALUE;
     }
     return OriginalPop(Context);
 }
@@ -3743,10 +3752,12 @@ CheckRepeatedRundown(
     PPH_CU_DEVICE_CONTEXTS Group;
 
     Runtime = Allocator->Vtbl->Calloc(Allocator, 1, sizeof(*Runtime));
+    if (!Runtime) {
+        return E_OUTOFMEMORY;
+    }
     Group = Allocator->Vtbl->Calloc(Allocator, 1, sizeof(*Group) +
                                     sizeof(*Device));
-    if (!Runtime || !Group ||
-        CU_FAILED(Cu->CtxPushCurrent(Device->Context))) {
+    if (!Group || CU_FAILED(Cu->CtxPushCurrent(Device->Context))) {
         Allocator->Vtbl->FreePointer(Allocator, PPV(&Runtime));
         Allocator->Vtbl->FreePointer(Allocator, PPV(&Group));
         return E_UNEXPECTED;
@@ -3824,13 +3835,23 @@ CheckNestedBatchPop(
 {
     PCU Cu = Worker->DeviceContext->Cu;
     PCU_CTX_SET_CURRENT SetCurrent = Cu->CtxSetCurrent;
-    PH_CU_DEVICE_CONTEXT Peer = { 0 };
-    PH_CU_RUNTIME_CONTEXT Runtime = { 0 };
-    PERFECT_HASH_CONTEXT Context = { 0 };
-    GRAPH Graph = { 0 };
-    GRAPH_VTBL Vtbl = { 0 };
+    static PH_CU_DEVICE_CONTEXT Peer;
+    static PH_CU_RUNTIME_CONTEXT Runtime;
+    static PERFECT_HASH_CONTEXT Context;
+    static GRAPH Graph;
+    static GRAPH_VTBL Vtbl;
     PCU_CONTEXT Current;
 
+    //
+    // The driver hooks run one case at a time. Keep the large, aligned
+    // fixtures off the stack and reset them between cases.
+    //
+
+    memset(&Peer, 0, sizeof(Peer));
+    memset(&Runtime, 0, sizeof(Runtime));
+    memset(&Context, 0, sizeof(Context));
+    memset(&Graph, 0, sizeof(Graph));
+    memset(&Vtbl, 0, sizeof(Vtbl));
     Peer.Cu = Cu;
     Peer.Context = Secondary;
     if (CU_FAILED(AllocateChm02Buffer(&Peer, &Peer.BatchScratch, 4))) {
@@ -4499,7 +4520,7 @@ CheckOutputRelease(
         if (!Transfer.Refused || Stream != Transfer.Stream ||
             Device->PendingOutput != Transfer.Output ||
             !CheckOutputMapping(TRUE) || CU_FAILED(Transfer.Wait(Stream)) ||
-            !VirtualFree(Transfer.Output, Device->PendingOutputSize,
+            !VirtualFree(Transfer.Output, VFS(Device->PendingOutputSize),
                          MEM_RELEASE)) {
             Transfer.Injected = FALSE;
             return Transfer.Destroy(Stream);

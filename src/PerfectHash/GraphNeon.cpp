@@ -1876,9 +1876,7 @@ PhNeonFreeCache(
 // loader lock, avoid diagnostics and leave process exit to the OS.
 //
 
-#if defined(PH_WINDOWS)
-_Use_decl_annotations_
-#else
+#if !defined(PH_WINDOWS)
 static
 __attribute__((destructor))
 #endif
@@ -2942,6 +2940,7 @@ PhNeonRunCleanup4(
     return Edge;
 }
 
+_Requires_exclusive_lock_held_(Graph->Lock)
 FORCEINLINE
 HRESULT
 HashKeysNeonDispatch(

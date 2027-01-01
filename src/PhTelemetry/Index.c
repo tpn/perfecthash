@@ -46,6 +46,7 @@ PhDigest(
 }
 
 static
+_Success_(return != 0)
 int
 PhLoadTable(
     _In_z_ const char *Path,
@@ -144,7 +145,7 @@ int
 PhAddString(
     _Inout_ PPH_TELEMETRY_INDEX Index,
     _Inout_ size_t *Capacity,
-    _In_opt_ const char *Text,
+    _In_opt_z_ const char *Text,
     _Out_ uint32_t *Offset
     )
 {
@@ -314,6 +315,7 @@ PhCopySymbols(
 }
 
 static
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhMapOrdinals(
     _In_ PPH_ONLINE_JIT_TABLE Table,
@@ -361,6 +363,7 @@ PhMapOrdinals(
 }
 
 static
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhCreateTable(
     _In_ PPH_ONLINE_JIT_CONTEXT Context,
@@ -369,9 +372,9 @@ PhCreateTable(
     _In_ uint32_t Count,
     _Out_writes_(Count) uint32_t *Map,
     _Out_ PPH_ONLINE_JIT_TABLE *Table,
-    _In_opt_ const char *Path,
+    _In_opt_z_ const char *Path,
     _In_ uint64_t BuildId,
-    _Out_opt_ uint32_t *CacheHit
+    _Inout_opt_ uint32_t *CacheHit
     )
 {
     PH_TABLE_HEADER Header = {0};
@@ -518,7 +521,7 @@ int32_t
 PhBuildPageDirectory(
     _In_ PPH_ONLINE_JIT_CONTEXT Context,
     _Inout_ PPH_TELEMETRY_INDEX Index,
-    _In_opt_ const char *Path,
+    _In_opt_z_ const char *Path,
     _In_ uint64_t BuildId
     )
 {
@@ -618,14 +621,15 @@ PhBuildPageDirectory(
 }
 
 static
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhBuildIndex(
     _In_ const void *Keys,
     _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _In_ int Narrow,
-    _In_opt_ const char *CacheDir,
+    _In_opt_z_ const char *CacheDir,
     _In_ uint64_t BuildId,
-    _Out_opt_ uint32_t *CacheHit,
+    _Inout_opt_ uint32_t *CacheHit,
     _Out_ PPH_TELEMETRY_INDEX *Output
     )
 {
@@ -658,7 +662,12 @@ PhBuildIndex(
         goto End;
     }
     if (CacheDir) {
-        Size = strlen(CacheDir) + 32;
+        Size = strlen(CacheDir);
+        if (Size > SIZE_MAX - 32) {
+            Status = PH_TELEMETRY_OVERFLOW;
+            goto End;
+        }
+        Size += 32;
         Path = malloc(Size);
         if (!Path) {
             Status = PH_TELEMETRY_NO_MEMORY;
@@ -702,9 +711,10 @@ End:
     return Status;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryCreateIndex64(
-    _In_ const uint64_t *EntryVas,
+    _In_reads_(Symbols->NumberOfFunctions) const uint64_t *EntryVas,
     _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _Out_ PPH_TELEMETRY_INDEX *Index
     )
@@ -712,9 +722,10 @@ PhTelemetryCreateIndex64(
     return PhBuildIndex(EntryVas, Symbols, 0, NULL, 0, NULL, Index);
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryCreateIndex32(
-    _In_ const uint32_t *EntryVas,
+    _In_reads_(Symbols->NumberOfFunctions) const uint32_t *EntryVas,
     _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _Out_ PPH_TELEMETRY_INDEX *Index
     )
@@ -722,9 +733,10 @@ PhTelemetryCreateIndex32(
     return PhBuildIndex(EntryVas, Symbols, 1, NULL, 0, NULL, Index);
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryOpenOrCreateCachedIndex64(
-    _In_ const uint64_t *EntryVas,
+    _In_reads_(Symbols->NumberOfFunctions) const uint64_t *EntryVas,
     _In_ PCPH_TELEMETRY_SYMBOLS Symbols,
     _In_z_ const char *BuildId,
     _In_z_ const char *CacheDir,
@@ -743,6 +755,7 @@ PhTelemetryOpenOrCreateCachedIndex64(
                         Index);
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryLookupBatch64(
     _In_ PCPH_TELEMETRY_INDEX Index,
@@ -803,6 +816,7 @@ PhTelemetryLookupBatch64(
     return PH_TELEMETRY_SUCCESS;
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryLookupBatch32(
     _In_ PCPH_TELEMETRY_INDEX Index,
@@ -1019,6 +1033,7 @@ PhTelemetryResolveContainingFunction64(
     return PhResolvePage(Index, Pc, Slot);
 }
 
+_Success_(return == PH_TELEMETRY_SUCCESS)
 int32_t
 PhTelemetryResolveContainingBatch64(
     _In_ PCPH_TELEMETRY_INDEX Index,

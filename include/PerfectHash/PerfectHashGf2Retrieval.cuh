@@ -30,7 +30,11 @@ Abstract:
 #pragma once
 
 #include <stdint.h>
+#ifdef _MSC_VER
+#include <sal.h>
+#else
 #include "no_sal2.h"
+#endif
 
 #if defined(__CUDACC__) || defined(__CUDA__)
 #include <cuda_runtime.h>

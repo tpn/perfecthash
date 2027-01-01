@@ -191,13 +191,13 @@ main(
     try {
         uint32_t Seed = 220;
         bool FallbackOnly = false;
-        int Index = 1;
+        int Index = 2;
         std::vector<uint32_t> Keys;
         std::vector<uint32_t> Slots;
         CIRCUIT Net;
         std::ostringstream Map;
 
-        if (Argc < 5 || std::string(Argv[Index++]) != "--known-members-only") {
+        if (Argc < 5 || std::string(Argv[1]) != "--known-members-only") {
             throw std::runtime_error(
                 "usage: PerfectHashLut6 --known-members-only [--seed N] "
                 "[--fallback-only] keysfile output.sv slots.txt");
@@ -219,17 +219,17 @@ main(
                 throw std::runtime_error("invalid option or missing argument");
             }
         }
-        Keys = ReadKeys(Argv[Index]);
+        Keys = ReadKeys(Argv[Argc - 3]);
         Net = BuildIndex(Keys, Seed, FallbackOnly, Slots);
         Map.exceptions(std::ios::badbit | std::ios::failbit);
         for (uint32_t Slot : Slots) {
             Map << Slot << '\n';
         }
-        WriteNewFile(Argv[Index+1], Emit(Net));
+        WriteNewFile(Argv[Argc - 2], Emit(Net));
         try {
-            WriteNewFile(Argv[Index+2], Map.str());
+            WriteNewFile(Argv[Argc - 1], Map.str());
         } catch (...) {
-            std::remove(Argv[Index+1]);
+            std::remove(Argv[Argc - 2]);
             throw;
         }
     } catch (const std::exception &Error) {

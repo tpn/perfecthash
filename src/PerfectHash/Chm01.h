@@ -423,7 +423,7 @@ ULONGLONG
 PhChm01HashPair32(
     _In_ PPERFECT_HASH_TABLE Table,
     _In_ ULONG Key,
-    _In_reads_(2) PULONG Seeds,
+    _In_reads_(HashRoutineNumberOfSeeds[Table->HashFunctionId]) PULONG Seeds,
     _In_ ULONG Mask
     )
 {
@@ -501,7 +501,7 @@ ULONG
 PhChm01HashPair16(
     _In_ PPERFECT_HASH_TABLE Table,
     _In_ ULONG Key,
-    _In_reads_(2) PULONG Seeds,
+    _In_reads_(HashRoutineNumberOfSeeds[Table->HashFunctionId]) PULONG Seeds,
     _In_ USHORT Mask
     )
 {
