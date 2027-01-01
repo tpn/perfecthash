@@ -861,9 +861,16 @@ def test_stale_pre_cull_shared_library_is_rejected(
     dummy_so.write_bytes(b"placeholder")
 
     monkeypatch.setattr(ctypes, "CDLL", lambda _p: FakeUnversionedLib())
-    with pytest.raises(OnlineLibraryNotFoundError, match="predates RawDog hash ABI v2"):
+    with pytest.raises(OnlineLibraryNotFoundError, match="predates RawDog hash ABI v3"):
         rawdog_mod._load_library(dummy_so)
 
     monkeypatch.setattr(ctypes, "CDLL", lambda _p: FakeV1Lib())
     with pytest.raises(OnlineLibraryNotFoundError, match="reports RawDog hash ABI v1"):
+        rawdog_mod._load_library(dummy_so)
+
+    stale.PhOnlineRawdogGetHashAbiVersion = FakeVersionFn(2)
+    monkeypatch.setattr(ctypes, "CDLL", lambda _p: stale)
+    with pytest.raises(
+        OnlineLibraryNotFoundError, match="RawDog hash ABI v2, expected v3"
+    ):
         rawdog_mod._load_library(dummy_so)

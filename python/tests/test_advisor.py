@@ -877,7 +877,10 @@ def test_wide_cpu_pilot_options(platform: str, membership: str) -> None:
 def test_string_aes_advice(domain: str) -> None:
     rec = advise_configuration(answers={"key_domain": domain})
     note = next(n.message for n in rec.notes if n.code == "string-aes")
-    assert "PH_STRING_CREATE_FLAG_AES" in note and "16 bytes" in note
+    assert "at least 16 bytes" in note
+    assert "PH_STRING_CREATE_FLAGS Flags = {0}" in note
+    assert "Flags.Aes = 1" in note
+    assert "PhStringCreateEx(Keys, Count, &Flags)" in note
 
 
 def test_contraction_is_a_separate_first_winner_option() -> None:

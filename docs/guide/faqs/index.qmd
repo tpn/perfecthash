@@ -176,7 +176,7 @@ That is the same formula `Mulshrolate2RX` uses. The two IDs differ only in which
 
 ::::
 
-:::: {data-ph-filter-item="" data-group="solver" data-search="AES hardware AESENC VAES AESE AESMC Scratch pre-whitening PILOT_AES PH_STRING_CREATE_FLAG_AES SplitMix64 rotr64"}
+:::: {data-ph-filter-item="" data-group="solver" data-search="AES hardware AESENC VAES AESE AESMC Scratch pre-whitening PILOT_AES PH_STRING_CREATE_FLAGS Aes SplitMix64 rotr64"}
 
 ### Why did the old AES hash fail graph solving while `PILOT_AES` succeeds? {#faq-why-prewhitened-aes-works}
 
@@ -194,7 +194,7 @@ Without `Block ^ K0` ahead of the S-box, drawing a new `Seed` merely post-XORed 
 1. **Two rounds**: A single pre-whitened round does not diffuse a one-byte difference across all 16 state bytes, leaving thousands of excess collisions on structured 16-byte routes and 108-byte file paths. Two rounds eliminated those collisions and solved all 336 `CompactPilot` fleet builds on the first attempt.
 2. **Rotated high limb for 32/64-bit inputs**: Zero-extending a 64-bit key into the upper half of the 128-bit block failed at 50 million 4 KiB-strided virtual addresses (`0x7e0000000000 + 4096 * i`). Placing `rotr64(K, 32)` in the high 64-bit word solved the same 50M-key set on attempt 1.
 
-x86 `AESENC` / `VAESENC` (post-round XOR) and ARM64 `AESE + AESMC` plus final `EOR` (pre-round XOR) produce identical bits to the portable `PhAesHashSoftware` fallback. 32-bit `Chm01` stays on the curated multiplicative hashes (`0.42–0.67 ns/key` across CPU, CUDA, SystemVerilog RTL, eBPF/XDP, and WASM), while `PILOT_AES` and `PH_STRING_CREATE_FLAG_AES` are opt-in CPU modes ([Online Runtime & JIT](../user-guide/online-jit/index.qmd#sec-online-pilot-aes)).
+x86 `AESENC` / `VAESENC` (post-round XOR) and ARM64 `AESE + AESMC` plus final `EOR` (pre-round XOR) produce identical bits to the portable `PhAesHashSoftware` fallback. 32-bit `Chm01` stays on the curated multiplicative hashes (`0.42–0.67 ns/key` across CPU, CUDA, SystemVerilog RTL, eBPF/XDP, and WASM), while `PILOT_AES` and the `Aes` field of `PH_STRING_CREATE_FLAGS` are opt-in CPU modes ([Online Runtime & JIT](../user-guide/online-jit/index.qmd#sec-online-pilot-aes)).
 
 ::::
 

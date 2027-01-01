@@ -280,7 +280,7 @@ PhPilotHashKey(
     _In_ PH_KEY128 Key
     )
 {
-    if (Table->HardwareAes) {
+    if (Table->Flags.HardwareAes) {
         return PhAesHashHardware(&Table->AesKeys, Key.Low, Key.High);
     }
     return PhAesHashSoftware(&Table->AesKeys, Key.Low, Key.High);
@@ -293,7 +293,7 @@ PhPilotHashKey(
     _In_ uint64_t Key
     )
 {
-    if (Table->UseAes) {
+    if (Table->Flags.UseAes) {
         // Rotate the second copy to spread aligned keys across columns.
         const uint64_t High = (Key >> 32) | (Key << 32);
 
@@ -335,7 +335,7 @@ PhPilotResolve(
     const uint8_t Pilot = Table->Pilots[Entry->GlobalBucket];
     const uint32_t Relative = PhPilotHashSlotWithCoeff(
         Entry->Hx,
-        (NativeAes || Table->UseAes) ? PhPilotAesCoeff(Pilot) :
+        (NativeAes || Table->Flags.UseAes) ? PhPilotAesCoeff(Pilot) :
                                        PhPilotCoeffs.Values[Pilot],
         Table->SlotsPerPart
     );
@@ -650,7 +650,7 @@ PhPilotAllocateTableData(
                                                    PageBytes,
                                                    PagePolicy);
         if (Pilots) {
-            Table->DataAllocation = PhPilotDataVirtual;
+            Table->Flags.DataAllocation = PhPilotDataVirtual;
         } else if (Table->Pilots) {
             return S_OK;
         } else {
@@ -658,7 +658,7 @@ PhPilotAllocateTableData(
             if (!Pilots) {
                 return E_OUTOFMEMORY;
             }
-            Table->DataAllocation = PhPilotDataAligned;
+            Table->Flags.DataAllocation = PhPilotDataAligned;
         }
         Remap = (uint32_t *)(Pilots + Offset);
 
@@ -1389,7 +1389,7 @@ PhPilotSolvePart(
         );
     }
 
-    if (Shared->Table->UseAes) {
+    if (Shared->Table->Flags.UseAes) {
         return PhPilotPlaceBuckets<true>(Task,
                                          PartIndex,
                                          MaxBucketSize,
@@ -2387,8 +2387,8 @@ PhPilotMphfCreateInternal(
     if (!Table) {
         return E_OUTOFMEMORY;
     }
-    Table->UseAes = UseAes;
-    Table->HardwareAes = UseAes && PhAesAvailable();
+    Table->Flags.UseAes = UseAes;
+    Table->Flags.HardwareAes = UseAes && PhAesAvailable();
     Table->TotalBuckets = TotalBuckets;
     Table->RemapCount = (uint32_t)RemapSlots;
     Result = PhPilotAllocateTableData(Table, PagePolicy);
@@ -2655,10 +2655,10 @@ PhPilotMphfDestroy(
     if (!Table) {
         return;
     }
-    if (Table->DataAllocation == PhPilotDataSeparate) {
+    if (Table->Flags.DataAllocation == PhPilotDataSeparate) {
         free(Table->Remap);
         free(Table->Pilots);
-    } else if (Table->DataAllocation == PhPilotDataAligned) {
+    } else if (Table->Flags.DataAllocation == PhPilotDataAligned) {
         PhPilotFreeAligned(Table->Pilots);
 #ifdef PH_PILOT_VIRTUAL_ALLOC
     } else {
@@ -2725,7 +2725,7 @@ PhPilotIndexBatch(
     size_t Index;
 
     memcpy(&Snapshot, Source, offsetof(PH_PILOT_MPHF_TABLE, AesKeys));
-    Snapshot.UseAes = UseAes;
+    Snapshot.Flags.UseAes = UseAes;
     if constexpr (UseAes) {
         Snapshot.AesKeys = Source->AesKeys;
     }
@@ -2781,7 +2781,7 @@ PhPilotIndexKeys(
     // check the hash or pilot coefficient mode on each iteration.
     //
 
-    if (sizeof(KeyType) == sizeof(PH_KEY128) || Table->UseAes) {
+    if (sizeof(KeyType) == sizeof(PH_KEY128) || Table->Flags.UseAes) {
         if (Table->NumParts == 1u) {
             PhPilotIndexBatch<true, true>(Prefetch, Table, Keys, Count, Indexes);
         } else {
@@ -2859,7 +2859,7 @@ PhPilotMphfLookup128(
     const PH_KEY128 Key = { Low, High };
     PH_PILOT_RING_ENTRY Entry;
 
-    if (PH_PILOT_UNLIKELY(!Table->HardwareAes)) {
+    if (PH_PILOT_UNLIKELY(!Table->Flags.HardwareAes)) {
         return PhPilotLookup128Software(Table, Key, Index);
     }
 

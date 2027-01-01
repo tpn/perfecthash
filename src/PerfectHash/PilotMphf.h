@@ -156,6 +156,71 @@ typedef enum _PH_PILOT_DATA_ALLOCATION {
     PhPilotDataVirtual
 } PH_PILOT_DATA_ALLOCATION;
 
+//
+// Keep the original allocation word in the table prefix.  Older tables
+// have only the allocation bits set and end at Remap.  Only AES tables
+// have a usable AesKeys extension.
+//
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4201 4214)
+#endif
+
+typedef union _PH_PILOT_MPHF_TABLE_FLAGS {
+    uint32_t AsULong;
+    int32_t AsLong;
+
+#if defined(__GNUC__) || defined(__clang__)
+    __extension__
+#endif
+    struct {
+
+        //
+        // Bits 0 through 7.  PH_PILOT_DATA_ALLOCATION determines how to
+        // free the pilot and remap arrays.
+        //
+
+        uint32_t DataAllocation:8;
+
+        //
+        // Bits 8 through 15.  Use the AES mapping and extended key data.
+        //
+
+        uint32_t UseAes:8;
+
+        //
+        // Bits 16 through 23.  The AES mapping can use CPU instructions.
+        // Otherwise use the software implementation.
+        //
+
+        uint32_t HardwareAes:8;
+
+        //
+        // Bits 24 through 31 are reserved and must be zero.
+        //
+
+        uint32_t Reserved:8;
+    };
+} PH_PILOT_MPHF_TABLE_FLAGS, *PPH_PILOT_MPHF_TABLE_FLAGS;
+typedef const PH_PILOT_MPHF_TABLE_FLAGS *PCPH_PILOT_MPHF_TABLE_FLAGS;
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+
+#if defined(__cplusplus)
+static_assert(
+    sizeof(PH_PILOT_MPHF_TABLE_FLAGS) == sizeof(uint32_t),
+    "PH_PILOT_MPHF_TABLE_FLAGS size mismatch."
+);
+#elif defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 201112L)
+_Static_assert(
+    sizeof(PH_PILOT_MPHF_TABLE_FLAGS) == sizeof(uint32_t),
+    "PH_PILOT_MPHF_TABLE_FLAGS size mismatch."
+);
+#endif
+
 typedef struct _PH_PILOT_MPHF_TABLE {
     uint64_t NumberOfKeys;
     uint64_t GlobalSeed;
@@ -166,22 +231,16 @@ typedef struct _PH_PILOT_MPHF_TABLE {
     uint64_t TotalBuckets;
     uint64_t TotalSlots;
     uint32_t RemapCount;
-    //
-    // Retain the original allocation word and prefix offsets. Tables
-    // from older libraries have only the low allocation bits set and
-    // end at Remap. Only an AES table may read the extended key data.
-    //
-
-    uint32_t DataAllocation:8;
-    uint32_t UseAes:8;
-    uint32_t HardwareAes:8;
-    uint32_t Reserved:8;
+    PH_PILOT_MPHF_TABLE_FLAGS Flags;
     uint64_t Attempts;
     uint64_t ObservedGroupMask;
     uint8_t *Pilots;
     uint32_t *Remap;
     PH_AES_KEYS AesKeys;
 } PH_PILOT_MPHF_TABLE, *PPH_PILOT_MPHF_TABLE;
+
+C_ASSERT(offsetof(PH_PILOT_MPHF_TABLE, Flags) == 52);
+C_ASSERT(offsetof(PH_PILOT_MPHF_TABLE, Attempts) == 56);
 
 HRESULT
 PhPilotMphfCreate32(

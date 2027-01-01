@@ -107,6 +107,13 @@ int main(int argc, char **argv) {
 
   PH_ONLINE_RAWDOG_CONTEXT *context = nullptr;
   PH_ONLINE_RAWDOG_TABLE *table = nullptr;
+  PH_ONLINE_RAWDOG_CREATE_FLAGS flags = {0};
+  flags.KeysAreSorted = 1;
+
+  if (PhOnlineRawdogGetHashAbiVersion() != PH_ONLINE_RAWDOG_HASH_ABI_VERSION) {
+    std::cerr << "RawDog hash ABI version mismatch.\n";
+    return 1;
+  }
 
   int32_t result = PhOnlineRawdogOpen(&context);
   if (!Succeeded(result)) {
@@ -114,13 +121,14 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  result = PhOnlineRawdogCreateTable32(context,
-                                       ParseHashFunction(hash_name),
-                                       keys.data(),
-                                       static_cast<uint64_t>(keys.size()),
-                                       &table);
+  result = PhOnlineRawdogCreateTable32Ex(context,
+                                         ParseHashFunction(hash_name),
+                                         keys.data(),
+                                         static_cast<uint64_t>(keys.size()),
+                                         &flags,
+                                         &table);
   if (!Succeeded(result)) {
-    std::cerr << "PhOnlineRawdogCreateTable32() failed: " << ToHex(result)
+    std::cerr << "PhOnlineRawdogCreateTable32Ex() failed: " << ToHex(result)
               << "\n";
     PhOnlineRawdogClose(context);
     return 1;

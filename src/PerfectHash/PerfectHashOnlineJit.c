@@ -3375,7 +3375,7 @@ PhUseNativePilotBatch(
     // Exact lookups use the installed producer independently.
     //
 
-    if (!Table->PilotTable->UseAes &&
+    if (!Table->PilotTable->Flags.UseAes &&
         Table->PilotHasPrefetch == PH_PILOT_PREFETCH_SHORT &&
         Prefetch && Count >= PH_PILOT_MIN_PREFETCH_COUNT) {
         return FALSE;
@@ -3511,7 +3511,7 @@ PhOnlineJitCompileTableEx(
 
         if (Width == 16 && Isa == PerfectHashJitMaxIsaAvx512 &&
             Table->PilotTable->KeySizeInBytes == sizeof(PH_KEY128) &&
-            Table->PilotTable->HardwareAes &&
+            Table->PilotTable->Flags.HardwareAes &&
             PhPilotLargeFootprint(Table->PilotTable) &&
             PhAesVaesAvailable()) {
             UseRing = TRUE;
@@ -3548,8 +3548,8 @@ PhOnlineJitCompileTableEx(
                    (Result != PH_E_SYSTEM_CALL_FAILED &&
                     Result != E_OUTOFMEMORY &&
                     !(Result == PH_E_NOT_IMPLEMENTED &&
-                      Table->PilotTable->UseAes &&
-                      !Table->PilotTable->HardwareAes))) {
+                      Table->PilotTable->Flags.UseAes &&
+                      !Table->PilotTable->Flags.HardwareAes))) {
             //
             // Leave the mapping error in errno on POSIX. Embedding clients
             // control their own diagnostics, including on recompilation.
@@ -3719,7 +3719,7 @@ PhOnlineJitGetCudaSourceEx(
     }
 
     if (Table->PilotTable != NULL) {
-        if (Table->PilotTable->UseAes) {
+        if (Table->PilotTable->Flags.UseAes) {
             return PH_E_NOT_IMPLEMENTED;
         }
         Result = PhEstimatePilotCudaSourceBytes(Table->PilotTable,
@@ -3877,7 +3877,7 @@ PhOnlineJitGetCudaTableData(
         ULONG RemapWord;
 
         Pilot = Table->PilotTable;
-        if (Pilot->UseAes) {
+        if (Pilot->Flags.UseAes) {
             return PH_E_NOT_IMPLEMENTED;
         }
         if (!ARGUMENT_PRESENT(Pilot->Pilots) ||
@@ -4186,7 +4186,7 @@ PhOnlineJitGetCudaTableDescriptor(
 
     memset(Descriptor, 0, sizeof(*Descriptor));
     Descriptor->SizeOfStruct = sizeof(*Descriptor);
-    if (Table->PilotTable && Table->PilotTable->UseAes) {
+    if (Table->PilotTable && Table->PilotTable->Flags.UseAes) {
         return PH_E_NOT_IMPLEMENTED;
     }
     Descriptor->HashAbiVersion = PH_ONLINE_JIT_HASH_ABI_VERSION;
@@ -4318,7 +4318,7 @@ PhOnlineJitGetTableMetrics(
         Metrics->MaskFunctionId = 0u;
         Metrics->AssignedElementSizeInBytes = sizeof(uint8_t);
         Metrics->Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
-        if (Pilot->UseAes) {
+        if (Pilot->Flags.UseAes) {
             Metrics->Flags |= PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES;
         }
         Metrics->NumberOfKeys = Pilot->NumberOfKeys;

@@ -172,7 +172,7 @@ The high-level and JIT builders resolve an omitted `fast_range` from the other o
 
 : Layout selection in Python. {#tbl-python-layout-selection}
 
-The 32-bit `build_rawdog_jit_table` helper uses FastRange by default and accepts the same `fast_range=False` and `bipartite=True` choices. Older libraries without `PhOnlineRawdogCreateTable32Ex` support only classic sizing.
+The 32-bit `build_rawdog_jit_table` helper uses FastRange by default and accepts the same `fast_range=False` and `bipartite=True` choices. It requires [RawDog ABI version 3](../c-online-rawdog/index.qmd#sec-rawdog-abi) and passes the flags by reference. A version 3 library without `PhOnlineRawdogCreateTable32Ex` supports only classic sizing.
 
 Any bank ratio, an asymmetry preset or an explicit `cache_skew` value (including `False`) requires FastRange. Incompatible explicit requests, such as `fast_range=True` with `backend="llvm_jit"`, raise `ValueError`.
 

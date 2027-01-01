@@ -850,7 +850,7 @@ RawDogPilotTableless(
     _In_ const PH_PILOT_MPHF_TABLE *Table
     )
 {
-    return Table->UseAes != 0;
+    return Table->Flags.UseAes != 0;
 }
 
 #define RAWDOG_PILOT_MULTIPLIER 0x9E3779B97F4A7C15ULL
@@ -3732,7 +3732,7 @@ X64EmitPilotVector(
     // Each 64-bit lane handles one zero-extended or full-width key.
     //
 
-    if (Table->UseAes) {
+    if (Table->Flags.UseAes) {
         X64EmitPilotAesVector(Buf, Table, Width, Vaes);
     } else {
         X64EmitPilotLoad(Buf, Table->KeySizeInBytes, Width);
@@ -3792,7 +3792,7 @@ X64EmitPilotScalarBucket(
     _In_ BOOLEAN Scalar32
     )
 {
-    if (Table->UseAes) {
+    if (Table->Flags.UseAes) {
         //
         // Use legacy AES-NI here so that even hosts without OS AVX
         // state can run the scalar kernel. Round keys can be unaligned.
@@ -4212,7 +4212,7 @@ RawDogEmitPilotBatchEx(
     if (VectorWidth == 0 || VectorWidth > 16 ||
         (VectorWidth & (VectorWidth - 1)) ||
         (Table->KeySizeInBytes != 4 && Table->KeySizeInBytes != 8 &&
-         !(Table->UseAes && Table->KeySizeInBytes == 16)) ||
+         !(Table->Flags.UseAes && Table->KeySizeInBytes == 16)) ||
         Table->NumberOfKeys > UINT32_MAX || Table->TotalBuckets > UINT32_MAX) {
         return E_INVALIDARG;
     }
@@ -4223,22 +4223,22 @@ RawDogEmitPilotBatchEx(
     // vector path retains exact byte loads, even for one pilot.
     //
 
-    if (Table->UseAes) {
-        if (!Table->HardwareAes) {
+    if (Table->Flags.UseAes) {
+        if (!Table->Flags.HardwareAes) {
             return PH_E_NOT_IMPLEMENTED;
         }
         Isa = X64PilotAesIsa(Isa);
     }
-    Vaes = Table->UseAes && Isa >= PerfectHashJitMaxIsaAvx2 &&
+    Vaes = Table->Flags.UseAes && Isa >= PerfectHashJitMaxIsaAvx2 &&
            PhAesVaesAvailable();
     if (VectorWidth >= 8 && Isa == PerfectHashJitMaxIsaAvx512 &&
-        (!Table->UseAes || Vaes)) {
+        (!Table->Flags.UseAes || Vaes)) {
         Lanes = 8;
     } else if (VectorWidth >= 4 &&
                (Isa == PerfectHashJitMaxIsaAvx2 ||
                 Isa == PerfectHashJitMaxIsaAvx512)) {
         Lanes = 4;
-    } else if (Table->UseAes && VectorWidth >= 2 &&
+    } else if (Table->Flags.UseAes && VectorWidth >= 2 &&
                Isa == PerfectHashJitMaxIsaAvx) {
         Lanes = 2;
     }
@@ -4370,7 +4370,7 @@ RawDogEmitPilotBatchEx(
     X64_PILOT_BYTES(0xC3);                           // ret
 
     // AES tails read their key through R8. Keep their batch RET trailer.
-    if (!Table->UseAes && Table->KeySizeInBytes == sizeof(uint32_t)) {
+    if (!Table->Flags.UseAes && Table->KeySizeInBytes == sizeof(uint32_t)) {
         SIZE_T Offset;
         SIZE_T Limit;
 
@@ -5433,7 +5433,7 @@ A64EmitPilotBucket(
     _In_ const PH_PILOT_MPHF_TABLE *Table
     )
 {
-    if (Table->UseAes) {
+    if (Table->Flags.UseAes) {
         //
         // v24..v28 do not overlap the saved pairs or D32's d0.
         // AESE takes the whitening key before substitution. Fold
@@ -5527,7 +5527,7 @@ A64EmitPilotSve2Locate(
 {
     RawDogEmitU32(Buf, 0x25E21DA0u);  // whilelo p0.d, x13, x2
     RawDogEmitU32(Buf, 0x25024000u);  // and p0.b, p0/z, p0.b, p2.b
-    if (Table->UseAes) {
+    if (Table->Flags.UseAes) {
         //
         // p2 allows at most two keys. A predicated structure load
         // deinterleaves full pairs, even at the one-key tail. Shorter
@@ -5755,7 +5755,7 @@ A64EmitPilotSve2(
     SIZE_T Branch;
 
     RawDogEmitU32(Buf, 0xD280000Du);  // mov x13, #0x0
-    if (Table->UseAes) {
+    if (Table->Flags.UseAes) {
         //
         // AdvSIMD writes clear the upper bits of the corresponding
         // SVE registers. Limit both the predicates and the loop step
@@ -5993,7 +5993,7 @@ RawDogEmitPilotBatchEx(
     if (VectorWidth == 0 || VectorWidth > 16 ||
         (VectorWidth & (VectorWidth - 1)) ||
         (Table->KeySizeInBytes != 4 && Table->KeySizeInBytes != 8 &&
-         !(Table->UseAes && Table->KeySizeInBytes == 16)) ||
+         !(Table->Flags.UseAes && Table->KeySizeInBytes == 16)) ||
         Table->NumberOfKeys > UINT32_MAX) {
         return E_INVALIDARG;
     }
@@ -6017,8 +6017,8 @@ RawDogEmitPilotBatchEx(
     if (DeepPrefetch) {
         RawDogEmitU32(&Buffer, 0xAA0303F1u); // mov x17, x3 (scratch)
     }
-    if (Table->UseAes) {
-        if (!Table->HardwareAes) {
+    if (Table->Flags.UseAes) {
+        if (!Table->Flags.HardwareAes) {
             return PH_E_NOT_IMPLEMENTED;
         }
         A64EmitMovImm64(&Buffer, 3, (ULONG_PTR)&Table->AesKeys);
@@ -6070,7 +6070,7 @@ RawDogEmitPilotBatchEx(
         // pipeline. Both D32 entries share this check.
         //
 
-        if (Table->UseAes) {
+        if (Table->Flags.UseAes) {
             RawDogEmitU32(&Buffer, 0xF100045Fu); // cmp x2, #1
             Position = Buffer.Length;
             RawDogEmitU32(&Buffer, 0x54000001u); // b.ne Vector

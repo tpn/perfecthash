@@ -522,7 +522,6 @@ typedef struct _PH_STRING_VIEW {
 typedef const PH_STRING_VIEW *PCPH_STRING_VIEW;
 
 #define PH_STRING_MISS UINT32_MAX
-#define PH_STRING_CREATE_FLAG_AES 0x1u
 ```
 
 A `PH_STRING_VIEW` is a pointer and a byte count. Nothing is NUL-terminated and nothing needs padding. A view with `Length == 0` is the empty string, and its `Data` may be `NULL`. A view with `Data == NULL` and a nonzero `Length` is invalid.
@@ -530,6 +529,17 @@ A `PH_STRING_VIEW` is a pointer and a byte count. Nothing is NUL-terminated and 
 `PH_STRING_TABLE` is opaque. `PPH_STRING_TABLE` points to it and `PCPH_STRING_TABLE` points to a `const` one.
 
 ### Create and destroy {#sec-phstring-create}
+
+`PhStringCreateEx` takes a pointer to a four-byte `PH_STRING_CREATE_FLAGS` union. Rebuild clients that passed an integer and use the matching library. The union's `AsULong` and `AsLong` members span all 32 bits.
+
+| Field | Bits | Effect |
+|---|---|---|
+| `Aes` | 0 | Project windows of 16 bytes for keys at least that long. Shorter keys keep the default byte selection. |
+| `Unused` | 1–31 | Must be zero. |
+
+: Fields of `PH_STRING_CREATE_FLAGS`. {#tbl-phstring-flags}
+
+`IsValidPhStringCreateFlags` accepts a non-null pointer with zero unused bits. The create function also accepts `NULL` to select the defaults.
 
 ```c
 _Must_inspect_result_
@@ -546,7 +556,7 @@ PPH_STRING_TABLE
 PhStringCreateEx(
     _In_reads_opt_(Count) PCPH_STRING_VIEW Keys,
     _In_ size_t Count,
-    _In_ uint32_t Flags
+    _In_opt_ PCPH_STRING_CREATE_FLAGS Flags
     );
 
 void
@@ -559,14 +569,14 @@ PhStringDestroy(
 |---|---|---|---|---|
 | `Keys` | In | `Count` | Yes | Distinct byte strings. The table copies every byte, so the views and their data can be freed after the call. |
 | `Count` | In | | | Number of keys. |
-| `Flags` | In | | | In `PhStringCreateEx`, use zero for the default or `PH_STRING_CREATE_FLAG_AES` for AES windows. Other values return `NULL`. |
+| `Flags` | In | 1 | Yes | `PCPH_STRING_CREATE_FLAGS` in `PhStringCreateEx`. The call reads the flags during construction. |
 | `Table` | In | 1 | Yes (no-op) | Table to destroy. |
 
 : Create and destroy parameters. {#tbl-phstring-create}
 
 A key's ID is its zero-based position in `Keys`. Empty keys and keys with embedded zero bytes are valid.
 
-`PhStringCreateEx(Keys, Count, 0)` and `PhStringCreate(Keys, Count)` select up to eight byte offsets per length. For long names with shared prefixes, try `PhStringCreateEx(Keys, Count, PH_STRING_CREATE_FLAG_AES)`. It keeps the same selection below 16 bytes. For longer keys, starting at 16 bytes, it samples where keys differ and reads a 16-byte window there. If the differences span more than one window, it also reads the last 16 bytes. When these windows leave sample collisions, it folds the intervening blocks into the first window.
+`PhStringCreateEx(Keys, Count, NULL)`, a zeroed union and `PhStringCreate(Keys, Count)` all select up to eight byte offsets per length. For long names with shared prefixes, try [setting `Flags.Aes`](../../user-guide/strings-and-prefixes/index.qmd#sec-phstring-aes) and passing `&Flags`. Starting at 16 bytes, the builder samples where keys differ and reads a 16-byte window there. If the differences span more than one window, it also reads the last 16 bytes. When these windows leave sample collisions, it folds the intervening blocks into the first window.
 
 Each window uses two AES rounds with a software fallback. This is a noncryptographic projection. The table checks the original bytes on every candidate hit. Prefix probes use the stored length to locate the tail, even when the query continues past it. Benchmark both settings on your workload. A wider projection can reduce collision searches on misses and add work on hits.
 
@@ -575,6 +585,7 @@ Both constructors report failures as `NULL`.
 | Cause | Condition |
 |---|-----|
 | Duplicate key | Two keys are byte-for-byte equal. |
+| Invalid flags | `PhStringCreateEx` received a nonzero `Unused` field. |
 | Invalid view | A view has `Data == NULL` with a nonzero `Length`. |
 | Too many keys | More than `INT32_MAX` keys. |
 | Too many bytes | A key longer than `UINT32_MAX` bytes, or more than `UINT32_MAX` bytes of key data in total. |

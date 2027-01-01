@@ -68,22 +68,22 @@ as `PhStringFindBatch`. Use a separate output array with one result per
 query. The prefix filter skips lengths that cannot match, then the lookup
 checks the candidate bytes.
 
-## Long shared-prefix strings (`PH_STRING_CREATE_FLAG_AES`) {#sec-phstring-aes}
+## AES windows for long strings with shared prefixes {#sec-phstring-aes}
 
-By default, `PhStringCreate(Keys, Count)` (equivalent to `PhStringCreateEx(Keys, Count, 0)`) chooses up to eight discriminating byte offsets per key length. When a dictionary holds tens of thousands of long identifiers that share prefixes and suffixes, such as mangled C++ symbols, structured URLs, or deep file paths, eight single-byte offsets can leave thousands of projection collisions (`Excess` rows). Every probe that lands on a shared 32-bit code must scan that slot's candidate row range, even though full-byte comparison still prevents false hits.
+By default, `PhStringCreate(Keys, Count)` (equivalent to `PhStringCreateEx(Keys, Count, NULL)`) chooses up to eight discriminating byte offsets per key length. When a dictionary holds tens of thousands of long identifiers that share prefixes and suffixes, such as mangled C++ symbols, structured URLs, or deep file paths, eight single-byte offsets can leave thousands of projection collisions (`Excess` rows). Every probe that lands on a shared 32-bit code must scan that slot's candidate row range, even though full-byte comparison still prevents false hits.
 
-Pass `PH_STRING_CREATE_FLAG_AES` (`0x1u`) to [`PhStringCreateEx`](../../api/c-dict-and-string/index.qmd#sec-phstring-create) or the two-argument C++17 `PhString` constructor to project keys of 16 bytes or longer through [two pre-whitened AES rounds]{.ph-term-tip data-ph-tip="pilot-aes"}:
+Set `Aes` in a zeroed `PH_STRING_CREATE_FLAGS` union and pass its address to [`PhStringCreateEx`](../../api/c-dict-and-string/index.qmd#sec-phstring-create) or the two-argument C++17 `PhString` constructor to project keys of 16 bytes or longer through [two pre-whitened AES rounds]{.ph-term-tip data-ph-tip="pilot-aes"}.
 
 ::: {.panel-tabset}
 
 ### C
 
 ```c
-PPH_STRING_TABLE Symbols = PhStringCreateEx(
-    Keys,
-    Count,
-    PH_STRING_CREATE_FLAG_AES
-);
+PH_STRING_CREATE_FLAGS Flags = {0};
+PPH_STRING_TABLE Symbols;
+
+Flags.Aes = 1;
+Symbols = PhStringCreateEx(Keys, Count, &Flags);
 if (!Symbols) {
     return 1;
 }
@@ -96,7 +96,9 @@ PhStringDestroy(Symbols);
 ```cpp
 #include <PerfectHash/PhString.hpp>
 
-perfecthash::PhString Symbols(Keys, PH_STRING_CREATE_FLAG_AES);
+PH_STRING_CREATE_FLAGS Flags = {};
+Flags.Aes = 1;
+perfect_hash::PhString Symbols(Keys, &Flags);
 uint32_t Id = Symbols.Find({"_ZN4llvm12DenseMapBaseE", 23});
 ```
 
@@ -117,7 +119,7 @@ Length groups shorter than 16 bytes keep the default byte-offset selector unchan
 
 : Median construction and query times on two 50,000-symbol LLVM `_ZN...` corpora (`Excess` collision rows dropped from `3,615 -> 6` at `16–64 B` and `2,991 -> 0` at `65–256 B`). {#tbl-phstring-aes}
 
-Benchmark both `0` and `PH_STRING_CREATE_FLAG_AES` on your own corpus. Wider AES projections cut 95%-miss `PhStringFindBatch` latency by `2.02×` to `3.06×` and build time by `1.67×` to `7.20×` on those mangled symbol sets, whereas hit-heavy or multi-length prefix scans over 65-to-256-byte keys can pay extra projection work on older cores such as Broadwell Xeon.
+Benchmark both the default and `Flags.Aes = 1` on your own corpus. Wider AES projections cut 95%-miss `PhStringFindBatch` latency by `2.02×` to `3.06×` and build time by `1.67×` to `7.20×` on those mangled symbol sets, whereas hit-heavy or multi-length prefix scans over 65-to-256-byte keys can pay extra projection work on older cores such as Broadwell Xeon.
 
 ## Build and test the SDK and example
 

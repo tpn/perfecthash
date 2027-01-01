@@ -819,11 +819,11 @@ void CheckPilotAes(PH_ONLINE_JIT_CONTEXT *Context, const std::vector<Key> &Keys,
       Owner(Table, &PhOnlineJitReleaseTable);
   CheckPilotAesExports(Table);
   ASSERT_EQ(Table->PilotTable->KeySizeInBytes, sizeof(Key));
-  ASSERT_NE(Table->PilotTable->UseAes, 0u);
+  ASSERT_NE(Table->PilotTable->Flags.UseAes, 0u);
 
   // Force the software path on the same solved image before installing code.
-  const auto Hardware = Table->PilotTable->HardwareAes;
-  Table->PilotTable->HardwareAes = 0;
+  const auto Hardware = Table->PilotTable->Flags.HardwareAes;
+  Table->PilotTable->Flags.HardwareAes = 0;
   std::vector<uint32_t> Expected(Keys.size()), Actual(Keys.size());
   ASSERT_EQ(IndexBatch(Table, Keys.data(), Keys.size(), Expected.data()), S_OK);
   std::vector<bool> Seen(Keys.size());
@@ -852,7 +852,7 @@ void CheckPilotAes(PH_ONLINE_JIT_CONTEXT *Context, const std::vector<Key> &Keys,
                 Context, Table, PhOnlineJitBackendAuto, 0,
                 PhOnlineJitMaxIsaAuto, 0, nullptr, nullptr), S_OK);
   ASSERT_EQ(Table->PilotBatch, nullptr);
-  Table->PilotTable->HardwareAes = Hardware;
+  Table->PilotTable->Flags.HardwareAes = Hardware;
   const auto Check = [&] {
     ASSERT_EQ(IndexBatch(Table, nullptr, 0, nullptr), S_OK);
     for (size_t Count : {1u, 2u, 3u, 4u, 7u, 8u, 15u, 16u, 31u, 32u, 33u,
@@ -2867,13 +2867,14 @@ TEST(PerfectHashOnlineJitTests,
 
       // Also verify PhOnlineRawdogIndex32Batch direct wrapper.
       PH_ONLINE_RAWDOG_TABLE *raw_rd_table = nullptr;
-      uint32_t rd_flags = PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS |
-                          (no_assigned16 ? PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16 : 0u);
+      PH_ONLINE_RAWDOG_CREATE_FLAGS rd_flags = {};
+      rd_flags.SortKeys = 1;
+      rd_flags.NoAssigned16 = no_assigned16;
       ASSERT_GE(PhOnlineRawdogCreateTable32Ex(rd_ctx.get(),
                                               kRawdogHashes[h],
                                               keys.data(),
                                               keys.size(),
-                                              rd_flags,
+                                              &rd_flags,
                                               &raw_rd_table),
                 0);
       auto rd_table =
@@ -3084,13 +3085,14 @@ TEST_F(OnlinePageTests, SmallCompactPilotPagePolicy)
         ASSERT_EQ(PhOnlineJitCreateTable32Ex(Context, Hash, Keys, 4,
                                              Pilot | Policy, &Table), S_OK);
 #ifdef PH_LINUX
+        const auto Allocation = Table->PilotTable->Flags.DataAllocation;
         if (!Policy) {
-            EXPECT_EQ(Table->PilotTable->DataAllocation, PhPilotDataSeparate);
+            EXPECT_EQ(Allocation, PhPilotDataSeparate);
         } else if (Policy == Large && CanMapLarge(PageBytes)) {
-            EXPECT_EQ(Table->PilotTable->DataAllocation, PhPilotDataVirtual);
+            EXPECT_EQ(Allocation, PhPilotDataVirtual);
 #ifdef MADV_NOHUGEPAGE
         } else if (Policy == Disable) {
-            EXPECT_NE(Table->PilotTable->DataAllocation, PhPilotDataSeparate);
+            EXPECT_NE(Allocation, PhPilotDataSeparate);
 #endif
         }
 #endif
@@ -3275,11 +3277,11 @@ TEST_F(OnlinePageTests, CompactPilotImportAtLargePageThreshold)
     ASSERT_EQ(PhOnlineJitImportCompactPilot(&Descriptor, Data.data(),
                                            Data.size(), &Table), S_OK);
 #ifdef PH_LINUX
-    ASSERT_NE(Table->PilotTable->DataAllocation, PhPilotDataSeparate);
+    ASSERT_NE(Table->PilotTable->Flags.DataAllocation, PhPilotDataSeparate);
     if (CanMapLarge(Data.size())) {
-        EXPECT_EQ(Table->PilotTable->DataAllocation, PhPilotDataVirtual);
+        EXPECT_EQ(Table->PilotTable->Flags.DataAllocation, PhPilotDataVirtual);
     }
-    if (Table->PilotTable->DataAllocation == PhPilotDataVirtual) {
+    if (Table->PilotTable->Flags.DataAllocation == PhPilotDataVirtual) {
         EXPECT_EQ(reinterpret_cast<uintptr_t>(Table->PilotTable->Pilots) %
                       PageBytes, 0u);
     }
@@ -5266,16 +5268,16 @@ TEST(PerfectHashOnlineJitTests, BipartiteAndFastRangeRawDogAllWidthsAndIsasExact
 
         // Verify direct PhOnlineRawdogCreateTable32Ex parity as well.
         PH_ONLINE_RAWDOG_TABLE *raw_rd_table = nullptr;
-        uint32_t rd_flags =
-            PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS |
-            (fast_range ? PH_ONLINE_RAWDOG_CREATE_FLAG_FASTRANGE
-                        : PH_ONLINE_RAWDOG_CREATE_FLAG_BIPARTITE) |
-            (no_assigned16 ? PH_ONLINE_RAWDOG_CREATE_FLAG_NO_ASSIGNED16 : 0u);
+        PH_ONLINE_RAWDOG_CREATE_FLAGS rd_flags = {};
+        rd_flags.SortKeys = 1;
+        rd_flags.FastRange = fast_range;
+        rd_flags.Bipartite = !fast_range;
+        rd_flags.NoAssigned16 = no_assigned16;
         ASSERT_GE(PhOnlineRawdogCreateTable32Ex(rd_ctx.get(),
                                                 kRawdogHashes[h],
                                                 keys.data(),
                                                 keys.size(),
-                                                rd_flags,
+                                                &rd_flags,
                                                 &raw_rd_table),
                   0);
         auto rd_table =
@@ -7127,8 +7129,71 @@ TEST(PerfectHashOnlineJitTests, Downsized64BatchAndPrefetchOddTailsParity) {
   }
 }
 
+TEST(PerfectHashOnlineJitTests, RawdogCreateFlags) {
+  PH_ONLINE_RAWDOG_CONTEXT *Raw = nullptr;
+  ASSERT_EQ(PhOnlineRawdogOpen(&Raw), S_OK);
+  std::unique_ptr<PH_ONLINE_RAWDOG_CONTEXT, decltype(&PhOnlineRawdogClose)>
+      Context(Raw, &PhOnlineRawdogClose);
+  const std::array<uint32_t, 8> Keys = {19, 17, 13, 11, 7, 5, 3, 1};
+  PH_ONLINE_RAWDOG_CREATE_FLAGS Flags = {};
+
+  auto Create = [&](PCPH_ONLINE_RAWDOG_CREATE_FLAGS Options,
+                    PH_ONLINE_RAWDOG_TABLE **Table) {
+    return PhOnlineRawdogCreateTable32Ex(
+        Context.get(), PhOnlineRawdogHashMultiplyShiftR, Keys.data(),
+        Keys.size(), Options, Table);
+  };
+  auto CheckOrder = [&](PCPH_ONLINE_RAWDOG_CREATE_FLAGS Options,
+                        uint32_t Expected) {
+    PH_ONLINE_RAWDOG_TABLE *Table = nullptr;
+    uint32_t Index = UINT32_MAX;
+    ASSERT_EQ(Create(Options, &Table), S_OK);
+    EXPECT_EQ(PhOnlineRawdogIndex32(Table, Keys.front(), &Index), S_OK);
+    EXPECT_EQ(Index, Expected);
+
+    auto Rejected = Table;
+    EXPECT_EQ(PhOnlineRawdogCreateTable32Ex(
+                  Context.get(), PhOnlineRawdogHashMultiplyShiftR,
+                  Keys.data(), 0, Options, &Rejected),
+              E_INVALIDARG);
+    EXPECT_EQ(Rejected, nullptr);
+    PhOnlineRawdogReleaseTable(Table);
+  };
+  auto Reject = [&]() {
+    PH_ONLINE_RAWDOG_TABLE *Table = nullptr;
+    EXPECT_FALSE(IsValidPhOnlineRawdogCreateFlags(&Flags));
+    EXPECT_EQ(Create(&Flags, &Table), E_INVALIDARG);
+    EXPECT_EQ(Table, nullptr);
+    PhOnlineRawdogReleaseTable(Table);
+  };
+
+  EXPECT_FALSE(IsValidPhOnlineRawdogCreateFlags(nullptr));
+  EXPECT_TRUE(IsValidPhOnlineRawdogCreateFlags(&Flags));
+  CheckOrder(nullptr, 7u);
+  CheckOrder(&Flags, 7u);
+  Flags.PreserveKeyOrder = 1;
+  CheckOrder(&Flags, 0u);
+
+  Flags.SortKeys = 1;
+  Reject();
+  Flags.KeysAreSorted = 1;
+  Reject();
+  Flags.SortKeys = 0;
+  Reject();
+  Flags.PreserveKeyOrder = 0;
+  Flags.SortKeys = 1;
+  Reject();
+
+  Flags = {};
+  Flags.Unused = 1;
+  Reject();
+  Flags.AsULong = 0x80000000u;
+  Reject();
+}
+
 TEST(PerfectHashOnlineJitTests, HashAbiVersionAndMetricsHashIdConsistency) {
   EXPECT_EQ(PhOnlineJitGetHashAbiVersion(), PH_ONLINE_JIT_HASH_ABI_VERSION);
+  EXPECT_EQ(PH_ONLINE_RAWDOG_HASH_ABI_VERSION, 3u);
   EXPECT_EQ(PhOnlineRawdogGetHashAbiVersion(),
             PH_ONLINE_RAWDOG_HASH_ABI_VERSION);
 
@@ -7547,6 +7612,9 @@ TEST(PerfectHashOnlineJitTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
   auto rd_ctx =
       std::unique_ptr<PH_ONLINE_RAWDOG_CONTEXT, decltype(&PhOnlineRawdogClose)>(
           raw_rd, &PhOnlineRawdogClose);
+  PH_ONLINE_RAWDOG_CREATE_FLAGS rd_flags = {};
+  rd_flags.SortKeys = 1;
+  rd_flags.DisableOddSeeds = 1;
   for (auto rd_hash : {PhOnlineRawdogHashMulshrolate2RX,
                        PhOnlineRawdogHashXorShiftMultiplyRX}) {
     PH_ONLINE_RAWDOG_TABLE *raw_rd_tbl = nullptr;
@@ -7555,8 +7623,7 @@ TEST(PerfectHashOnlineJitTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
                   rd_hash,
                   keys.data(),
                   keys.size(),
-                  PH_ONLINE_RAWDOG_CREATE_FLAG_SORT_KEYS |
-                      PH_ONLINE_RAWDOG_CREATE_FLAG_DISABLE_ODD_SEEDS,
+                  &rd_flags,
                   &raw_rd_tbl),
               0);
     auto rd_tbl = std::unique_ptr<PH_ONLINE_RAWDOG_TABLE,
