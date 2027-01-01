@@ -579,19 +579,23 @@ def _check_cnf(
     *,
     added: Set[str] = frozenset(),
     audit: bool = False,
+    flag_exempt: Set[str] = cnf.FLAG_EXEMPT,
 ) -> CheckResult:
     details: list[str] = []
     count = 0
     for rel in rel_paths:
-        if not audit and not (
-            cnf.is_source(rel) and cnf.is_strict(rel, added=rel in added)
-        ):
+        if not audit and not cnf.is_source(rel):
+            continue
+        strict = audit or cnf.is_strict(rel, added=rel in added)
+        check_flags = rel not in flag_exempt
+        if not strict and not check_flags:
             continue
         raw = read_bytes(rel)
         if raw is None:
             raise ValueError(f"Cannot read CNF source: {rel}")
         count += 1
-        for issue in cnf.check_source(raw.decode("utf-8", errors="replace")):
+        text = raw.decode("utf-8", errors="replace")
+        for issue in cnf.check_source(text, strict=strict, check_flags=check_flags):
             details.append(f"{rel}:{issue.line}: [{issue.rule}] {issue.message}")
     return CheckResult(
         name="cnf",
@@ -606,22 +610,27 @@ def run_cnf(paths: Sequence[Path] | None = None) -> CheckResult:
     repo = resolve_repo_root()
     if paths:
         sources = set()
+        flag_exempt = set()
         for target in paths:
             root = target.resolve()
             # Match exclusions within the target checkout, never against
             # unrelated ancestors of an external file or directory.
-            base = repo
-            if not root.is_relative_to(repo):
-                base = next(
-                    (p for p in (root, *root.parents) if _is_repo_root(p)),
-                    root if root.is_dir() else root.parent,
-                )
+            base = next(
+                (p for p in (root, *root.parents) if _is_repo_root(p)),
+                root if root.is_dir() else root.parent,
+            )
             for source in cnf.sources(root, base):
                 rel = source.relative_to(base).as_posix()
                 if cnf.is_source(rel):
-                    sources.add(rel if base == repo else source.as_posix())
+                    path = rel if base == repo else source.as_posix()
+                    sources.add(path)
+                    if rel in cnf.FLAG_EXEMPT:
+                        flag_exempt.add(path)
         return _check_cnf(
-            sorted(sources), lambda rel: (repo / rel).read_bytes(), audit=True
+            sorted(sources),
+            lambda path: (repo / path).read_bytes(),
+            audit=True,
+            flag_exempt=flag_exempt,
         )
     if not _is_repo_root(repo):
         raise ValueError("Pass explicit PATHS outside a PerfectHash checkout")

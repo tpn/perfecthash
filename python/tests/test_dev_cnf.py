@@ -115,6 +115,63 @@ int *Values = (int[]) { 1, 2 };
     assert cnf.check_source(BANNER + source) == []
 
 
+def test_flag_bitfield_union() -> None:
+    source = BANNER + (
+        "#define PH_FOO_CREATE_FLAG_BAR (1u << 0)\n"
+        "#define PH_FOO_FLAG_BAZ 0x00000001\n"
+        "#define PH_SCOPE_FLAG_SYNTHETIC 16u\n"
+        "  # define\tA2_FLAG_3 \\\n"
+        "    (1UL << 3)\n"
+        "#define PH_FOO_FLAG_ALIAS SOME_OTHER_MASK\n"
+    )
+    expected = [
+        cnf.Violation(
+            line,
+            "flag-bitfield-union",
+            "Define flags with a typedef union bitfield instead of #define",
+        )
+        for line in (5, 6, 7, 8, 10)
+    ]
+    assert cnf.check_source(source) == expected
+    assert cnf.check_source("\ufeff" + source.replace("\n", "\r\n")) == expected
+    mixed = cnf.check_source("int Value;\n#define PH_FLAG_TEST 1u")
+    assert [(v.line, v.rule) for v in mixed] == [
+        (1, "file-banner"),
+        (2, "flag-bitfield-union"),
+    ]
+
+
+def test_flag_macro_tokens() -> None:
+    source = r"""
+#define SET_FLAG_AND_RETURN_IF_EQUAL(Name) (Name)
+#define PH_FLAG_TEST( \
+    Name) (Name)
+#define PH_FLAGS_ALL 0xff
+#define PH_FLAG_Mixed 1
+#define _PH_FLAG_PRIVATE 2
+#define PH_FLAG_ 4
+const char *Text = "\" #define PH_FLAG_TEXT 8";
+const char *More = "continued \
+#define PH_FLAG_MORE 16";
+// continued \
+#define PH_FLAG_COMMENT 32
+/*
+#define PH_FLAG_BLOCK 64
+*/
+#define PH_FLAG_REAL/**/(1u << 7)
+#/**/define/**/PH_FL\
+AG_SPLIT 256
+// Splice only once. \\
+
+#define PH_FLAG_NEXT 512
+#define PH_FLAG_"text"
+"""
+    flags = [
+        v for v in cnf.check_source(BANNER + source) if v.rule == "flag-bitfield-union"
+    ]
+    assert [v.line for v in flags] == [21, 22, 26]
+
+
 def test_conditional_do_while_tails() -> None:
     source = """
 do {
@@ -179,6 +236,48 @@ def _commit(repo: Path) -> None:
 
 def _cnf(report: lint.LintReport) -> lint.CheckResult:
     return next(check for check in report.checks if check.name == "cnf")
+
+
+def test_flag_policy_in_all_lint_modes(tmp_path: Path) -> None:
+    _git(tmp_path, "init")
+    legacy = "src/PerfectHash/Graph.h"
+    assert not cnf.is_strict(legacy)
+    targets = [
+        legacy,
+        "src/PerfectHash/ExtractArg.c",
+        "tests/Other/Test.c",
+        "include/Other/PerfectHashCompat.h",
+        "sdk/Client.c",
+        "install/Tool.c",
+        "src/build-tools/Options.h",
+    ]
+    ignored = [
+        "include/PerfectHash/PerfectHashCompat.h",
+        "src/PerfectHash/PerfectHashCompatPrivate.h",
+        "include/PerfectHash/PerfectHashErrors.h",
+        "examples/Example.c",
+        "src/vendor/Library.h",
+        "src/Example_RawCString.h",
+    ]
+    for rel in targets + ignored:
+        _write(tmp_path, rel, BANNER)
+    _commit(tmp_path)
+    assert lint.run_lint(tmp_path).ok
+    for rel in targets + ignored:
+        # A missing banner on a legacy file must still be tolerated.
+        prefix = "" if rel == legacy else BANNER
+        _write(tmp_path, rel, prefix + "#define PH_FLAG_BAD 16u\n")
+    _git(tmp_path, "add", ".")
+    full = lint.run_lint(tmp_path)
+    paths = lint.run_lint(tmp_path, paths=[tmp_path])
+    for rel in targets:
+        _write(tmp_path, rel, CLEAN)
+    assert lint.run_lint(tmp_path).ok
+    for report in (full, paths, lint.run_lint(tmp_path, staged=True)):
+        assert not report.ok
+        assert len(_cnf(report).details) == len(targets)
+        assert {d.split(":")[0] for d in _cnf(report).details} == set(targets)
+        assert all("[flag-bitfield-union]" in d for d in _cnf(report).details)
 
 
 def test_pre_commit_reads_new_sources_from_index(tmp_path: Path) -> None:
@@ -287,7 +386,7 @@ def test_checkout_policy(monkeypatch: pytest.MonkeyPatch) -> None:
         assert path.is_file(), f"Remove deleted file {rel} from the CNF legacy list"
         text = path.read_bytes().decode("utf-8", errors="replace")
         assert cnf.check_source(
-            text
+            text, check_flags=False
         ), f"Remove clean file {rel} from the CNF legacy list"
 
 
@@ -344,6 +443,26 @@ def test_target_source_directory_without_git(
     _write(tmp_path, "src/target/Platform.h", "int Bad;\n")
     _write(tmp_path, "src/build-debug/CMakeFiles/CompilerIdC.c", "int Probe;\n")
     _write(tmp_path, "src/.venv/include/Library.h", "int Library;\n")
+    _write(
+        tmp_path,
+        "build/_deps/googletest-src/include/gtest/internal/gtest-port.h",
+        '#define GTEST_FLAG_PREFIX_ "gtest_"\n',
+    )
+    for prefix in (
+        "install",
+        ".perfecthash-prefix",
+        "sdk",
+        "build/install",
+        "build/prefix",
+        "build/python-prefix",
+        "build-cpu/python-prefix",
+        "out/release/example/full/linux/install",
+    ):
+        _write(
+            tmp_path,
+            f"{prefix}/include/PerfectHash/PerfectHashCompat.h",
+            "#define FILE_FLAG_BACKUP_SEMANTICS 0x02000000\n",
+        )
     monkeypatch.setenv("PATH", "")
     for result in (lint.run_cnf(), lint.run_cnf([tmp_path / "src"])):
         assert not result.ok
@@ -359,6 +478,20 @@ def test_external_audit_ignores_ancestor_names(tmp_path: Path) -> None:
         assert "Example.c:1: [file-banner]" in result.details[0]
 
 
+def test_overlapping_external_audits(tmp_path: Path) -> None:
+    example = _write(tmp_path, "examples/Example.c", "int Value;\n")
+    compat = _write(
+        tmp_path,
+        "include/PerfectHash/PerfectHashCompat.h",
+        BANNER + "#define OS_FLAG_X 1",
+    )
+    targets = [tmp_path, example, compat]
+    result = lint.run_cnf(targets)
+    assert result == lint.run_cnf(targets[::-1])
+    assert len(result.details) == 1
+    assert "Example.c:1: [file-banner]" in result.details[0]
+
+
 def test_shared_do_close_before_alternative_tails() -> None:
     source = """
 do { Run(); }
@@ -371,12 +504,23 @@ while (Next());
     assert cnf.check_source(BANNER + source) == []
 
 
-def test_other_checkout_exclusions(tmp_path: Path) -> None:
+@pytest.mark.parametrize("nested", [False, True])
+def test_other_checkout_exclusions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nested: bool
+) -> None:
+    if nested:
+        _write(tmp_path, "pyproject.toml", "")
+        _write(tmp_path, "LICENSE", "")
+        _write(tmp_path, "include/PerfectHash/Example.h", CLEAN)
+        monkeypatch.setenv("PERFECTHASH_REPO_ROOT", str(tmp_path))
     root = tmp_path / "vendor" / "other"
     _write(root, "pyproject.toml", "")
     _write(root, "LICENSE", "")
     _write(root, "include/PerfectHash/PerfectHashEvents.h", "generated")
     _write(root, "include/PerfectHash/debugbreak.h", "vendored")
+    _write(
+        root, "include/PerfectHash/PerfectHashCompat.h", BANNER + "#define OS_FLAG_X 1"
+    )
     _write(root, "examples/sqlite-online-jit/sqlite/sqlite3.c", "vendored")
     _write(root, "src/New.h", "int Value;")
     result = lint.run_cnf([root])
