@@ -433,6 +433,68 @@ PhOnlineJitCreateTable64Ex(
     );
 
 //
+// Supply one arbitrary uint32_t per strictly increasing input key.
+// The CPU solver borrows Values during creation. Set MaxConcurrency
+// to one and specify KEYS_ARE_SORTED | FASTRANGE. Best-graph search,
+// CUDA_SOLVE and COMPACT_PILOT are unavailable. A 64-bit key set must
+// downsize to 32 bits. Index and compiled functions still return ranks.
+// PhOnlineJitReleaseTable releases both ranks and output labels.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitCreateTable32WithOutputs32(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    const uint32_t *Keys,
+    uint64_t NumberOfKeys,
+    uint32_t Flags,
+    const uint32_t *Values,
+    PH_ONLINE_JIT_TABLE **TablePointer
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitCreateTable64WithOutputs32(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    const uint64_t *Keys,
+    uint64_t NumberOfKeys,
+    uint32_t Flags,
+    const uint32_t *Values,
+    PH_ONLINE_JIT_TABLE **TablePointer
+    );
+
+//
+// Unchecked lookup for known members only. Key is the original key
+// (zero-extended for a 32-bit table). Every output value is legal,
+// including repeats, zero and UINT32_MAX. Success does not prove
+// membership.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetOutput32(
+    PH_ONLINE_JIT_TABLE *Table,
+    uint64_t Key,
+    uint32_t *Value
+    );
+
+//
+// Borrow Count read-only labels, one per vertex, until table release.
+// Add the labels at the two absolute FastRange vertices modulo 2^32.
+// Do not apply the rank mask or free the returned pointer.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetOutputLabels32(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint32_t **Labels,
+    size_t *Count
+    );
+
+//
 // Wide keys use numeric limbs, least significant word first. Extract
 // Mask.Low, then Mask.High in increasing bit order. LowBits is the
 // population count of Mask.Low. With a nonzero Seed and zero masks,
