@@ -1235,6 +1235,117 @@ CHRONOLOGY: list[dict[str, Any]] = [
         ),
     },
     {
+        "id": "rank9_poppy",
+        "era": "era2",
+        "year": 2008,
+        "year_display": "2008 / 2013",
+        "short_label": "rank9 & POPPY Bitvectors",
+        "title": (
+            "Interleaved Rank/Select Bitvectors: Broadword rank9 & Cache-Centric POPPY"
+        ),
+        "authors": (
+            "Sebastiano Vigna (2008); Dong Zhou, David G. Andersen, Michael Kaminsky"
+            " (2013)"
+        ),
+        "venue": "WEA 2008 (LNCS 5038) & SEA 2013 (LNCS 7933)",
+        "topic": "retrieval",
+        "topic_label": "Static Retrieval & AMQ Filters",
+        "contract": "c1_slot",
+        "contract_label": "Bitvector Rank -> Dense [0, N)",
+        "paper_id": "rank9_08",
+        "citations": [
+            {
+                "paper_id": "rank9_08",
+                "page": 3,
+                "label": "Vigna 2008 (p. 3 · §3 Two-Word Interleaved rank9)",
+            },
+            {
+                "paper_id": "rank9_08",
+                "page": 9,
+                "label": "Vigna 2008 (p. 9 · 64-Bit Elias-Fano Sequences)",
+            },
+            {
+                "paper_id": "poppy13",
+                "page": 3,
+                "label": "Zhou et al. 2013 (p. 3 · Table 1 Basic Block Survey)",
+            },
+            {
+                "paper_id": "poppy13",
+                "page": 9,
+                "label": "Zhou et al. 2013 (p. 9 · §3.3 Cache-Line POPPY 3.2%)",
+            },
+        ],
+        "repos": [
+            {
+                "label": "vigna/Sux4J (Rank9 & Select9)",
+                "url": "https://github.com/vigna/Sux4J",
+            },
+            {
+                "label": "vigna/sux-rs (Rank9)",
+                "url": "https://github.com/vigna/sux-rs",
+            },
+            {
+                "label": "efficient/rankselect (POPPY)",
+                "url": "https://github.com/efficient/rankselect",
+            },
+        ],
+        "builds_upon": ["bloom70", "cmph_bmz05"],
+        "summary_html": (
+            f"<p>{tip('rank-select', 'Rank and select bitvectors')} turn a sparse"
+            " 1-bit presence bitmap into a dense <code>[0, N)</code> array index in"
+            " <code>O(1)</code> time without allocating 32-bit offsets for empty"
+            f" slots. In {pdf('rank9_08', 3, 'WEA 2008')}, Vigna replaced 32-bit"
+            f" lookup tables with 64-bit {tip('broadword-swar', 'broadword')}"
+            " sideways addition and paired every eight 64-bit bitmap words with two"
+            " interleaved count words (a 64-bit base count followed by seven packed"
+            " 9-bit sub-block offsets, <code>+25%</code> space ="
+            " <code>1.25 bits/slot</code>), alongside <code>select9</code> and"
+            f" 64-bit {tip('elias-fano', 'Elias-Fano')} monotone sequences. In"
+            f" {pdf('poppy13', 9, 'SEA 2013')}, Zhou, Andersen and Kaminsky aligned"
+            " basic blocks to 64-byte cache lines and combined a cache-resident"
+            " 64-bit L1 index with interleaved 32-bit L2 and 10-bit delta counts"
+            " plus hardware <code>POPCNT</code>, shrinking rank overhead to"
+            " <code>3.2%</code> (<code>1.032 bits/slot</code>) and"
+            " <code>cs-poppy</code> select overhead to <code>0.39%</code>.</p>"
+            "<p><strong>Where rank bitmaps shine and where they hit a wall:</strong>"
+            " Key density sets the crossover. Over an <code>O(N)</code> non-minimal"
+            " MPHF occupancy bitarray (<code>BDZ</code>, <code>BBHash</code>),"
+            " interleaved <code>rank1</code> compresses <code>M &gt; N</code> slots"
+            " down to <code>[0, N)</code> in <code>O(N)</code> bits. Over a raw"
+            " integer key domain with <code>p</code> varying bit positions, a"
+            " presence-and-rank bitmap uses ~1.03 to 1.33 bits per <code>2^p</code>"
+            " universe slot (<code>24x</code> smaller than a 32-bit direct lookup"
+            " array when <code>2^p</code> is small or dense). Sparse keys break that"
+            " scaling: indexing all 32-bit integers takes ~530 to 683 MiB even for"
+            " <code>N = 10,000</code> keys, whereas <code>CompactPilot</code> stays"
+            " at <code>~3.3 KiB</code>.</p>"
+        ),
+        "code_sample": {
+            "title": (
+                "Vigna rank9 Branchless Two-Level Rank Evaluation (WEA 2008, p. 4)"
+            ),
+            "lang_badge": (
+                "C11 · 512-bit basic block + 2 interleaved count words (+25% space)"
+            ),
+            "code": (
+                "static inline uint64_t rank9_query( /* 0 <= pos < num_bits */\n"
+                "    const uint64_t *bits,\n"
+                "    const uint64_t *counts,\n"
+                "    uint64_t pos)\n"
+                "{\n"
+                "    const uint64_t word = pos >> 6;\n"
+                "    const uint64_t block = (word >> 3) << 1;\n"
+                "    const uint64_t t = (word & 7ULL) - 1ULL;\n"
+                "    const uint64_t shift = (t + ((t >> 60) & 8ULL)) * 9ULL;\n"
+                "    const uint64_t mask = (1ULL << (pos & 63ULL)) - 1ULL;\n"
+                "    return counts[block]\n"
+                "         + ((counts[block + 1] >> shift) & 0x1FFULL)\n"
+                "         + (uint64_t)__builtin_popcountll(bits[word] & mask);\n"
+                "}"
+            ),
+        },
+    },
+    {
         "id": "chd09",
         "era": "era2",
         "year": 2009,
@@ -1401,7 +1512,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             },
             {"label": "vigna/sux-rs", "url": "https://github.com/vigna/sux-rs"},
         ],
-        "builds_upon": ["mwhc96"],
+        "builds_upon": ["mwhc96", "rank9_poppy"],
         "summary_html": (
             f"<p>A {tip('mmphf', 'monotone minimal perfect hash')} returns each key's"
             " position in sorted order. Belazzougui and colleagues group consecutive"
@@ -1958,7 +2069,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "url": "https://github.com/vigna/sux-rs",
             },
         ],
-        "builds_upon": ["mwhc96", "bloomier04", "peeling14"],
+        "builds_upon": ["mwhc96", "bloomier04", "rank9_poppy", "peeling14"],
         "perfecthash_links": [
             {
                 "label": "Why We Chose Peeling + Pilots Over Gaussian Solvers",
@@ -2035,7 +2146,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "repos": [
             {"label": "rizkg/BBHash", "url": "https://github.com/rizkg/BBHash"},
         ],
-        "builds_upon": ["carter79"],
+        "builds_upon": ["carter79", "rank9_poppy"],
         "summary_html": (
             "<p>A refreshingly simple parallel C++ MPHF widely adopted in"
             " bioinformatics <code>k</code>-mer tools: hash <code>N</code> keys into a"
@@ -2262,7 +2373,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "url": "https://github.com/vigna/sux",
             },
         ],
-        "builds_upon": ["splitmix14", "fastrange19"],
+        "builds_upon": ["rank9_poppy", "splitmix14", "fastrange19"],
         "summary_html": (
             "<p>Shattered the longstanding ~2.0-bit barrier, reaching <strong>1.56"
             f" {tip('bpk', 'bits/key')}</strong> (within 8% of <code>1.4427 bpk</code>)"

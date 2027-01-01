@@ -685,6 +685,25 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
             " factor without huge displacement pilots.</p>"
         ),
     },
+    "rank-select": {
+        "eyebrow": "Succinct Bitvector Primitive · Bitset -> Dense [0, N) Index",
+        "title": "Interleaved Rank & Select Bitvectors (rank9 / POPPY)",
+        "html": (
+            "<p>On an uncompressed bit array <code>B[0..U)</code> containing"
+            " <code>N</code> ones, <code>rank1(x)</code> counts how many ones appear"
+            " strictly before position <code>x</code> (mapping every set bit to a"
+            " unique dense index in <code>[0, N)</code>), while"
+            " <code>select1(r)</code> locates the <code>r</code>-th set"
+            " bit.</p><p>Interleaving cumulative prefix popcounts in two-word or"
+            " cache-line-aligned headers (<code>rank9</code> at +25% space,"
+            " <code>POPPY</code> at +3.2% space) evaluates <code>rank1(x)</code> in"
+            " constant time via hardware <code>POPCNT</code>. Over an"
+            " <code>O(N)</code> non-minimal MPHF occupancy array (<code>BDZ</code>,"
+            " <code>BBHash</code>) this costs <code>O(N)</code> bits; over a raw"
+            " <code>2^p</code> key-span bitmap it costs <code>O(2^p)</code> bits"
+            " regardless of <code>N</code>.</p>"
+        ),
+    },
     "elias-fano": {
         "eyebrow": "Succinct Data Structure · Monotone Integer Array",
         "title": "Elias-Fano Monotone Representation",

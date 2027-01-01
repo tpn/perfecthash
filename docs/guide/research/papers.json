@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "pdfs_repository": "tpn/pdfs",
-  "pdfs_commit": "5b5b20a8d94c82d71b59759c8a7de0c40e87d207",
+  "pdfs_commit": "bc831e8e9611abef2f1f9718eaf461c4c1b394d2",
   "pdfjs": {
     "version": "6.4.299",
     "url": "https://github.com/mozilla/pdf.js/releases/download/v6.4.299/pdfjs-6.4.299-dist.zip",
@@ -217,6 +217,14 @@
       "bytes": 169593,
       "pages": 13
     },
+    "rank9_08": {
+      "id": "rank9_08",
+      "year": 2008,
+      "pdfs_repo_path": "Broadword Implementation of Rank-Select Queries (Nov 19, 2014).pdf",
+      "sha256": "26d47f05c742edf3a460c09cdc7a29bc1b9e0f9ff686ded7ed4336428b51642e",
+      "bytes": 165293,
+      "pages": 15
+    },
     "chd09": {
       "id": "chd09",
       "year": 2009,
@@ -256,6 +264,14 @@
       "sha256": "b246371bda0145f425520adb592ade880f39c7d630cc0094e05aa491a39481ac",
       "bytes": 497679,
       "pages": 91
+    },
+    "poppy13": {
+      "id": "poppy13",
+      "year": 2013,
+      "pdfs_repo_path": "Perfect Hashing/2013 - Space-Efficient, High-Performance Rank and Select Structures on Uncompressed Bit Sequences (zhou-sea2013).pdf",
+      "sha256": "a35a2c48b93a3f02e3b03356f469b88d082c2b71c869bcb39ff6e3762a59aaf7",
+      "bytes": 1707895,
+      "pages": 12
     },
     "peeling14": {
       "id": "peeling14",

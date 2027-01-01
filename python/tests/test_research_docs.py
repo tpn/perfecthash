@@ -79,8 +79,8 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
     assert json.loads(js_payload) == catalog
 
     papers = catalog["papers"]
-    assert len(papers) == 107
-    assert len(catalog["chronology"]) == 52
+    assert len(papers) == 109
+    assert len(catalog["chronology"]) == 53
     assert len(catalog["foundations"]) == 6
     assert len(catalog["novel_categories"]) == 2
     assert Counter(c["category_id"] for c in catalog["novel"]) == {
@@ -124,9 +124,15 @@ def test_research_catalog_parity_and_lineage_integrity() -> None:
     # Verify OpenAlex citation metadata and single-cell SOTA benchmark structure
     citations = {i["id"]: i["citation_info"] for i in catalog["chronology"]}
     assert Counter(c["kind"] for c in citations.values()) == {
-        "group": 26,
+        "group": 27,
         "openalex": 24,
         "versioned": 2,
+    }
+    assert {
+        w["bibtex_key"]: w["openalex_id"] for w in citations["rank9_poppy"]["works"]
+    } == {
+        "vigna2008rank9": "W17958277",
+        "zhou2013poppy": "W1551498417",
     }
     for info in citations.values():
         if info["kind"] in {"group", "versioned"}:
