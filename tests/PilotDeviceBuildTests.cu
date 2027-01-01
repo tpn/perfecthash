@@ -19,6 +19,10 @@ Abstract:
 #include <cstdio>
 #include <cstdlib>
 
+#define PH_PILOT_COMPACTION_TEST
+#include "../src/PerfectHashCuda/PilotMphfCuda.cu"
+#undef PH_PILOT_COMPACTION_TEST
+
 namespace {
 
 #define REQUIRE(Condition)                                                  \
@@ -73,7 +77,8 @@ Verify(
     uint32_t Count,
     const KeyType *Ordered,
     const uint32_t *Rows,
-    uint32_t *Seen
+    uint32_t *Seen,
+    uint32_t *Occupied
     )
 {
     uint32_t Index = blockIdx.x * blockDim.x + threadIdx.x;
@@ -81,6 +86,7 @@ Verify(
     if (Index < Count) {
         uint32_t Slot = View.lookup(Keys[Index]);
         uint32_t Row = UINT32_MAX;
+        uint32_t Raw;
 
         if (Slot >= Count || (Rows && Rows[Slot] != Index) ||
             (Ordered && Ordered[Slot] != Keys[Index]) ||
@@ -100,6 +106,59 @@ Verify(
                     __trap();
                 }
             }
+        }
+
+        //
+        // Widen the lookup limit to bypass the remap and recover raw
+        // occupancy from the published pilots.
+        //
+
+        View.Count = View.NumParts * View.SlotsPerPart;
+        Raw = View.lookup(Keys[Index]);
+        if (Raw >= View.Count || atomicCAS(Occupied + Raw, 0u, 1u) != 0u) {
+            __trap();
+        }
+    }
+}
+
+//
+// With one distinct raw slot per key, occupied overflows and low holes
+// have equal counts. Strictly increasing hole indices prove exact order.
+// Check unused entries too, since they are part of the packed image.
+//
+
+__global__
+void
+VerifyRemap(
+    const uint32_t *Remap,
+    const uint32_t *Occupied,
+    uint32_t Count,
+    uint32_t RemapCount
+    )
+{
+    uint32_t Index = blockIdx.x * blockDim.x + threadIdx.x;
+    uint32_t Hole;
+
+    if (Index >= RemapCount) {
+        return;
+    }
+    Hole = Remap[Index];
+    if (!Occupied[Count + Index]) {
+        if (Hole != 0) {
+            __trap();
+        }
+        return;
+    }
+    if (Hole >= Count || Occupied[Hole]) {
+        __trap();
+    }
+    while (Index) {
+        --Index;
+        if (Occupied[Count + Index]) {
+            if (Remap[Index] >= Hole) {
+                __trap();
+            }
+            break;
         }
     }
 }
@@ -144,6 +203,9 @@ Allocate(
         return nullptr;
     }
     CHECK_CUDA(cudaMallocAsync(&Memory, Bytes, Pool.Stream));
+    if (Pool.Calls == 1) {
+        CHECK_CUDA(cudaMemsetAsync(Memory, 0xa5, Bytes, Pool.Stream));
+    }
     Pool.Buffers[Pool.Calls - 1] = {Memory, Bytes};
     return Memory;
 }
@@ -177,11 +239,11 @@ CheckBuild(
     uint32_t *Control,
     uint32_t Flags,
     uint32_t CallerFlags,
-    FAILURE Failure = FAILURE::None
+    FAILURE Failure = FAILURE::None,
+    uint32_t Count = 262147
     )
 {
-    constexpr uint32_t Count = 262147;
-    constexpr uint32_t Blocks = (Count + 255) / 256;
+    const uint32_t Blocks = (Count + 255) / 256;
     const bool Duplicate = Failure == FAILURE::Duplicate;
     const bool FailRelease = Failure == FAILURE::ResultFree;
     const unsigned Calls = Failure == FAILURE::ResultAllocation ? 1 : 2;
@@ -236,6 +298,8 @@ CheckBuild(
     } else {
         perfecthash::cuda::static_mphf_ref<KeyType> View;
         perfecthash::cuda::static_perfect_map_ref<KeyType, uint32_t> Map{};
+        uint32_t RemapCount;
+        size_t Bytes;
 
         REQUIRE(!Status && Owner);
         REQUIRE(PhOnlineJitGetCudaDeviceTable(Owner, &Table) == Invalid);
@@ -249,6 +313,7 @@ CheckBuild(
         REQUIRE(!Options.SlotToRowId ||
                 Options.SlotToRowId == Table.SlotToRowId);
         REQUIRE(View.make(View, Table));
+        REQUIRE((View.NumParts > 1) == (Count >= 262144));
         REQUIRE(Map.make(Map, Table, Table.SlotToRowId) == (Flags == Both));
 
         //
@@ -256,13 +321,18 @@ CheckBuild(
         // outputs. Release must use the stream of the final consumer.
         //
 
-        CHECK_CUDA(cudaMallocAsync(&Seen, Count * sizeof(*Seen), ProbeStream));
-        CHECK_CUDA(cudaMemsetAsync(Seen, 0, Count * sizeof(*Seen),
-                                    ProbeStream));
+        RemapCount = Table.Descriptor.RemapCount;
+        Bytes = (2 * size_t(Count) + RemapCount) * sizeof(*Seen);
+        CHECK_CUDA(cudaMallocAsync(&Seen, Bytes, ProbeStream));
+        CHECK_CUDA(cudaMemsetAsync(Seen, 0, Bytes, ProbeStream));
         Verify<<<Blocks, 256, 0, ProbeStream>>>(
             View, Map, Keys, Count,
             static_cast<const KeyType *>(Table.OrderedKeys),
-            Table.SlotToRowId, Seen
+            Table.SlotToRowId, Seen, Seen + Count
+        );
+        CHECK_CUDA(cudaGetLastError());
+        VerifyRemap<<<(RemapCount + 255) / 256, 256, 0, ProbeStream>>>(
+            View.Remap, Seen + Count, Count, RemapCount
         );
         CHECK_CUDA(cudaGetLastError());
         Pool.Stream = ProbeStream;
@@ -432,6 +502,91 @@ CheckWide(
     CHECK_CUDA(cudaFreeAsync(Keys, Stream));
 }
 
+//
+// The public builder cannot inject a broken solver bitmap. Exercise the
+// same private kernels directly. Bit 31 of the first word can hold an
+// overflow. An entirely empty low range forces the dense scatter path.
+//
+
+void
+CheckOccupancy(
+    cudaStream_t Stream
+    )
+{
+    constexpr uint32_t Dense = 3 * 1024;
+    const struct {
+        uint32_t Count;
+        uint32_t Capacity;
+        uint32_t First;
+        uint32_t Second;
+        uint32_t Expected;
+    } Cases[] = {
+        {31, 3, 0xfffffffeu, 0, PhPilotCudaSuccess},
+        {31, 3, 0x7ffffffeu, 0, PhPilotCudaInvariantFailed},
+        {31, 3, 0x7ffffffeu, 4, PhPilotCudaInvariantFailed},
+        {31, 3, 0xffffffffu, 3, PhPilotCudaInvariantFailed},
+        {31, 3, 0u, 0, PhPilotCudaInvariantFailed},
+        {Dense, Dense, 0, 0, PhPilotCudaSuccess},
+        {Dense, Dense - 1, 0, 0, PhPilotCudaInvariantFailed}
+    };
+    struct BUFFERS {
+        TILE_CONTROL Control[2];
+        TILE_STATE States[4];
+        alignas(16) uint32_t Occupied[2 * Dense / 32];
+        uint32_t Status;
+        uint32_t Holes[Dense + 1];
+        uint32_t Remap[Dense + 1];
+    };
+    BUFFERS *Device;
+    SOLVER Solver = {};
+
+    CHECK_CUDA(cudaMalloc(&Device, sizeof(*Device)));
+    Solver.Status = &Device->Status;
+    Solver.Occupied = Device->Occupied;
+    for (const auto &Case : Cases) {
+        BUFFERS Host = {};
+        uint32_t Tiles = Case.Count == Dense ? 3 : 1;
+        uint32_t Index;
+
+        Solver.Count = Case.Count;
+        Solver.TotalSlots = Case.Count + Case.Capacity;
+        Host.Occupied[0] = Case.First;
+        Host.Occupied[1] = Case.Second;
+        if (Case.Count == Dense) {
+            for (Index = 0; Index < Case.Capacity; Index++) {
+                uint32_t Slot = Dense + Index;
+
+                Host.Occupied[Slot >> 5] |= 1u << (Slot & 31);
+            }
+        }
+        Host.Holes[Case.Capacity] = Host.Remap[Case.Capacity] = UINT32_MAX;
+        CHECK_CUDA(cudaMemcpyAsync(Device, &Host, sizeof(Host),
+                                   cudaMemcpyHostToDevice, Stream));
+        CompactHoles<<<1, Threads, 0, Stream>>>(
+            Solver, Device->Control, Device->States, Device->Holes
+        );
+        CHECK_CUDA(cudaGetLastError());
+        ResolveRemap<<<Tiles, Threads, 0, Stream>>>(
+            Solver, Device->Control + 1, Device->States + 1,
+            &Device->Control[0].Total, Device->Holes, Device->Remap
+        );
+        CHECK_CUDA(cudaGetLastError());
+        CHECK_CUDA(cudaMemcpyAsync(&Host, Device, sizeof(Host),
+                                   cudaMemcpyDeviceToHost, Stream));
+        CHECK_CUDA(cudaStreamSynchronize(Stream));
+        REQUIRE(Host.Status == Case.Expected);
+        REQUIRE(Host.Holes[Case.Capacity] == UINT32_MAX);
+        REQUIRE(Host.Remap[Case.Capacity] == UINT32_MAX);
+        if (Case.Count == Dense && Case.Expected == PhPilotCudaSuccess) {
+            for (Index = 0; Index < Dense; Index++) {
+                REQUIRE(Host.Holes[Index] == Index);
+                REQUIRE(Host.Remap[Index] == Index);
+            }
+        }
+    }
+    CHECK_CUDA(cudaFree(Device));
+}
+
 void
 CheckArguments(
     cudaStream_t Stream
@@ -512,6 +667,11 @@ main()
     cudaStream_t Probe;
     uint32_t *Control;
     uint32_t Flags;
+    uint32_t Count;
+    const uint32_t Boundaries[] = {
+        2047, 2048, 2049, 65535, 65536, 65537,
+        262143, 262144, 786432, 786433, 2097153
+    };
     cudaError_t Result = cudaGetDeviceCount(&Devices);
 
     if (Result == cudaErrorNoDevice || Result == cudaErrorInsufficientDriver ||
@@ -528,8 +688,17 @@ main()
     CHECK_CUDA(cudaStreamCreateWithFlags(&Probe, cudaStreamNonBlocking));
     CHECK_CUDA(cudaHostAlloc(&Control, sizeof(*Control), cudaHostAllocMapped));
 
+    CheckOccupancy(Stream);
     CheckArguments(Stream);
     CheckWide(Stream);
+    for (Count = 1; Count <= 64; ++Count) {
+        CheckBuild<uint32_t>(Stream, Probe, Control, Both, 0,
+                             FAILURE::None, Count);
+    }
+    for (uint32_t Boundary : Boundaries) {
+        CheckBuild<uint64_t>(Stream, Probe, Control, Both, 0,
+                             FAILURE::None, Boundary);
+    }
     for (Flags = 0; Flags <= Both; Flags++) {
         CheckBuild<uint32_t>(Stream, Probe, Control, Flags, 0);
         CheckBuild<uint64_t>(Stream, Probe, nullptr, Flags, 0);

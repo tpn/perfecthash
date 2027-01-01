@@ -12,15 +12,20 @@ Abstract:
     Construct CompactPilot tables from host or resident keys. Each round
     proposes pilots against an immutable snapshot and resolves competing
     proposals before placing any keys. Many blocks can work on the same
-    part without requiring a cooperative launch or cross-block spin waits.
+    part without requiring a cooperative launch. Post-solve compaction
+    uses a separate pair of ordered tile scans.
 
 --*/
 
 #include <assert.h>
+#include <algorithm>
 #include <new>
 #include <cuda_runtime.h>
 #include <cub/device/device_radix_sort.cuh>
-#include <cub/device/device_scan.cuh>
+#include <cub/block/block_scan.cuh>
+#if CUDART_VERSION >= 12000
+#include <cuda/atomic>
+#endif
 #include <cub/version.cuh>
 #include "PilotMphfCuda.cuh"
 
@@ -108,6 +113,302 @@ typedef struct _SOLVER {
     PROPOSAL *Proposals;
     uint8_t *Pilots;
 } SOLVER;
+
+//
+// Only the word containing Count can contribute to both scans. Below
+// Count, compact the zero bits. Above it, pair the set bits with holes
+// of the same rank. The two scans share no state until the gather.
+//
+
+constexpr uint32_t WordsPerThread = 8;
+constexpr uint32_t LowTileWords = Threads * WordsPerThread;
+constexpr uint32_t HighTileWords = Threads / 8;
+typedef unsigned long long TILE_STATE;
+#if CUDART_VERSION >= 12000
+typedef cuda::atomic_ref<TILE_STATE, cuda::thread_scope_device> TILE_REF;
+#endif
+
+typedef struct _TILE_CONTROL {
+    TILE_STATE Prefix;
+    uint32_t Next;
+    uint32_t Total;
+} TILE_CONTROL;
+
+__device__ __forceinline__
+uint32_t
+NextTile(
+    _Inout_ TILE_CONTROL *Control
+    )
+{
+    __shared__ uint32_t Tile;
+
+    //
+    // Claim in execution order. A waiting block can only depend on
+    // blocks that have already started, regardless of grid scheduling.
+    //
+
+    if (!threadIdx.x) {
+        Tile = atomicAdd(&Control->Next, 1u);
+    }
+    __syncthreads();
+    return Tile;
+}
+
+//
+// One warp advances from a recent prefix through contiguous ready
+// aggregates. Publish every 32nd prefix to bound redundant work on
+// large grids. The high word is the next tile, so atomicMax cannot
+// move the checkpoint backwards. Each atomic contains its entire
+// payload. No other data is consumed through a ready flag.
+//
+
+__device__ __forceinline__
+uint32_t
+LookAhead(
+    _Inout_ TILE_CONTROL *Control,
+    _Inout_ TILE_STATE *States,
+    _In_ uint32_t Tile,
+    _In_ uint32_t Total
+    )
+{
+    uint32_t Lane = threadIdx.x & 31;
+    TILE_STATE Prefix = 0;
+    uint32_t First;
+    uint32_t Sum;
+
+    if (!Lane) {
+        if (Tile >= 32) {
+            Prefix = atomicMax(&Control->Prefix, 0ULL);
+        }
+#if CUDART_VERSION >= 12000
+        TILE_REF(States[Tile]).store((1ULL << 32) | Total,
+                                     cuda::memory_order_relaxed);
+#else
+        atomicExch(States + Tile, (1ULL << 32) | Total);
+#endif
+    }
+    Prefix = __shfl_sync(AllLanes, Prefix, 0);
+
+    //
+    // Discard a checkpoint beyond our tile if publication raced ahead.
+    //
+
+    if ((Prefix >> 32) > Tile) {
+        Prefix = 0;
+    }
+    First = (uint32_t)(Prefix >> 32);
+    Sum = (uint32_t)Prefix;
+    while (First < Tile) {
+        uint32_t Index = First + Lane;
+#if __CUDA_ARCH__ < 800
+        uint32_t Delta;
+#endif
+#if CUDART_VERSION >= 12000
+        TILE_STATE State = Index < Tile ?
+            TILE_REF(States[Index]).load(cuda::memory_order_relaxed) : 0;
+#else
+        TILE_STATE State = Index < Tile ? atomicAdd(States + Index, 0ULL) : 0;
+#endif
+        uint32_t Ready = __ballot_sync(AllLanes, State != 0);
+        uint32_t Run = Ready & (~Ready - 1u);
+        uint32_t Value = (Run & (1u << Lane)) ? (uint32_t)State : 0;
+
+#if __CUDA_ARCH__ >= 800
+        Sum += __reduce_add_sync(AllLanes, Value);
+#else
+        for (Delta = 16; Delta; Delta >>= 1) {
+            Value += __shfl_xor_sync(AllLanes, Value, Delta);
+        }
+        Sum += Value;
+#endif
+        First += __popc(Run);
+    }
+    if (!Lane && !((Tile + 1) & 31)) {
+        atomicMax(&Control->Prefix,
+                  ((TILE_STATE)(Tile + 1) << 32) | (Sum + Total));
+    }
+    return Sum;
+}
+
+__global__
+void
+CompactHoles(
+    _In_ SOLVER Solver,
+    _Inout_ TILE_CONTROL *Low,
+    _Inout_ TILE_STATE *States,
+    _Out_ uint32_t *Holes
+    )
+{
+    typedef cub::BlockScan<uint32_t, Threads> SCAN;
+    __shared__ SCAN::TempStorage Storage;
+    __shared__ uint32_t Staged[LowTileWords];
+    __shared__ uint32_t Offset;
+    const uint32_t Tile = NextTile(Low);
+    const uint32_t First = Tile * LowTileWords + WordsPerThread * threadIdx.x;
+    const uint32_t Boundary = Solver.Count >> 5;
+    uint32_t *Output = Staged;
+    uint32_t Bits[WordsPerThread] = {};
+    uint32_t Count = 0;
+    uint32_t Rank;
+    uint32_t Total;
+    uint32_t Index;
+
+    if (First + WordsPerThread <= Boundary) {
+#pragma unroll
+        for (Index = 0; Index < WordsPerThread; Index += 4) {
+            uint4 Used = *reinterpret_cast<const uint4 *>(
+                Solver.Occupied + First + Index
+            );
+
+            Bits[Index] = ~Used.x;
+            Bits[Index + 1] = ~Used.y;
+            Bits[Index + 2] = ~Used.z;
+            Bits[Index + 3] = ~Used.w;
+        }
+    } else {
+#pragma unroll
+        for (Index = 0; Index < WordsPerThread; Index++) {
+            uint32_t Word = First + Index;
+
+            if (Word < Boundary || (Word == Boundary && (Solver.Count & 31))) {
+                uint32_t Mask = Word == Boundary ?
+                    (1u << (Solver.Count & 31)) - 1 : AllLanes;
+
+                Bits[Index] = ~Solver.Occupied[Word] & Mask;
+            }
+        }
+    }
+#pragma unroll
+    for (Index = 0; Index < WordsPerThread; Index++) {
+        Count += __popc(Bits[Index]);
+    }
+    SCAN(Storage).ExclusiveSum(Count, Rank, Total);
+    if (threadIdx.x < 32) {
+        uint32_t Base = LookAhead(Low, States, Tile, Total);
+
+        if (!threadIdx.x) {
+            Offset = Base;
+            if (Tile + 1 == gridDim.x) {
+                Low->Total = Base + Total;
+            }
+        }
+    }
+
+    //
+    // Stage sparse holes while the first warp resolves the offset.
+    // A dense tile (including sparse R11 tables) scatters directly.
+    // Never assume a valid occupancy when sizing either destination.
+    //
+
+    if (Total > LowTileWords) {
+        __syncthreads();
+        if (Offset + Total > Solver.TotalSlots - Solver.Count) {
+            return;
+        }
+        Output = Holes + Offset;
+    }
+#pragma unroll
+    for (Index = 0; Index < WordsPerThread; Index++) {
+        uint32_t Mask = Bits[Index];
+
+        while (Mask) {
+            uint32_t Slot = (First + Index) * 32 + __ffs(Mask) - 1;
+
+            Output[Rank++] = Slot;
+            Mask &= Mask - 1;
+        }
+    }
+    if (Total <= LowTileWords) {
+        __syncthreads();
+        if (Offset + Total <= Solver.TotalSlots - Solver.Count) {
+            for (Index = threadIdx.x; Index < Total; Index += Threads) {
+                Holes[Offset + Index] = Staged[Index];
+            }
+        }
+    }
+}
+
+__global__
+void
+ResolveRemap(
+    _In_ SOLVER Solver,
+    _Inout_ TILE_CONTROL *High,
+    _Inout_ TILE_STATE *States,
+    _In_ const uint32_t *LowTotal,
+    _In_ const uint32_t *Holes,
+    _Out_ uint32_t *Remap
+    )
+{
+    typedef cub::BlockScan<uint32_t, Threads> SCAN;
+    __shared__ SCAN::TempStorage Storage;
+    __shared__ uint32_t Offset;
+    const uint32_t Tile = NextTile(High);
+    const uint32_t Boundary = Solver.Count >> 5;
+    const uint32_t Word = Boundary + Tile * HighTileWords + (threadIdx.x >> 3);
+    const uint32_t Shift = (threadIdx.x & 7) * 4;
+    const size_t First = (size_t)Word * 32 + Shift;
+    uint32_t Bits = 0;
+    uint32_t Rank;
+    uint32_t Total;
+    uint32_t Index;
+    uint32_t Limit;
+
+    if ((size_t)Word * 32 < Solver.TotalSlots) {
+        uint32_t Mask = Word == Boundary ? AllLanes << (Solver.Count & 31) :
+                                          AllLanes;
+
+        if ((size_t)(Word + 1) * 32 > Solver.TotalSlots) {
+            Mask &= (1u << (Solver.TotalSlots & 31)) - 1;
+        }
+        Bits = ((Solver.Occupied[Word] & Mask) >> Shift) & 15u;
+    }
+    SCAN(Storage).ExclusiveSum(__popc(Bits), Rank, Total);
+    if (threadIdx.x < 32) {
+        uint32_t Base = LookAhead(High, States, Tile, Total);
+
+        if (!threadIdx.x) {
+            Offset = Base;
+        }
+    }
+    __syncthreads();
+    Limit = *LowTotal;
+    if (!threadIdx.x && Tile + 1 == gridDim.x &&
+        (Limit > Solver.TotalSlots - Solver.Count || Offset + Total != Limit)) {
+        *Solver.Status = PhPilotCudaInvariantFailed;
+    }
+    if (Limit > Solver.TotalSlots - Solver.Count) {
+        return;
+    }
+
+    //
+    // Earlier tiles may run before the mismatch check. Bound each
+    // gather and write every unused entry as zero for the packed ABI.
+    //
+
+    Rank += Offset;
+#pragma unroll
+    for (Index = 0; Index < 4; Index++) {
+        size_t Slot = First + Index;
+        bool Used = (Bits & (1u << Index)) != 0;
+
+        if (Slot >= Solver.Count && Slot < Solver.TotalSlots) {
+            Remap[Slot - Solver.Count] = Used && Rank < Limit ?
+                                         Holes[Rank] : 0;
+        }
+        Rank += Used;
+    }
+}
+
+} // namespace
+
+//
+// Let the device test supply malformed occupancy without an exported
+// test hook or a dependency on the rest of the builder.
+//
+
+#ifndef PH_PILOT_COMPACTION_TEST
+
+namespace {
 
 __host__ __device__ inline
 uint64_t
@@ -515,6 +816,27 @@ Search(
 }
 
 //
+// Only the immutable group bounds can be read before the predecessor
+// finishes. Let the next grid fetch those while this one processes its
+// buckets. The first proposal follows an ordinary stream-ordered clear.
+//
+
+#if CUDART_VERSION >= 12000 && defined(__NVCC__) && \
+    !defined(__CUDACC_DEBUG__) && !defined(PH_R11_EXPORT)
+#define PH_PILOT_PDL 1
+#endif
+
+__device__ __forceinline__
+void
+BeginRoundPhase()
+{
+#if defined(PH_PILOT_PDL) && __CUDA_ARCH__ == 900
+    cudaGridDependencySynchronize();
+    cudaTriggerProgrammaticLaunchCompletion();
+#endif
+}
+
+//
 // One warp per bucket. All proposals observe the same occupancy and
 // owner snapshot. A smaller claim supersedes earlier rounds without a
 // device-wide clear. Conflicts can only occur within the same part.
@@ -532,9 +854,11 @@ Propose(
     uint32_t Lane = threadIdx.x & 31;
     uint32_t Begin = Solver.Starts[Group];
     uint32_t Count = Solver.Degrees[Group] - Begin;
-    uint32_t End = Count + Solver.Pending[Round];
+    uint32_t End;
     uint32_t Index;
 
+    BeginRoundPhase();
+    End = Count + Solver.Pending[Round];
     for (Index = Block ? blockIdx.x : (uint32_t)(ThreadIndex() >> 5);
          Index < End;
          Index += Block ? gridDim.x : gridDim.x * (blockDim.x >> 5)) {
@@ -622,9 +946,11 @@ Commit(
     )
 {
     uint32_t Count = Solver.Degrees[Group] - Solver.Starts[Group];
-    uint32_t End = Count + Solver.Pending[Round];
+    uint32_t End;
     uint32_t Index;
 
+    BeginRoundPhase();
+    End = Count + Solver.Pending[Round];
     for (Index = (uint32_t)ThreadIndex();
          Index < End;
          Index += gridDim.x * blockDim.x) {
@@ -697,91 +1023,6 @@ Commit(
             atomicOr(Solver.Occupied + (Slot >> 5), 1u << (Slot & 31));
         }
         Solver.Pilots[Bucket] = (uint8_t)Bid.Pilot;
-    }
-}
-
-//
-// Scan both ranks in one pass. Low 32 bits count holes below Count.
-// High 32 bits count occupied slots at or above Count. Neither can
-// overflow its field. Unused high slots have zero occupancy.
-//
-
-__device__ __forceinline__
-uint32_t
-LowMask(
-    _In_ uint32_t Word,
-    _In_ uint32_t Count
-    )
-{
-    if (Word != (Count >> 5)) {
-        return Word < (Count >> 5) ? UINT32_MAX : 0;
-    }
-    return (1u << (Count & 31)) - 1;
-}
-
-__global__
-void
-CountSlots(
-    _In_ SOLVER Solver,
-    _Out_ uint64_t *Ranks
-    )
-{
-    uint32_t Word = (uint32_t)ThreadIndex();
-
-    if ((size_t)Word * 32 < Solver.TotalSlots) {
-        uint32_t Mask = LowMask(Word, Solver.Count);
-        uint32_t Used = Solver.Occupied[Word];
-
-        Ranks[Word] = ((uint64_t)__popc(Used & ~Mask) << 32) |
-                      __popc(~Used & Mask);
-    }
-}
-
-template <bool Overflow>
-__global__
-void
-CompactSlots(
-    _In_ SOLVER Solver,
-    _In_ const uint64_t *Ranks,
-    _Inout_ uint32_t *Holes,
-    _Out_ uint32_t *Remap
-    )
-{
-    uint32_t Word = (uint32_t)ThreadIndex();
-    uint32_t Mask;
-    uint32_t Bits;
-    uint32_t Rank;
-    uint64_t Previous;
-    uint64_t Total = Ranks[(Solver.TotalSlots - 1) >> 5];
-
-    if ((uint32_t)Total != (Total >> 32) ||
-        (uint32_t)Total > Solver.TotalSlots - Solver.Count) {
-        if (!Word) {
-            *Solver.Status = PhPilotCudaInvariantFailed;
-        }
-        return;
-    }
-    if (Overflow) {
-        Word += Solver.Count >> 5;
-    }
-    if ((size_t)Word * 32 >= Solver.TotalSlots) {
-        return;
-    }
-    Mask = LowMask(Word, Solver.Count);
-    Previous = Word ? Ranks[Word - 1] : 0;
-    Rank = Overflow ? (uint32_t)(Previous >> 32) : (uint32_t)Previous;
-    Bits = Overflow ? Solver.Occupied[Word] & ~Mask :
-                      ~Solver.Occupied[Word] & Mask;
-    while (Bits) {
-        size_t Slot = (size_t)Word * 32 + __ffs(Bits) - 1;
-
-        if (Overflow) {
-            Remap[Slot - Solver.Count] = Holes[Rank];
-        } else {
-            Holes[Rank] = (uint32_t)Slot;
-        }
-        Rank++;
-        Bits &= Bits - 1;
     }
 }
 
@@ -1045,10 +1286,44 @@ ReadControl(
     return PhPilotCudaSuccess;
 }
 
+template <auto Kernel>
+cudaError_t
+LaunchRoundPhase(
+    _In_ uint32_t Grid,
+    _In_ uint32_t Block,
+    _In_ cudaStream_t Stream,
+    _In_ bool Dependent,
+    _In_ SOLVER Solver,
+    _In_ uint32_t Round,
+    _In_ uint32_t Group
+    )
+{
+#ifdef PH_PILOT_PDL
+    if (Dependent) {
+        cudaLaunchAttribute Attribute = {};
+        cudaLaunchConfig_t Config = {};
+
+        Attribute.id = cudaLaunchAttributeProgrammaticStreamSerialization;
+        Attribute.val.programmaticStreamSerializationAllowed = 1;
+        Config.attrs = &Attribute;
+        Config.numAttrs = 1;
+        Config.stream = Stream;
+        Config.gridDim = dim3(Grid);
+        Config.blockDim = dim3(Block);
+        return cudaLaunchKernelEx(&Config, Kernel, Solver, Round, Group);
+    }
+#else
+    (void)Dependent;
+#endif
+    Kernel<<<Grid, Block, 0, Stream>>>(Solver, Round, Group);
+    return cudaGetLastError();
+}
+
 int32_t
 Solve(
     _In_opt_ DEVICE_BUILD *Device,
     _In_ SOLVER Solver,
+    _In_ bool Dependent,
     _In_ cudaStream_t Stream
     )
 {
@@ -1075,7 +1350,7 @@ Solve(
 
     for (Round = 0; Round < RoundLimit; Round++) {
         uint32_t Group = 0;
-        uint32_t Grid = min(4096u, 1u + Pending / 4);
+        uint32_t Grid = (std::min)(4096u, 1u + Pending / 4);
         uint32_t *Swap;
 
         if (Round < 14 && !(Round & 1)) {
@@ -1084,15 +1359,17 @@ Solve(
             Group = 3 - (Round - 14) / 5;
         }
         if (Round > 24 && Pending <= 4096) {
-            Propose<true><<<Pending, Threads, 0, Stream>>>(
-                Solver, Round, Group
-            );
+            CHECK_CUDA(LaunchRoundPhase<Propose<true>>(
+                Pending, Threads, Stream, Dependent, Solver, Round, Group
+            ));
         } else {
-            Propose<false><<<Grid, 128, 0, Stream>>>(Solver, Round, Group);
+            CHECK_CUDA(LaunchRoundPhase<Propose<false>>(
+                Grid, 128, Stream, Dependent && Round, Solver, Round, Group
+            ));
         }
-        CHECK_CUDA(cudaGetLastError());
-        Commit<<<(Grid + 15) / 16, 128, 0, Stream>>>(Solver, Round, Group);
-        CHECK_CUDA(cudaGetLastError());
+        CHECK_CUDA(LaunchRoundPhase<Commit>(
+            (Grid + 15) / 16, 128, Stream, Dependent, Solver, Round, Group
+        ));
         Swap = Solver.Work;
         Solver.Work = Solver.Next;
         Solver.Next = Swap;
@@ -1129,7 +1406,12 @@ Construct(
     const size_t RemapCount = Slots - Count;
     const size_t RemapBytes = RemapCount * sizeof(uint32_t);
     const uint32_t Words = (uint32_t)((Slots + 31) / 32);
+    const uint32_t LowWords = (uint32_t)((Count + 31) >> 5);
     const uint32_t HighWords = Words - ((uint32_t)Count >> 5);
+    const uint32_t LowTiles = (LowWords + LowTileWords - 1) / LowTileWords;
+    const uint32_t HighTiles = (HighWords + HighTileWords - 1) / HighTileWords;
+    const size_t StateBytes = 2 * sizeof(TILE_CONTROL) +
+                              (LowTiles + HighTiles) * sizeof(TILE_STATE);
     const uint64_t BaseSeed = Build.BaseSeed ?
                               Build.BaseSeed : 0x70494C4F544D5048ULL;
     //
@@ -1142,7 +1424,8 @@ Construct(
     KeyType *Input = nullptr;
     const KeyType *Keys;
     uint64_t *Unsorted = nullptr;
-    uint64_t *Ranks = nullptr;
+    TILE_CONTROL *Control = nullptr;
+    TILE_STATE *States;
     uint32_t *Holes = nullptr;
     uint8_t *Packed = Build.Packed;
     uint32_t *Order = Build.SlotToInput;
@@ -1155,8 +1438,20 @@ Construct(
     uint32_t Attempt;
     uint32_t Status = 0;
     size_t SortBytes = 0;
-    size_t ScanBytes = 0;
     void *Scratch = nullptr;
+    bool Dependent = false;
+#ifdef PH_PILOT_PDL
+    cudaFuncAttributes Attributes;
+
+    //
+    // Enable dependent solver launches only for native Hopper code.
+    // A newer GPU may have loaded PTX built for an older architecture
+    // without the device-side dependency instructions.
+    //
+
+    CHECK_CUDA(cudaFuncGetAttributes(&Attributes, Commit));
+    Dependent = Attributes.binaryVersion == 90 && Attributes.ptxVersion == 90;
+#endif
 
     Solver.Count = (uint32_t)Count;
     Solver.Parts = Build.NumParts;
@@ -1168,12 +1463,9 @@ Construct(
     CHECK_CUDA(cub::DeviceRadixSort::SortKeys(nullptr, SortBytes,
                                                Unsorted, Solver.Hashes,
                                                Solver.Count, 0, 64, Stream));
-    CHECK_CUDA(cub::DeviceScan::InclusiveSum(nullptr, ScanBytes, Ranks, Ranks,
-                                              Words, Stream));
     for (Pass = 0; Pass < 2; Pass++) {
         Workspace.Bytes = 0;
-        Scratch = Workspace.Take<uint8_t>(SortBytes > ScanBytes ?
-                                          SortBytes : ScanBytes);
+        Scratch = Workspace.Take<uint8_t>(SortBytes);
         Unsorted = Workspace.Take<uint64_t>(Count);
         Solver.Hashes = Workspace.Take<uint64_t>(Count);
         Solver.Offsets = Workspace.Take<uint32_t>(Buckets + 1);
@@ -1189,7 +1481,9 @@ Construct(
         Solver.Ordered = Workspace.Take<uint32_t>(QueueSize);
         Solver.Status = Workspace.Take<uint32_t>(1);
         Solver.Proposals = Workspace.Take<PROPOSAL>(QueueSize);
-        Ranks = Workspace.Take<uint64_t>(Words);
+        Control = reinterpret_cast<TILE_CONTROL *>(
+            Workspace.Take<uint8_t>(StateBytes)
+        );
         Holes = Workspace.Take<uint32_t>(RemapCount);
         if (!Device) {
             if (!Workspace.InPlace) {
@@ -1263,9 +1557,9 @@ Construct(
                                    Stream));
         for (First = 0; First < Solver.Parts; First += Batch) {
             Solver.BeginBucket = First * Solver.Buckets;
-            Solver.EndBucket = min(First + Batch, Solver.Parts) *
+            Solver.EndBucket = (std::min)(First + Batch, Solver.Parts) *
                                Solver.Buckets;
-            Status = Solve(Direct, Solver, Stream);
+            Status = Solve(Direct, Solver, Dependent, Stream);
             if (Status != PhPilotCudaSuccess) {
                 break;
             }
@@ -1277,17 +1571,15 @@ Construct(
             return Status;
         }
 
-        CHECK_CUDA(cudaMemsetAsync(Remap, 0, RemapBytes, Stream));
-        CountSlots<<<Blocks(Words), Threads, 0, Stream>>>(Solver, Ranks);
-        CHECK_CUDA(cudaGetLastError());
-        CHECK_CUDA(cub::DeviceScan::InclusiveSum(Scratch, ScanBytes,
-                                                  Ranks, Ranks, Words, Stream));
-        CompactSlots<false><<<Blocks(Words), Threads, 0, Stream>>>(
-            Solver, Ranks, Holes, Remap
+        States = reinterpret_cast<TILE_STATE *>(Control + 2);
+        CHECK_CUDA(cudaMemsetAsync(Control, 0, StateBytes, Stream));
+        CompactHoles<<<LowTiles, Threads, 0, Stream>>>(
+            Solver, Control, States, Holes
         );
         CHECK_CUDA(cudaGetLastError());
-        CompactSlots<true><<<Blocks(HighWords), Threads, 0, Stream>>>(
-            Solver, Ranks, Holes, Remap
+        ResolveRemap<<<HighTiles, Threads, 0, Stream>>>(
+            Solver, Control + 1, States + LowTiles, &Control->Total,
+            Holes, Remap
         );
         CHECK_CUDA(cudaGetLastError());
         if (Order || Ordered) {
@@ -1514,7 +1806,14 @@ CheckStream(
     cudaStreamCaptureStatus Capture;
 #if CUDART_VERSION >= 12080
     int StreamDevice;
+#endif
 
+    // Querying the stream device can invalidate an active capture.
+    CHECK_CUDA(cudaStreamIsCapturing(Stream, &Capture));
+    if (Capture != cudaStreamCaptureStatusNone) {
+        return PhPilotCudaInvalidArgument;
+    }
+#if CUDART_VERSION >= 12080
     CHECK_CUDA(cudaStreamGetDevice(Stream, &StreamDevice));
     if (StreamDevice != Device) {
         return PhPilotCudaInvalidArgument;
@@ -1522,9 +1821,7 @@ CheckStream(
 #else
     (void)Device;
 #endif
-    CHECK_CUDA(cudaStreamIsCapturing(Stream, &Capture));
-    return Capture == cudaStreamCaptureStatusNone ?
-           PhPilotCudaSuccess : PhPilotCudaInvalidArgument;
+    return PhPilotCudaSuccess;
 }
 
 bool
@@ -1886,3 +2183,5 @@ PhOnlineJitReleaseCudaTable(
 }
 
 #endif // !PH_R11_EXPORT
+
+#endif // !PH_PILOT_COMPACTION_TEST
