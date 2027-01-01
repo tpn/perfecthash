@@ -1175,11 +1175,11 @@ TEST(PerfectHashOnlineJitTests, CheckedBatchLayoutsAndTagCollisions) {
                 PH_ONLINE_JIT_TAG8(UINT32_MAX));
   auto large = Modes.Pilot;
   large.LargePages = 1;
-  auto small = Modes.Pilot;
-  small.DisableLargePages = 1;
+  auto pilotNoLargePages = Modes.Pilot;
+  pilotNoLargePages.DisableLargePages = 1;
   const PH_ONLINE_JIT_CREATE_FLAGS modes[] = {
       Modes.Plain, Modes.Split, Modes.Fast, Modes.FastWide,
-      Modes.Pilot, Modes.PilotAes, large, small};
+      Modes.Pilot, Modes.PilotAes, large, pilotNoLargePages};
   for (auto flags : modes) {
     VerifyCheckedBatch<uint32_t, PH_ONLINE_JIT_ENTRY32>(
         raw, flags, PhOnlineJitCreateTable32Ex, PhOnlineJitIndex32,
