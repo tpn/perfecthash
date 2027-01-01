@@ -105,19 +105,12 @@ typedef enum _PH_WASM_HASH_FUNCTION_ID {
 // Chm01 options and table metadata shared by descriptors and .phwasm1
 // bundles.  In WASM the three Chm01 exports take one i32 by value.
 // Give the union the calling convention of AsULong so Clang does not
-// pass the address of a copy.  Clang++ diagnoses transparent_union as
-// ignored but applies the calling convention when it is on the tag.
+// pass the address of a copy.  The C++ adapters below pass the same
+// word explicitly because transparent_union is a C extension.
 //
 
-#if defined(__wasm__) && defined(__clang__)
-#ifdef __cplusplus
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wignored-attributes"
-#endif
+#if defined(__wasm__) && defined(__clang__) && !defined(__cplusplus)
 typedef union __attribute__((transparent_union)) _PH_WASM_FLAGS {
-#ifdef __cplusplus
-#pragma clang diagnostic pop
-#endif
 #else
 typedef union _PH_WASM_FLAGS {
 #endif
@@ -407,6 +400,8 @@ PhWasmPrepareQueries64(
     _Out_writes_(QueryCount) uint64_t *OutQueries
     );
 
+#if !defined(__wasm__) || !defined(__cplusplus)
+
 PH_WASM_EXPORT(PhWasmSolveChm01)
 uint32_t
 PhWasmSolveChm01(
@@ -453,6 +448,108 @@ PhWasmBuildChm01FromSeedsEx(
     _In_ uint32_t Seed5,
     _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
     );
+
+#else
+
+//
+// Clang C++ cannot declare a transparent union. Keep the public by-value
+// type and forward its representation to the C exports as an i32.
+//
+
+namespace PhWasmAbi
+{
+    uint32_t
+    PhWasmSolveChm01(
+        const void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+        uint64_t, PPH_WASM_TABLE_DESCRIPTOR *
+        );
+    uint32_t
+    PhWasmBuildChm01FromSeeds(
+        const void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+        uint32_t, uint32_t, uint32_t, uint32_t, PPH_WASM_TABLE_DESCRIPTOR *
+        );
+    uint32_t
+    PhWasmBuildChm01FromSeedsEx(
+        const void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+        uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+        PPH_WASM_TABLE_DESCRIPTOR *
+        );
+}
+
+extern "C++" {
+
+inline
+uint32_t
+PhWasmSolveChm01(
+    _In_ const void *Keys,
+    _In_ uint32_t NumberOfKeys,
+    _In_ uint32_t KeySizeInBytes,
+    _In_ uint32_t HashFunctionId,
+    _In_ PH_WASM_FLAGS Flags,
+    _In_ uint32_t MaxSolveAttempts,
+    _In_ uint64_t RngSeed,
+    _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
+    ) noexcept
+{
+    return PhWasmAbi::PhWasmSolveChm01(
+        Keys, NumberOfKeys, KeySizeInBytes, HashFunctionId,
+        __builtin_bit_cast(uint32_t, Flags),
+        MaxSolveAttempts, RngSeed, OutTable
+    );
+}
+
+inline
+uint32_t
+PhWasmBuildChm01FromSeeds(
+    _In_ const void *Keys,
+    _In_ uint32_t NumberOfKeys,
+    _In_ uint32_t KeySizeInBytes,
+    _In_ uint32_t HashFunctionId,
+    _In_ PH_WASM_FLAGS Flags,
+    _In_ uint32_t Seed1,
+    _In_ uint32_t Seed2,
+    _In_ uint32_t Seed3,
+    _In_ uint32_t Seed4,
+    _In_ uint32_t Seed5,
+    _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
+    ) noexcept
+{
+    return PhWasmAbi::PhWasmBuildChm01FromSeeds(
+        Keys, NumberOfKeys, KeySizeInBytes, HashFunctionId,
+        __builtin_bit_cast(uint32_t, Flags),
+        Seed1, Seed2, Seed3, Seed4, Seed5, OutTable
+    );
+}
+
+inline
+uint32_t
+PhWasmBuildChm01FromSeedsEx(
+    _In_ const void *Keys,
+    _In_ uint32_t NumberOfKeys,
+    _In_ uint32_t KeySizeInBytes,
+    _In_ uint32_t HashFunctionId,
+    _In_ PH_WASM_FLAGS Flags,
+    _In_ uint32_t Bank1Elements,
+    _In_ uint32_t Bank2Elements,
+    _In_ uint32_t Seed1,
+    _In_ uint32_t Seed2,
+    _In_ uint32_t Seed3,
+    _In_ uint32_t Seed4,
+    _In_ uint32_t Seed5,
+    _Out_ PH_WASM_TABLE_DESCRIPTOR **OutTable
+    ) noexcept
+{
+    return PhWasmAbi::PhWasmBuildChm01FromSeedsEx(
+        Keys, NumberOfKeys, KeySizeInBytes, HashFunctionId,
+        __builtin_bit_cast(uint32_t, Flags),
+        Bank1Elements, Bank2Elements,
+        Seed1, Seed2, Seed3, Seed4, Seed5, OutTable
+    );
+}
+
+}
+
+#endif
 
 PH_WASM_EXPORT(PhWasmSolveCompactPilot)
 uint32_t

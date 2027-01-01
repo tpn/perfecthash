@@ -2845,6 +2845,7 @@ PhWasmLoadBundle(
         if (Header.HashFunctionId < PhWasmHashMultiplyShiftR ||
             Header.HashFunctionId > PhWasmHashMultiplyXorShiftMultiplyRX ||
             Header.KeySizeInBytes != 4u ||
+            (Header.Flags.CacheSkew && !Header.Flags.FastRange) ||
             Header.NumberOfKeys >= Header.NumberOfTableElements ||
             (Header.AssignedElementSizeInBytes != 2u &&
              Header.AssignedElementSizeInBytes != 4u) ||

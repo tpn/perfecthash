@@ -810,7 +810,7 @@ PhWasmVerifyTable(
     );
 ```
 
-Choose the lookup that matches `OriginalKeySizeInBytes`. Both return an unchecked slot. For an absent key, `Chm01` can return a value of `NumberOfKeys` or more, so check the range before indexing an array.
+`PCPH_WASM_TABLE_DESCRIPTOR` points to a const [table descriptor](#sec-wasm-descriptor). Choose the lookup that matches `OriginalKeySizeInBytes`. Both return an unchecked slot. For an absent key, `Chm01` can return a value of `NumberOfKeys` or more, so check the range before indexing an array.
 
 `PhWasmVerifyTable` looks up every key and requires distinct, in-range slots. It accepts slots below `NumberOfKeys` for FastRange and CompactPilot, and below `IndexMask + 1` for power-of-two layouts. It returns `PhWasmStatusVerifyFailed` otherwise. `NumberOfKeys` must equal the table's count.
 
@@ -848,8 +848,8 @@ PhWasmExportBundle(
 | Function | Contract |
 |:---|:---|
 | `PhWasmLoadBundle` | Validates the bundle and copies its table. Pass a nonnull `OutEmbeddedKeysOffset` to copy the keys too. It receives `0` if the bundle has none. The input buffer is not needed afterward. |
-| `PhWasmExportBundleSize` | Returns the required buffer size, or `0` for an invalid table |
-| `PhWasmExportBundle` | Writes a complete bundle. `Keys` must be the original build keys when `IncludeKeys` is nonzero. |
+| `PhWasmExportBundleSize` | Returns the required buffer size, or `0` for an invalid table, including one with nonzero unused flag bits |
+| `PhWasmExportBundle` | Writes a complete bundle. `Keys` must be the original build keys when `IncludeKeys` is nonzero. Nonzero unused flag bits return `PhWasmStatusInvalidArg` with zero bytes written. |
 
 : Bundle functions. {#tbl-wasm-abi-bundles}
 
@@ -991,7 +991,9 @@ Checksums from `Chm01` and the baselines differ because their slots differ. Comp
 
 The three `Chm01` entry points take `PH_WASM_FLAGS Flags` by value as their fifth argument. In C and C++, start with `PH_WASM_FLAGS Flags = {0};` for the classic layout and set the caller fields you need. For example, `Flags.CacheSkew = 1;` also enables `FastRange` and `Bipartite` in the resulting table.
 
-The union occupies four bytes. Its first two members, `uint32_t AsULong` and `int32_t AsLong`, expose the entire word. The anonymous struct names the individual bits. JavaScript's frozen `PH_WASM_FLAGS` object maps the same field names to numeric masks. Combine them with `|` and pass the result directly. The WASM build uses Clang's `transparent_union` attribute so JavaScript and Python pass one `i32` without allocating space for flags in linear memory.
+The union occupies four bytes. Its first two members, `uint32_t AsULong` and `int32_t AsLong`, expose the entire word. The anonymous struct names the individual bits. JavaScript's frozen `PH_WASM_FLAGS` object maps the same field names to numeric masks. Combine them with `|` and pass the result directly. JavaScript and Python pass one `i32` without allocating space for flags in linear memory.
+
+The WASM C build uses Clang's `transparent_union` attribute to pass the union like its first member. When compiling C++ for wasm32, the header provides inline functions with the same typed signatures. Each function passes the four bytes of `Flags` as a single integer to the C export.
 
 | Mask | C field | Set by | Meaning |
 |---:|:---|:---|:---|
@@ -1005,7 +1007,7 @@ The union occupies four bytes. Its first two members, `uint32_t AsULong` and `in
 | `0x80` | `DisableOdd` | Caller | Draw raw random multipliers without forcing odd seeds. |
 | `0xffffff00` | `Unused` | Neither | Bits 8 through 31 are unused and must be zero. |
 
-: Each named flag occupies one bit. Pass only the caller flags to a solver. {#tbl-wasm-flags}
+: The eight flags occupy bits 0 through 7. Pass only the caller flags to a solver. {#tbl-wasm-flags}
 
 `PPH_WASM_FLAGS` points to a writable union. `PCPH_WASM_FLAGS` points to a const union. The inline C helper checks only the pointer and unused bits.
 
@@ -1020,7 +1022,9 @@ IsValidPhWasmFlags(
 }
 ```
 
-If any unused bit is set, the three `Chm01` entry points return `PhWasmStatusInvalidArg`. `PhWasmLoadBundle` returns `PhWasmStatusCorruptBundle` for a bundle with those bits set.
+If any unused bit is set, the three `Chm01` entry points return `PhWasmStatusInvalidArg`. In a stored `Chm01` table, `CacheSkew` requires `FastRange` and `FastRange` requires `Bipartite`. `PhWasmLoadBundle` returns `PhWasmStatusCorruptBundle` for missing layout bits or nonzero unused bits.
+
+These checks apply to the core built by [`ph dev build-wasm`](#sec-wasm-architecture). The standalone JavaScript and Python inspectors and the prebuilt cores in `npm/prebuilt` and `python/perfecthash/_wasm` can accept a bundle with unused bits set. To check a bundle against the runtime you deploy, call that runtime's `PhWasmLoadBundle`.
 
 ### Call the core from another host {#sec-wasm-hosts}
 
