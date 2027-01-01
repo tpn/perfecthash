@@ -97,6 +97,15 @@
         throw "No managed install at $target."
     }
 
+    # Removing any managed SDK would also remove commands stored beneath it.
+    $dir = [IO.DirectoryInfo]::new($bin)
+    while ($null -ne $dir) {
+        if ([IO.File]::Exists([IO.Path]::Combine($dir.FullName, '.perfecthash-install'))) {
+            throw "Choose a separate directory for launchers outside $($dir.FullName)."
+        }
+        $dir = $dir.Parent
+    }
+
     if ($Uninstall) {
         Write-Host "Uninstall $target and its launchers in $bin"
         if ($DryRun) { return }

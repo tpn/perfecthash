@@ -53,6 +53,8 @@ main() {
                     dir="$dir/$part"
                     if [[ -L $dir ]]; then
                         dir=$(cd -P -- "$dir" && pwd -P) || fail "Cannot resolve $dir."
+                    elif [[ -e $dir && ! -d $dir ]]; then
+                        fail "Not a directory: $dir."
                     fi
                     ;;
             esac
@@ -65,6 +67,10 @@ main() {
     prefix=$(normalize_dir "$prefix")
     bin=$(normalize_dir "$bin")
 
+    valid_version() {
+        [[ $1 =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$ ]]
+    }
+
     # Older launchers may spell the same prefix with a symlink or /./.
     # Only infer a version from an absolute link under this prefix.
     linked_version() {
@@ -72,7 +78,8 @@ main() {
         path=$(readlink "$bin/$tool") || return 1
         [[ $path == /*"/bin/$tool" ]] || return 1
         sdk=${path%/bin/*}
-        [[ ${sdk%/*}/ -ef $prefix && -f $sdk/.perfecthash-install ]] || return 1
+        valid_version "${sdk##*/}" || return 1
+        [[ ${sdk%/*}/ -ef $prefix && ! -L $sdk && -f $sdk/.perfecthash-install ]] || return 1
         printf '%s\n' "${sdk##*/}"
     }
 
@@ -99,9 +106,9 @@ main() {
     else
         version=${version#v}
     fi
-    [[ $version =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$ ]] ||
-        fail "Invalid version '$version'."
+    valid_version "$version" || fail "Invalid version '$version'."
     target="${prefix%/}/$version"
+    [[ ! -L $target ]] || fail "Refusing to use a symlink as an SDK version directory: $target."
     marker="$target/.perfecthash-install"
     url="${base%/}/download/v$version/perfecthash-$version-full-$os-$arch.tar.gz"
 
@@ -111,6 +118,14 @@ main() {
     elif $uninstall; then
         fail "No managed install at $target."
     fi
+
+    # Removing any managed SDK would also remove commands stored beneath it.
+    local parent=$bin
+    while [[ -n $parent ]]; do
+        [[ ! -f $parent/.perfecthash-install ]] ||
+            fail "Choose a separate directory for links outside $parent."
+        parent=${parent%/*}
+    done
 
     if $uninstall; then
         echo "Uninstall $target and its links in $bin"

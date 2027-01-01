@@ -164,6 +164,32 @@ def test_bin_collision_before_download(installer: Installer, tmp_path: Path) -> 
     assert not installer.target.exists()
 
 
+def test_launchers_inside_another_sdk(installer: Installer, tmp_path: Path) -> None:
+    installer.run()
+    older = installer.target.rename(installer.target.with_name("1.0.0rc0"))
+    commands = older / "local" / "commands"
+    downloads = tmp_path / "downloads"
+    downloads.unlink()
+    installer.run(
+        PERFECTHASH_BIN_DIR=str(commands), error="Choose a separate directory"
+    )
+    assert not downloads.exists()
+    assert not installer.target.exists()
+    assert not commands.exists()
+
+    # An earlier installer could already have put commands in the old SDK.
+    commands.mkdir(parents=True)
+    custom = commands / "my-command"
+    custom.write_text("keep")
+    installer.run(
+        installer.uninstall,
+        PERFECTHASH_VERSION=older.name,
+        PERFECTHASH_BIN_DIR=str(commands),
+        error="Choose a separate directory",
+    )
+    assert custom.read_text() == "keep"
+
+
 @pytest.mark.parametrize("installer", ["bash"], indirect=True)
 def test_piped_installer(installer: Installer, tmp_path: Path) -> None:
     subprocess.run(
@@ -226,6 +252,58 @@ def test_missing_parent_cannot_hide_existing_command(installer: Installer) -> No
     installer.run(PERFECTHASH_BIN_DIR=str(via_sdk), error="Refusing to replace")
     assert not installer.launcher.is_symlink()
     assert installer.launcher.read_text() == "user file"
+
+
+@pytest.mark.parametrize("installer", ["bash"], indirect=True)
+def test_uninstall_through_regular_file(installer: Installer) -> None:
+    installer.run()
+    file = installer.target.parent / "file"
+    file.touch()
+    sentinel = installer.target / "user-data"
+    sentinel.write_text("keep")
+    installer.run("--prefix", str(file / ".."), "--uninstall", error="Not a directory")
+    assert sentinel.read_text() == "keep"
+    assert installer.launcher.is_file()
+
+
+@pytest.mark.parametrize("installer", ["bash"], indirect=True)
+def test_preserve_user_launcher_through_current(installer: Installer) -> None:
+    installer.run()
+    current = installer.target.with_name("current")
+    current.symlink_to(installer.target)
+    pinned = current / "bin" / installer.launcher.name
+    installer.launcher.unlink()
+    installer.launcher.symlink_to(pinned)
+    installer.run(error="Refusing to replace")
+    assert installer.launcher.readlink() == pinned
+
+
+@pytest.mark.parametrize("installer", ["bash"], indirect=True)
+def test_symlinked_version_directory(installer: Installer, tmp_path: Path) -> None:
+    installer.run()
+    physical = installer.target.rename(tmp_path / "physical")
+    installer.target.symlink_to(physical)
+    installer.run(
+        PERFECTHASH_BIN_DIR=str(installer.target / "commands"),
+        error="symlink",
+    )
+    assert not (physical / "commands").exists()
+    installer.run("--uninstall", error="symlink")
+    assert installer.target.is_symlink()
+    assert installer.launcher.is_file()
+
+
+@pytest.mark.parametrize("installer", ["bash"], indirect=True)
+def test_infer_version_from_legacy_launcher(installer: Installer) -> None:
+    installer.run()
+    # Keep the literal /./ in the old link, which pathlib would normalize.
+    legacy = f"{installer.target.parent}/./{VERSION}/bin/{installer.launcher.name}"
+    installer.launcher.unlink()
+    installer.launcher.symlink_to(legacy)
+    assert os.readlink(installer.launcher) == legacy
+    installer.run("--uninstall", PERFECTHASH_VERSION="")
+    assert not os.path.lexists(installer.launcher)
+    assert not installer.target.exists()
 
 
 @pytest.mark.parametrize("installer", ["bash"], indirect=True)
