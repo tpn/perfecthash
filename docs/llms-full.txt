@@ -8420,6 +8420,7 @@ The Python package and the Rust crates call this header. Anything they can do, a
 |---|---|
 | [Context lifecycle and solver tuning](#sec-jit-context) | `PhOnlineJitOpen`, `PhOnlineJitClose`, `PhOnlineJitSetMaxConcurrency`, `PhOnlineJitSetMaxSolveAttempts`, `PhOnlineJitSetFastRangeOptions`, `PhOnlineJitSetBestGraphOptions32`, `PhOnlineJitSetBestGraphOptions64`, `PhOnlineJitClearBestGraphOptions`, `PhOnlineJitSetDeterministicRngSeed`, `PhOnlineJitSetCreateSeeds`, `PhOnlineJitSetCudaSolveOptions` |
 | [Table creation](#sec-jit-create) | `PhOnlineJitCreateTable32`, `PhOnlineJitCreateTable32Ex`, `PhOnlineJitCreateTable64`, `PhOnlineJitCreateTable64Ex`, `PhOnlineJitCreateTable128`, `PhOnlineJitCreateTable128Ex`, `PhDownsizeKeys128`, `PhFoldKey128`, `PhOnlineJitGetDownsizePlan128`, `PhOnlineJitReleaseTable` |
+| [32-bit outputs for known keys](#sec-jit-outputs32) | `PhOnlineJitCreateTable32WithOutputs32`, `PhOnlineJitCreateTable64WithOutputs32`, `PhOnlineJitGetOutput32`, `PhOnlineJitGetOutputLabels32` |
 | [JIT compilation](#sec-jit-compile) | `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx` |
 | [Unchecked lookups](#sec-jit-lookup) | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex128`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex128Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitIndex32BatchStreaming`, `PhOnlineJitGetScalarIndex32Function` |
 | [Exact membership](#sec-jit-exact) | `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PhOnlineJitPrepareExactEntries`, `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64` |
@@ -8449,7 +8450,7 @@ Most prototypes in this header carry no SAL. The exact-lookup prototypes do. The
 
 Lookups on a stable table can run on any number of threads at once. Compiling and releasing are exclusive: finish every lookup on a table before you call `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx` or `PhOnlineJitReleaseTable` on it. Two concurrent compiles on one table can return `PH_E_TABLE_LOCKED` (`0xE0040223`). Serialize option changes and creates on one context.
 
-The caller owns each context, table, source string, PTX string and table-data buffer that a call returns, and frees each with its matching release function. Tables copy the key material they need. Input arrays can be freed once a create returns.
+The caller owns contexts, tables, source strings, PTX strings and copies from `PhOnlineJitGetCudaTableData`. Release each with its matching function. The table owns its [output labels](#sec-jit-get-output32). Tables copy the key material they need. Input arrays can be freed once a create returns.
 
 Link `PerfectHash::PerfectHashOnlineCore`. Define `PERFECT_HASH_ONLINE_JIT_STATIC` for the static archive. The LLVM backend needs `PerfectHash::PerfectHashLLVM`. Functions marked `PH_ONLINE_JIT_CUDA_API` live in `PerfectHashCuda`.
 
@@ -8839,6 +8840,120 @@ void PhOnlineJitReleaseTable(PH_ONLINE_JIT_TABLE *Table);
 ```
 
 Frees the table, its lookup data and compiled code. `NULL` is a no-op. No lookup or compile may be running. A function pointer borrowed with `PhOnlineJitGetScalarIndex32Function` dies with the table.
+
+## 32-bit outputs for known keys {#sec-jit-outputs32}
+
+Use a CHM output table when each known key maps to a fixed `uint32_t`
+value. For example, two event IDs can share a counter. An index lookup
+still returns each key's distinct rank. An output lookup returns the
+counter ID directly, without a second lookup by rank.
+
+### Create an output table {#sec-jit-create-outputs32}
+
+```c
+int32_t PhOnlineJitCreateTable32WithOutputs32(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    const uint32_t *Keys, uint64_t NumberOfKeys, uint32_t Flags,
+    const uint32_t *Values, PH_ONLINE_JIT_TABLE **TablePointer);
+
+int32_t PhOnlineJitCreateTable64WithOutputs32(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    const uint64_t *Keys, uint64_t NumberOfKeys, uint32_t Flags,
+    const uint32_t *Values, PH_ONLINE_JIT_TABLE **TablePointer);
+```
+
+| Parameter | SAL | Effect |
+|---|---|---|
+| `Context` | `_In_` | Call `PhOnlineJitSetMaxConcurrency(Context, 1)` and clear any [best-graph options](#sec-jit-best-graph). |
+| `HashFunction` | `_In_` | A [hash enumerator](#sec-jit-hash). |
+| `Keys` | `_In_reads_(NumberOfKeys)` | Strictly increasing keys. The [64-bit CHM projection](#sec-jit-create-3264) must keep them distinct. |
+| `NumberOfKeys` | `_In_` | Nonzero length of both arrays. |
+| `Flags` | `_In_` | Explicitly set both `KEYS_ARE_SORTED` and `FASTRANGE` in the [create flags](#sec-jit-create-flags). |
+| `Values` | `_In_reads_(NumberOfKeys)` | `Values[i]` goes with `Keys[i]`. Values can repeat and include both `0` and `UINT32_MAX`. |
+| `TablePointer` | `_Out_` | Receives the table on success or `NULL` on failure. |
+
+: Output table creation parameters. {#tbl-jit-create-outputs32}
+
+These CPU solves reject `SORT_KEYS`, `PRESERVE_KEY_ORDER`, `COMPACT_PILOT`
+and `CUDA_SOLVE`. Invalid settings or missing arguments return
+`E_INVALIDARG`. The caller can free both input arrays when creation
+returns. Rebuild the table to change the values.
+
+### Read a value or borrow the labels {#sec-jit-get-output32}
+
+```c
+int32_t PhOnlineJitGetOutput32(PH_ONLINE_JIT_TABLE *Table,
+                               uint64_t Key, uint32_t *Value);
+
+int32_t PhOnlineJitGetOutputLabels32(PH_ONLINE_JIT_TABLE *Table,
+                                     const uint32_t **Labels,
+                                     size_t *Count);
+```
+
+| Parameter | SAL | Effect |
+|---|---|---|
+| `Table` | `_In_` | Live table created with one of the two output calls above. |
+| `Key` | `_In_` | Known member in its original key width. Zero-extend a 32-bit key. |
+| `Value` | `_Out_` | Receives the key's application value on success. |
+| `Labels` | `_Out_` | Receives a pointer to the table's read-only labels. Valid until `PhOnlineJitReleaseTable`. Never free it separately. |
+| `Count` | `_Out_` | Receives the label count, equal to `NumberOfTableElements`. |
+
+: Output lookup parameters. {#tbl-jit-get-output32}
+
+Both calls return `E_INVALIDARG` for a missing argument or a table
+without outputs. `PhOnlineJitGetOutput32` also returns `E_INVALIDARG` for
+a key above `UINT32_MAX` on a 32-bit table.
+**Success does not establish membership.** If a key could be absent,
+[check membership](#sec-jit-exact) first. Every output value is legal.
+
+The solver assigns a separate 32-bit label to each vertex during reverse
+assignment. Labels use the table's existing values array, four bytes per
+vertex even when ranks use 16 bits. For a member with absolute vertex
+indices `U` and `V`, add
+`Labels[U] + Labels[V]` modulo $2^{32}$ without applying `IndexMask`.
+The JIT-compiled index functions and CUDA exports continue to use the
+rank array. See [FastRangeOutputsAndRanks](https://github.com/tpn/perfecthash/blob/main/tests/PerfectHashOnlineJitTests.cpp)
+for a check of the label sum with both key widths.
+
+### Map two event IDs to one counter {#sec-jit-example-outputs32}
+
+Link this program with `PerfectHash::PerfectHashOnlineCore`. The program
+returns zero when key `41` has rank `2` and value `7`.
+
+```c
+#include <PerfectHash/PerfectHashOnlineJit.h>
+
+int
+main(void)
+{
+    const uint32_t Keys[] = {11, 23, 41, 53};
+    const uint32_t Values[] = {0, 7, 7, UINT32_MAX};
+    const uint32_t Flags = PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
+                           PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+    PH_ONLINE_JIT_CONTEXT *Context = NULL;
+    PH_ONLINE_JIT_TABLE *Table = NULL;
+    uint32_t Rank;
+    uint32_t Value;
+    int Failed = 1;
+
+    if (PhOnlineJitOpen(&Context) < 0) {
+        return 1;
+    }
+    if (PhOnlineJitSetMaxConcurrency(Context, 1) == 0 &&
+        PhOnlineJitCreateTable32WithOutputs32(
+            Context, PhOnlineJitHashXorShiftMultiplyRX, Keys, 4, Flags,
+            Values, &Table) == 0 &&
+        PhOnlineJitIndex32(Table, 41, &Rank) == 0 &&
+        PhOnlineJitGetOutput32(Table, 41, &Value) == 0) {
+        Failed = (Rank != 2 || Value != 7);
+    }
+    PhOnlineJitReleaseTable(Table);
+    PhOnlineJitClose(Context);
+    return Failed;
+}
+```
 
 ## JIT compilation {#sec-jit-compile}
 
