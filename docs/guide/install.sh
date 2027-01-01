@@ -40,6 +40,7 @@ main() {
 
     # Use the same paths for ownership checks and writes, even when the
     # parent directories do not exist yet. macOS lacks realpath -m.
+    # Preserve trailing newlines that command substitution would strip.
     normalize_dir() {
         local rest=$1 dir='' part
         while [[ -n $rest ]]; do
@@ -52,20 +53,21 @@ main() {
                 *)
                     dir="$dir/$part"
                     if [[ -L $dir ]]; then
-                        dir=$(cd -P -- "$dir" && pwd -P) || fail "Cannot resolve $dir."
+                        dir=$(cd -P -- "$dir" && printf '%s/' "$PWD") || fail "Cannot resolve $dir."
+                        dir=${dir%/}
                     elif [[ -e $dir && ! -d $dir ]]; then
                         fail "Not a directory: $dir."
                     fi
                     ;;
             esac
         done
-        printf '%s\n' "${dir:-/}"
+        printf -v "$2" '%s' "${dir:-/}"
     }
 
     [[ $prefix == /* ]] || prefix="$PWD/$prefix"
     [[ $bin == /* ]] || bin="$PWD/$bin"
-    prefix=$(normalize_dir "$prefix")
-    bin=$(normalize_dir "$bin")
+    normalize_dir "$prefix" prefix
+    normalize_dir "$bin" bin
 
     valid_version() {
         [[ $1 =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}(rc(0|[1-9][0-9]*))?$ ]]
@@ -119,13 +121,16 @@ main() {
         fail "No managed install at $target."
     fi
 
-    # Removing any managed SDK would also remove commands stored beneath it.
-    local parent=$bin
-    while [[ -n $parent ]]; do
-        [[ ! -f $parent/.perfecthash-install ]] ||
-            fail "Choose a separate directory for links outside $parent."
-        parent=${parent%/*}
-    done
+    # Removing a managed SDK also removes any commands or SDKs beneath it.
+    require_outside_sdk() {
+        local parent=$1
+        while [[ -n $parent ]]; do
+            [[ ! -f $parent/.perfecthash-install ]] ||
+                fail "Choose a separate directory outside $parent."
+            parent=${parent%/*}
+        done
+    }
+    require_outside_sdk "$bin"
 
     if $uninstall; then
         echo "Uninstall $target and its links in $bin"
@@ -140,11 +145,16 @@ main() {
         return
     fi
 
+    require_outside_sdk "$prefix"
     # On macOS, also reject paths differing only by case before the
     # SDK exists, including on the default case-insensitive volume.
     if [[ $os == macos ]]; then shopt -s nocasematch; fi
     [[ $bin/ != "$target/"* ]] ||
         fail "Choose a separate directory for links outside $target."
+    for tool in "${tools[@]}"; do
+        [[ $prefix/ != "${bin%/}/$tool/"* ]] ||
+            fail "Choose a separate directory for the SDK outside $bin/$tool."
+    done
     shopt -u nocasematch
     printf 'Install %s\nSDK: %s\nCommands: %s\n' "$url" "$target" "$bin"
     $dry_run && return 0

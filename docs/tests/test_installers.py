@@ -190,6 +190,30 @@ def test_launchers_inside_another_sdk(installer: Installer, tmp_path: Path) -> N
     assert custom.read_text() == "keep"
 
 
+def test_prefix_inside_another_sdk(installer: Installer, tmp_path: Path) -> None:
+    installer.run()
+    downloads = tmp_path / "downloads"
+    downloads.unlink()
+    nested = installer.target / "local"
+    installer.run(
+        PERFECTHASH_INSTALL_DIR=str(nested),
+        PERFECTHASH_BIN_DIR=str(tmp_path / "other commands"),
+        error="Choose a separate directory",
+    )
+    assert not downloads.exists()
+    assert not nested.exists()
+    assert installer.launcher.is_file()
+
+
+def test_prefix_at_launcher_path(installer: Installer, tmp_path: Path) -> None:
+    installer.run(
+        PERFECTHASH_INSTALL_DIR=str(installer.launcher),
+        error="Choose a separate directory",
+    )
+    assert not (tmp_path / "downloads").exists()
+    assert not installer.launcher.exists()
+
+
 @pytest.mark.parametrize("installer", ["bash"], indirect=True)
 def test_piped_installer(installer: Installer, tmp_path: Path) -> None:
     subprocess.run(
@@ -267,11 +291,31 @@ def test_uninstall_through_regular_file(installer: Installer) -> None:
 
 
 @pytest.mark.parametrize("installer", ["bash"], indirect=True)
-def test_preserve_user_launcher_through_current(installer: Installer) -> None:
+def test_uninstall_preserves_newline_in_prefix(installer: Installer) -> None:
     installer.run()
-    current = installer.target.with_name("current")
-    current.symlink_to(installer.target)
-    pinned = current / "bin" / installer.launcher.name
+    neighbor = Path(f"{installer.target.parent}\n")
+    neighbor.mkdir()
+    alias = neighbor.with_name("alias")
+    alias.symlink_to(neighbor)
+    for prefix in (neighbor, alias):
+        installer.run(
+            "--prefix", str(prefix), "--uninstall", error="No managed install"
+        )
+        assert installer.launcher.is_file()
+
+
+@pytest.mark.parametrize("installer", ["bash"], indirect=True)
+@pytest.mark.parametrize(
+    "name,symlink", [("current", True), ("1.0.0", True), ("local", False)]
+)
+def test_preserve_user_launcher(installer: Installer, name: str, symlink: bool) -> None:
+    installer.run()
+    alias = installer.target.with_name(name)
+    if symlink:
+        alias.symlink_to(installer.target)
+    else:
+        shutil.copytree(installer.target, alias)
+    pinned = alias / "bin" / installer.launcher.name
     installer.launcher.unlink()
     installer.launcher.symlink_to(pinned)
     installer.run(error="Refusing to replace")

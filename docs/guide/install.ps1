@@ -97,14 +97,17 @@
         throw "No managed install at $target."
     }
 
-    # Removing any managed SDK would also remove commands stored beneath it.
-    $dir = [IO.DirectoryInfo]::new($bin)
-    while ($null -ne $dir) {
-        if ([IO.File]::Exists([IO.Path]::Combine($dir.FullName, '.perfecthash-install'))) {
-            throw "Choose a separate directory for launchers outside $($dir.FullName)."
+    # Removing a managed SDK also removes any commands or SDKs beneath it.
+    function Assert-OutsideSdk($Path) {
+        $dir = [IO.DirectoryInfo]::new($Path)
+        while ($null -ne $dir) {
+            if ([IO.File]::Exists([IO.Path]::Combine($dir.FullName, '.perfecthash-install'))) {
+                throw "Choose a separate directory outside $($dir.FullName)."
+            }
+            $dir = $dir.Parent
         }
-        $dir = $dir.Parent
     }
+    Assert-OutsideSdk $bin
 
     if ($Uninstall) {
         Write-Host "Uninstall $target and its launchers in $bin"
@@ -118,18 +121,22 @@
         return
     }
 
+    Assert-OutsideSdk $Prefix
     $separator = [IO.Path]::DirectorySeparatorChar
     if ("$bin$separator".StartsWith("$target$separator", [StringComparison]::OrdinalIgnoreCase)) {
         throw "Choose a separate directory for launchers outside $target."
     }
-    Write-Host "Install $url`nSDK: $target`nCommands: $bin"
-    if ($DryRun) { return }
     foreach ($tool in $tools) {
         $file = Join-Path $bin "$tool.cmd"
+        if ("$Prefix$separator".StartsWith("$file$separator", [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Choose a separate directory for the SDK outside $file."
+        }
         if ((Test-Path -LiteralPath $file) -and !(Get-LauncherVersion $tool)) {
             throw "Refusing to replace $file."
         }
     }
+    Write-Host "Install $url`nSDK: $target`nCommands: $bin"
+    if ($DryRun) { return }
 
     if ($managed) {
         if (!(Test-Path -LiteralPath (Join-Path $target 'bin\PerfectHashCreate.exe') -PathType Leaf)) {
