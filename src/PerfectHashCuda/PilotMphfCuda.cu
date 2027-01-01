@@ -18,6 +18,7 @@ Abstract:
 --*/
 
 #include <assert.h>
+#include <algorithm>
 #include <new>
 #include <cuda_runtime.h>
 #include <cub/device/device_radix_sort.cuh>
@@ -1287,7 +1288,7 @@ Solve(
 
     for (Round = 0; Round < RoundLimit; Round++) {
         uint32_t Group = 0;
-        uint32_t Grid = min(4096u, 1u + Pending / 4);
+        uint32_t Grid = (std::min)(4096u, 1u + Pending / 4);
         uint32_t *Swap;
 
         if (Round < 14 && !(Round & 1)) {
@@ -1479,7 +1480,7 @@ Construct(
                                    Stream));
         for (First = 0; First < Solver.Parts; First += Batch) {
             Solver.BeginBucket = First * Solver.Buckets;
-            Solver.EndBucket = min(First + Batch, Solver.Parts) *
+            Solver.EndBucket = (std::min)(First + Batch, Solver.Parts) *
                                Solver.Buckets;
             Status = Solve(Direct, Solver, Stream);
             if (Status != PhPilotCudaSuccess) {
@@ -1728,7 +1729,14 @@ CheckStream(
     cudaStreamCaptureStatus Capture;
 #if CUDART_VERSION >= 12080
     int StreamDevice;
+#endif
 
+    // Querying the stream device can invalidate an active capture.
+    CHECK_CUDA(cudaStreamIsCapturing(Stream, &Capture));
+    if (Capture != cudaStreamCaptureStatusNone) {
+        return PhPilotCudaInvalidArgument;
+    }
+#if CUDART_VERSION >= 12080
     CHECK_CUDA(cudaStreamGetDevice(Stream, &StreamDevice));
     if (StreamDevice != Device) {
         return PhPilotCudaInvalidArgument;
@@ -1736,9 +1744,7 @@ CheckStream(
 #else
     (void)Device;
 #endif
-    CHECK_CUDA(cudaStreamIsCapturing(Stream, &Capture));
-    return Capture == cudaStreamCaptureStatusNone ?
-           PhPilotCudaSuccess : PhPilotCudaInvalidArgument;
+    return PhPilotCudaSuccess;
 }
 
 bool
